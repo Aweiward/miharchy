@@ -67,13 +67,14 @@ function coverUrl(config, thumbnailUrl) {
 }
 
 // A core cover at the width it is drawn (logical px times the device pixel
-// ratio), in core's 128 px steps up to 1024, so a grid loads a small JPEG
-// and the URL stays the same while the width moves within a step. Before
+// ratio), as core keeps them: a grid cell gets the 512 px grid file core
+// makes ahead of time; a wider cover comes in 128 px steps up to 1024, so
+// the URL stays the same while the width moves within a step. Before
 // layout gives a width there is nothing to load.
 function coverAt(url, width, ratio) {
   if (!/\/api\/cover\/\d+$/.test(url)) return url
   var px = Math.ceil(width * ratio)
-  return px > 0 ? url + "/" + Math.min(1024, Math.ceil(px / 128) * 128) : ""
+  return px > 0 ? url + "/" + Math.min(1024, Math.ceil(Math.max(px, 512) / 128) * 128) : ""
 }
 
 // QML Image can't send an Authorization header, so ServerImage.qml fetches

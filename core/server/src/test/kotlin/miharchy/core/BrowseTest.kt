@@ -110,6 +110,16 @@ class BrowseTest {
                     val second = first[1]["id"]!!.jsonPrimitive.long
                     try { browse.images.getValue("cover")(listOf(second.toString())); kotlin.test.fail("not an image") } catch (e: ApiError) { assertEquals(Kind.source, e.kind) }
                     assertEquals(1, Files.list(work.resolve("covers")).use { it.count() })
+                    // The pass at start shrinks each cover on disk once; one ImageIO cannot read stays as it is.
+                    val covers = work.resolve("covers")
+                    val big = java.awt.image.BufferedImage(1000, 1500, java.awt.image.BufferedImage.TYPE_INT_RGB)
+                    Files.write(covers.resolve("999-0123456789abcdef"), java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(big, "jpeg", it) }.toByteArray())
+                    browse.shrinkCovers()
+                    val grid = javax.imageio.ImageIO.read(covers.resolve("999-0123456789abcdef-w$THUMB_GRID").toFile())
+                    assertEquals(THUMB_GRID, grid.width)
+                    assertEquals(listOf("999-0123456789abcdef", "999-0123456789abcdef-w$THUMB_GRID"), Files.list(covers).use { l -> l.map { it.fileName.toString() }.filter { !it.startsWith("$id-") }.sorted().toList() })
+                    assertEquals(1, Files.list(covers).use { l -> l.filter { it.fileName.toString().startsWith("$id-") }.count() }, "the unreadable cover has no grid file")
+                    Files.list(covers).use { l -> l.filter { it.fileName.toString().startsWith("999-") }.toList() }.forEach(Files::delete)
 
                     FixtureSite.chapters = listOf("/c/1", "/c/2", "/c/3")
                     val refreshed = r.call("manga.refresh", buildJsonObject { put("id", id) })

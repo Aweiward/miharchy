@@ -8,11 +8,15 @@ import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
 
-/** Cover widths come in steps, so a grid at any size asks for few files and the window's image cache keys stay stable. */
+/**
+ * A grid cell gets the one grid file, made ahead of time ([Browse.shrinkCovers]); a wider cover, as the manga page shows, comes in
+ * 128 px steps up to 1024, so the window's image cache keys stay stable while a window resizes.
+ */
+const val THUMB_GRID = 512
 const val THUMB_STEP = 128
 const val THUMB_MAX = 1024
 
-fun thumbWidth(asked: Int) = ((asked + THUMB_STEP - 1) / THUMB_STEP * THUMB_STEP).coerceIn(THUMB_STEP, THUMB_MAX)
+fun thumbWidth(asked: Int) = ((maxOf(asked, THUMB_GRID) + THUMB_STEP - 1) / THUMB_STEP * THUMB_STEP).coerceAtMost(THUMB_MAX)
 
 /**
  * The image [width] pixels wide: a JPEG, or a PNG when it has transparency. Null when ImageIO cannot read

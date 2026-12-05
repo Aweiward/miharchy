@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -438,13 +440,37 @@ class Browse(
         val file = covers.resolve("$id-${sha1(url).take(16)}-w$width")
         withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
         val original = cover(id)
-        val bytes = withContext(Dispatchers.Default) { thumbnail(original.bytes, width) } ?: return original
+        val bytes = shrink(original.bytes, file, width) ?: return original
+        return Image(bytes, sniff(bytes))
+    }
+
+    // A decode holds a whole cover outside the heap: a grid asking for hundreds at once took core past 1 GB.
+    private val shrinking = Semaphore(2)
+
+    private suspend fun shrink(original: ByteArray, file: Path, width: Int): ByteArray? = shrinking.withPermit {
         withContext(Dispatchers.IO) {
+            if (Files.exists(file)) return@withContext Files.readAllBytes(file)
+            val bytes = thumbnail(original, width) ?: return@withContext null
             val part = Files.createTempFile(covers, "thumb-", ".part")
             Files.write(part, bytes)
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            bytes
         }
-        return Image(bytes, sniff(bytes))
+    }
+
+    /**
+     * Shrinks every cover already on disk that has no grid file yet, one at a time, so a library scrolls on small
+     * files from its first look. A cover not on disk is left alone: fetching it is the grid's call.
+     */
+    suspend fun shrinkCovers() {
+        val originals = withContext(Dispatchers.IO) {
+            Files.list(covers).use { s -> s.map { it.fileName.toString() }.filter { ORIGINAL.matches(it) }.toList() }
+        }
+        for (name in originals) {
+            val file = covers.resolve("$name-w$THUMB_GRID")
+            val bytes = withContext(Dispatchers.IO) { if (Files.exists(file)) null else try { Files.readAllBytes(covers.resolve(name)) } catch (e: IOException) { null } } ?: continue
+            shrink(bytes, file, THUMB_GRID)
+        }
     }
 
     private fun dropCovers(id: Long) = Files.list(covers).use { s -> s.filter { it.fileName.toString().startsWith("$id-") }.toList() }.forEach(Files::deleteIfExists)
@@ -477,6 +503,9 @@ fun sniff(b: ByteArray): String {
         else -> "application/octet-stream"
     }
 }
+
+/** A cached original cover: "<manga>-<first 16 hex of the URL's sha1>". */
+private val ORIGINAL = Regex("""\d+-[0-9a-f]{16}""")
 
 private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 

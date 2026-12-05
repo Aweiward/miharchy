@@ -19,7 +19,7 @@ class ThumbnailTest {
 
     @Test
     fun widthsComeInSteps() {
-        assertEquals(listOf(128, 128, 256, 256, 384, 1024, 1024), listOf(1, 128, 129, 256, 300, 1000, 5000).map(::thumbWidth))
+        assertEquals(listOf(512, 512, 512, 640, 1024, 1024), listOf(1, 300, 512, 513, 1000, 5000).map(::thumbWidth), "a grid cell gets the grid file")
     }
 
     @Test

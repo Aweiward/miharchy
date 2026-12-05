@@ -10,6 +10,9 @@ import eu.kanade.tachiyomi.data.track.mangaupdates.MangaUpdates
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeList
 import eu.kanade.tachiyomi.data.track.shikimori.Shikimori
 import yomi.host.startHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
@@ -41,6 +44,7 @@ fun main() {
     val local = Local { db.run { c -> localFolder(c, localDefault) } }
     val folder = DownloadsFolder(data.resolve("downloads"), runBlocking { db.run { c -> setting(c, "downloadsPath").content } })
     val browse = Browse(db, host, extensions, data.resolve("covers"), folder, local)
+    CoroutineScope(Dispatchers.IO).launch { browse.shrinkCovers() }
     val library = Library(db, extensions)
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
