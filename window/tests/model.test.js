@@ -72,7 +72,7 @@ test("a library manga carries what search, filters and sort read; LongString tim
     { id: 8, title: "Bare", sourceId: "9", source: null }
   ] }, metas: { nodes: [{ value: JSON.stringify({ 9: "Asura Scans" }) }] } } };
   const [full, bare] = M.reduce(M.initial(), respond(200, body)).manga;
-  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, categories: [], source: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
+  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, coverFile: "", categories: [], source: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
     total: 10, read: 7, downloads: 2, bookmarks: 1, tracks: 2, lastRead: 1700000500, latestUpload: 1690000000000, lastUpdate: 1700000100, added: 1700000000 });
   assert.deepEqual([bare.read, bare.lastRead, bare.added, bare.genre, bare.status], [0, 0, 0, [], ""]);
   assert.equal(bare.source, "Asura Scans (not installed)", "a missing source takes its name from the sync's meta");
@@ -116,6 +116,11 @@ test("a core cover asks for the grid file in a grid cell and for its width in 12
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 450, 1.25), "http://127.0.0.1:4590/api/cover/7/640");
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 2000, 2), "http://127.0.0.1:4590/api/cover/7/1024", "the detail page's big cover stops at 1024");
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 0, 1.25), "", "no width yet: nothing to load");
+  const grid = "/home/u/.local/share/miharchy/core/covers/7-0123456789abcdef-w512";
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 150, 1.25, grid), "file://" + grid, "a grid cell reads core's grid file itself");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 409, 1.25, grid), "file://" + grid, "up to 512 px");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 450, 1.25, grid), "http://127.0.0.1:4590/api/cover/7/640", "a larger cell asks core for its width");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 0, 1.25, grid), "", "no width yet: nothing to load");
   for (const url of ["", "https://cdn.example/9.jpg", "http://127.0.0.1:4590/api/page/3/1", "http://127.0.0.1:4590/api/cover/7/256"])
     assert.equal(M.coverAt(url, 150, 1.25), url, url);
 });

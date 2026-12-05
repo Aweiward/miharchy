@@ -11,6 +11,8 @@ Rectangle {
   required property Theme theme
   property var config: null
   property string source: ""
+  // Core's 512 px grid file for this cover, read straight from core's data folder (mode 700) with no request.
+  property string file: ""
   property string title: ""
   property bool current: false
   // Unread chapters, shown top-left like Mihon; 0 shows nothing.
@@ -31,7 +33,7 @@ Rectangle {
     anchors.margins: cover.border.width
     visible: !placeholder.visible
     config: cover.config
-    url: Model.coverAt(cover.source, width, Screen.devicePixelRatio)
+    url: Model.coverAt(cover.source, width, Screen.devicePixelRatio, cover.file)
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
     sourceSize.width: width

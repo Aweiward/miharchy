@@ -71,10 +71,12 @@ function coverUrl(config, thumbnailUrl) {
 // makes ahead of time; a wider cover comes in 128 px steps up to 1024, so
 // the URL stays the same while the width moves within a step. Before
 // layout gives a width there is nothing to load.
-function coverAt(url, width, ratio) {
+function coverAt(url, width, ratio, gridFile) {
   if (!/\/api\/cover\/\d+$/.test(url)) return url
   var px = Math.ceil(width * ratio)
-  return px > 0 ? url + "/" + Math.min(1024, Math.ceil(Math.max(px, 512) / 128) * 128) : ""
+  if (px <= 0) return ""
+  if (gridFile && px <= 512) return "file://" + gridFile
+  return url + "/" + Math.min(1024, Math.ceil(Math.max(px, 512) / 128) * 128)
 }
 
 // QML Image can't send an Authorization header, so ServerImage.qml fetches
@@ -182,6 +184,7 @@ function fromResponse(r, config) {
         title: String(n.title || ""),
         // The server fetches a cover through its source, so without one it only fails.
         cover: n.source ? coverUrl(config, n.thumbnailUrl) : "",
+        coverFile: n.source && n.coverFile ? String(n.coverFile) : "",
         categories: n.categories || [],
         source: sourceLabel(n, names),
         lang: n.source ? String(n.source.lang || "") : "",

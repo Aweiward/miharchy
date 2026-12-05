@@ -49,7 +49,7 @@ fun main() {
     val browse = Browse(db, host, extensions, data.resolve("covers"), folder, local)
     val quiet = Quiet()
     CoroutineScope(Dispatchers.IO).launch { browse.shrinkCovers(quiet::await) }
-    val library = Library(db, extensions)
+    val library = Library(db, extensions, data.resolve("covers"))
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
     val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local)

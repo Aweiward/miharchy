@@ -474,6 +474,7 @@ Item {
         theme: view.theme
         config: view.config
         source: cell.modelData.cover
+        file: cell.modelData.coverFile || ""
         title: cell.modelData.title
         current: cell.current
         readonly property var badges: Library.badges(cell.modelData, view.prefs)
@@ -541,6 +542,7 @@ Item {
         theme: view.theme
         config: view.config
         source: row.modelData.cover
+        file: row.modelData.coverFile || ""
         title: row.modelData.title
       }
 

@@ -21,7 +21,7 @@ private val SCOPES = setOf("global", "manga", "category")
  * The library state (#366): which manga are in the library, categories and their order, read, bookmark and last
  * page per chapter, History, and metas. Lists are plain arrays and counts are `<name>Count` (ADR 0010).
  */
-class Library(private val db: Database, private val extensions: Extensions) {
+class Library(private val db: Database, private val extensions: Extensions, private val covers: java.nio.file.Path? = null) {
     val routes: Map<String, Route> = mapOf(
         "library.list" to { _ -> list() },
         "manga.update" to { input -> updateMangas(input) },
@@ -66,6 +66,7 @@ class Library(private val db: Database, private val extensions: Extensions) {
                                 put("id", id); put("title", r.getString(2)); put("author", r.getString(3)); put("artist", r.getString(4))
                                 put("genre", genres(r.getString(5))); put("status", status(r.getInt(6)))
                                 put("thumbnailUrl", if (r.getString(7) != null) "/api/cover/$id" else null)
+                                put("coverFile", r.getString(7)?.let { url -> covers?.let { gridCover(it, id, url) } }?.takeIf { java.nio.file.Files.exists(it) }?.toString())
                                 put("sourceId", r.getLong(8).toString())
                                 put("source", source?.let { s -> buildJsonObject { put("id", s["id"]!!); put("displayName", s["displayName"]!!); put("lang", s["lang"]!!) } } ?: JsonNull)
                                 put("inLibraryAt", seconds(r.getLong(9)))

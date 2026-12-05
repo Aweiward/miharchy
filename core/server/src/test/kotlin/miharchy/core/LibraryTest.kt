@@ -3,6 +3,7 @@ package miharchy.core
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -20,7 +21,7 @@ class LibraryTest {
     private val work = Files.createTempDirectory("library")
     private val file = work.resolve("core.db")
 
-    private fun library(db: Database) = Library(db, Extensions(db, TestHost.host, work.resolve("extensions"))).routes
+    private fun library(db: Database) = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")), work.resolve("covers")).routes
     private fun obj(vararg pairs: Pair<String, Any>) = buildJsonObject {
         for ((k, v) in pairs) put(k, json(v))
     }
@@ -42,6 +43,22 @@ class LibraryTest {
             c.batch("INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, remote_order, state_date_fetch) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (0 until chapters).map { i -> listOf(id, "/m/$n/c/$i", "Ch. ${chapters - i}", (chapters - i).toDouble(), 1_690_000_000_000L, i, 1_700_000_100_000L) })
             id
+        }
+    }
+
+    @Test
+    fun aGridCoverOnDiskIsListedByItsPath() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db)
+            val r = library(db)
+            r.call("manga.update", obj("ids" to listOf(a, b), "inLibrary" to true))
+            val hash = java.security.MessageDigest.getInstance("SHA-1").digest("https://x/c.png".toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+            val grid = Files.createDirectories(work.resolve("covers")).resolve("$a-$hash-w512")
+            Files.write(grid, byteArrayOf(1))
+            Files.write(work.resolve("covers/$b-$hash"), byteArrayOf(1))
+            val files = library(db).call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["coverFile"] }
+            assertEquals(JsonPrimitive(grid.toString()), files[a], "the window reads the grid file itself")
+            assertEquals(JsonNull, files[b], "an original alone goes through core, which makes the grid file")
         }
     }
 
