@@ -805,3 +805,15 @@ test("Catch-up off, a normal window and ] never stop; incognito counts", () => {
   const skipped = finish(R.reduce(R.reduce(peekAt(11), { type: "pages", reply: pages(11, 2), config }), { type: "chapter", delta: 1 }), 12);
   assert.equal(R.caughtUp(skipped), 0, "] leaves a chapter unfinished");
 });
+
+test("Page Down and Page Up turn a page at once in the pager and scroll three quarters of the strip, as in Mihon", () => {
+  for (const mode of ["paged-rtl", "paged-ltr", "paged-vertical"]) {
+    const p = loaded(12, 5, {}, mode);
+    assert.deepEqual(R.action(p, "reader.pageDown", false, false), { turn: 1 }, mode + ": no scroll first, unlike j");
+    assert.deepEqual(R.action(p, "reader.pageUp", false, false), { turn: -1 }, mode);
+  }
+  const w = loaded(12, 5, {}, "webtoon");
+  assert.deepEqual(R.action(w, "reader.pageDown", false, false), { scroll: 0.75 });
+  assert.deepEqual(R.action(w, "reader.pageUp", false, false), { scroll: -0.75 });
+  assert.deepEqual(R.action(w, "reader.pageDown", true, false), { turn: 1, chapter: true }, "at the end of the strip it reads on");
+});

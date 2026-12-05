@@ -35,8 +35,10 @@ function stripGap(readingMode) {
 }
 
 // Webtoon keys scroll by these parts of the view height; paged keys turn
-// one page their way.
-var SCROLL = { "reader.down": 0.25, "reader.up": -0.25, "reader.halfDown": 0.5, "reader.halfUp": -0.5, "reader.next": 0.9 }
+// one page their way. Page Down and Page Up turn at once in the pager and
+// scroll three quarters of the strip, as Mihon's viewers do.
+var SCROLL = { "reader.down": 0.25, "reader.up": -0.25, "reader.halfDown": 0.5, "reader.halfUp": -0.5, "reader.next": 0.9, "reader.pageDown": 0.75, "reader.pageUp": -0.75 }
+var PAGE_KEYS = { "reader.pageDown": 1, "reader.pageUp": -1 }
 
 // manga: Browse's { readingMode, longStrip }; setting: the
 // miharchy.defaultReadingMode value. The manga's own choice wins, then a
@@ -500,6 +502,7 @@ function action(r, id, atEnd, atStart, room) {
   if (side && room && room[side] && !strip(r.mode)) return { pan: side === "left" ? -0.5 : 0.5 }
   if (side) return strip(r.mode) ? null : { turn: delta(r.mode, side) }
   if (!SCROLL[id]) return null
+  if (PAGE_KEYS[id] && !strip(r.mode)) return { turn: PAGE_KEYS[id] }
   var forward = SCROLL[id] > 0
   if (!(forward ? atEnd : atStart)) return { scroll: SCROLL[id] }
   return strip(r.mode) ? { turn: forward ? 1 : -1, chapter: true } : { turn: forward ? 1 : -1 }
