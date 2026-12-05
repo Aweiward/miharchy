@@ -524,6 +524,9 @@ fun sniff(b: ByteArray): String {
 /** A cached original cover: "<manga>-<first 16 hex of the URL's sha1>". */
 private val ORIGINAL = Regex("""\d+-[0-9a-f]{16}""")
 
+/** The cover's 512 px grid file in [covers], made by Browse.shrinkCovers or on the grid's first request. */
+internal fun gridCover(covers: Path, id: Long, url: String): Path = covers.resolve("$id-${sha1(url).take(16)}-w$THUMB_GRID")
+
 private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
 private fun op(name: String, source: String) = buildJsonObject { put("op", name); put("source", source) }
