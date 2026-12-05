@@ -13,9 +13,9 @@ SHOWN = {
               "rss.phases.sweep.rss.max", "rss.phases.sweep.rss.median", "rss.phases.sweep.vram.max", "rss.phases.sweep.pagefiles.max", "rss.phases.sweep.core.max"],
     "strip": ["open.ms", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
     "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown"],
-    "source": ["source.open", "source.slow"],
+    "source": ["source.open", "source.reopen", "source.slow"],
     "updates": ["updates.ms", "updates.state", "updates.rows"],
-    "transition": ["transition.ms", "transition.longestFrame", "transition.keys"],
+    "transition": ["transition.ms", "transition.longestFrame", "transition.keys", "transition.ready", "transition.ahead"],
 }
 
 

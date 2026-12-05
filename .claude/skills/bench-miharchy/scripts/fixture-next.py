@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""fixture-next.py <fixture dir> <raw dir>: adds "Bench next", one manga with two downloaded 20-page chapters, to a
+"""fixture-next.py <fixture dir> <raw dir>: adds "Bench next", one manga with three downloaded 20-page chapters, to a
 copy of a fixture, for the transition scenario; ids.json gains "next". The library's other rows stay as they were."""
 import json, os, sqlite3, sys, time, zipfile
 
@@ -16,15 +16,15 @@ with db:
               (source, "/manga/bench-next", "Bench next", "Bench Author", "A bench fixture.", "Action", 1, "", now, now))
     mid = c.execute("SELECT last_insert_rowid()").fetchone()[0]
     ids = []
-    for number in (1, 2):
+    for number in (1, 2, 3):
         name = f"next-{number}.cbz"
         cbz = os.path.join(data, "downloads", "bench", name)
         with zipfile.ZipFile(cbz, "w", zipfile.ZIP_STORED) as z:
-            for n, p in enumerate(pages[(number - 1) * 20:number * 20]):
+            for n, p in enumerate([pages[(k + (number - 1) * 20) % len(pages)] for k in range(20)]):
                 z.write(p, f"{n + 1:03d}{os.path.splitext(p)[1]}")
         c.execute("""INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, remote_order, user_read,
                      state_date_fetch, download_path, page_count) VALUES (?,?,?,?,?,?,0,?,?,20)""",
-                  (mid, f"/chapter/bench-next-{number}", f"Ch. {number}", float(number), now - (2 - number) * 86400000, 2 - number, now, f"bench/{name}"))
+                  (mid, f"/chapter/bench-next-{number}", f"Ch. {number}", float(number), now - (3 - number) * 86400000, 3 - number, now, f"bench/{name}"))
         ids.append(c.execute("SELECT last_insert_rowid()").fetchone()[0])
 path = os.path.join(fix, "ids.json")
 out = json.load(open(path))

@@ -158,3 +158,39 @@ All after numbers compare against base-v2, never against v1.
 - Lazy-view bound (every view but the library behind an inactive Loader): driverStart 477 -> 436 ms, rows 837 -> 780.
   Eager views cost ~40-55 ms; most of the start is elsewhere. Every launch compiles 20,334 lines of QML/JS: no .qmlc
   is ever written under the bench home.
+- Grid file pass (1ce7ba9), warm fixtures (2000w, 5000w: every grid file made ahead): library-scroll 2000w p99 9-10 ms,
+  0 blank samples, 68 of 68 ready at the end; cold fixture (2000) still blank all scroll while the pass runs (one cover
+  every ~83 ms, 166 s for 2,000; core peak 463-469 MB). coldstart covers-in-view 2000w 1,188 ms, 5000w 1,760 ms.
+- Cover transport bound (filegrid: Image file:// on core's grid files, no XHR, no tmpfs copy): library-scroll 2000w
+  p99 10 -> 7 ms, dropped 19 -> 1, window RSS 431 -> 290 MB; 5000w p99 11 -> 7, dropped 24 -> 2, RSS 592 -> 350 MB.
+  The XHR + tmpfs path costs ~140-240 MB and every dropped grid frame left. ADR 0010 decision: the user's.
+- Compile bound (lazyurl: 13 views as Loader { source: "X.qml"; active: false }, so they never compile): driverStart
+  477 -> 377 ms, rows 864 -> 757, covers 1,188 -> 1,075. The inline-Component bound above saved ~40: a Component
+  compiles with its file. Views by URL, made after the first frame, are worth ~100 ms.
+- Start-up timeline (coldtrace2, 2000w, ms from launch): rootCompleted 343; core config 376-380; library.list sent 380,
+  reply 628 (meta.get and settings.get sent at 414 wait behind it: one database thread); Model.reduce 628 -> 711
+  (parse, fromResponse, apply); rows 713 -> 729 (RowModel append of 2,004); other connection bindings to 792; rows on
+  screen ~850.
+- library.list in SQLite: 113 ms in sqlite3 (316,034 chapters, 0 history rows); chapter aggregates alone 81 ms; a
+  covering index 113 -> 95 ms and a rewrite 69 ms: aggregating every chapter is the cost. Kept the query; cached the
+  reply on SQLite's total_changes() (one connection, so an equal count is an unchanged library).
+- Scan bug found by diffing scan decisions against a full-size scan: Canvas.getImageData reads device pixels, so at
+  any scale above 1 the scan saw only the page's top-left (1/1.25^2 or 1/4 of it). Reproduced in a private headless
+  sway: the right black border is found at scale 1 and missed at 1.25 and 2. Every hidpi user's Crop borders and Auto
+  levels read the wrong part of the page. Fix: the scanner loads the page at 256 px (P3) and analyzes the loaded
+  image's own pixels (createImageData), not the Canvas; same box at scales 1, 1.25 and 2.
+- P3 (scan at 256 px, size from core's X-Image-Size), 2000w, covers arm first: opentrace ltr shown 148 -> 112 ms,
+  webtoon 100 -> 88; paged open 142 -> 95; paged window RSS max 428 -> 371 MB; strip RSS max 670 -> 632 MB. Paced
+  turn jank p99 13 -> 19 ms: turn 29 (one page) is slow in both arms (13 -> 18-19), turns 1 and 3 slow only in P3.
+  Re-measured with the direct read (queue5).
+- Preload (B05) as first written: transition 110 -> 104 ms (noise). The hidden image let go of page 0 before the
+  slots took it, and Images.js empties an unheld page file at once. Fixed order: see queue6.
+- P3 with the direct read (8e4ddad), 2000w: crop box error vs a full-size scan 0.26 -> 0.0044 (an area-averaged
+  256 px copy scores 0.0041); paced jank p99 back to 14 ms (pacedJanky 1 -> 3).
+- Preload (ca3eeed), three downloaded chapters, preload off -> on in the same tree: 102 ms (73-149) -> 68 (46-70);
+  ready 5/5, chapter 3 ahead 5/5. The first hand-off cleared a preload pagesIn had just started; the "release
+  order" explanation was wrong (ServerImage keeps pages idle by default). On 1ce7ba9's scan path: 110 -> 110 ms,
+  not traced.
+- Page list cache (9ab69bd), MangaDex: reopen 614 (614-705) -> 172 ms (78-256); open unchanged (network).
+- Cold start with the cached list (coldtrace3, 2000w): reply at 452 (was 628), library work done at 617 (was 792),
+  first frame and rows ~800: Qt's first frame now waits behind the library work it used to overlap.
