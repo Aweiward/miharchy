@@ -40,14 +40,15 @@ class Library(private val db: Database, private val extensions: Extensions, priv
 
     // The last list, the change count it was built at, and its sources: SQLite counts every row a statement changes on
     // core's one connection, so an equal count is an unchanged library. Read only on the database thread.
-    private var listed: Triple<Long, Map<String, JsonObject>, JsonObject>? = null
+    private var listed: Pair<List<Any?>, JsonObject>? = null
 
     /** The fields `Model.fromResponse`, `LibraryCheck` and `Migrate` read, for every manga in the library. */
     private suspend fun list(): JsonObject {
         val sources = extensions.sources().associateBy { it["id"]!!.jsonPrimitive.content }
         return db.run { c ->
-            val changes = c.query("SELECT total_changes()") { it.getLong(1) }.single()
-            listed?.let { (at, from, list) -> if (at == changes && from == sources) return@run list }
+            // A grid file core makes or drops changes the covers folder's time, and the list's coverFile with it.
+            val key = listOf(c.query("SELECT total_changes()") { it.getLong(1) }.single(), sources, covers?.let { runCatching { java.nio.file.Files.getLastModifiedTime(it) }.getOrNull() })
+            listed?.let { (at, list) -> if (at == key) return@run list }
             val rows = c.prepareStatement(
                 """SELECT m.id, m.remote_title, m.remote_author, m.remote_artist, m.remote_genre, m.remote_status, m.remote_cover,
                           m.source_id, m.user_favorite_at, m.remote_update_strategy, m.state_chapter_last_update,
@@ -88,7 +89,7 @@ class Library(private val db: Database, private val extensions: Extensions, priv
             buildJsonObject {
                 put("categories", JsonArray(categories(c)))
                 put("mangas", JsonArray(rows.mapIndexed { i, m -> JsonObject(m + ("categories" to cats[ids[i]]!!) + ("meta" to metas[ids[i]]!!)) }))
-            }.also { listed = Triple(changes, sources, it) }
+            }.also { listed = key to it }
         }
     }
 

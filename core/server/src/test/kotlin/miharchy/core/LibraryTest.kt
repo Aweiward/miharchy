@@ -54,10 +54,12 @@ class LibraryTest {
             r.call("manga.update", obj("ids" to listOf(a, b), "inLibrary" to true))
             val hash = java.security.MessageDigest.getInstance("SHA-1").digest("https://x/c.png".toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
             val grid = Files.createDirectories(work.resolve("covers")).resolve("$a-$hash-w512")
-            Files.write(grid, byteArrayOf(1))
             Files.write(work.resolve("covers/$b-$hash"), byteArrayOf(1))
-            val files = library(db).call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["coverFile"] }
-            assertEquals(JsonPrimitive(grid.toString()), files[a], "the window reads the grid file itself")
+            suspend fun coverFiles() = r.call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["coverFile"] }
+            assertEquals(JsonNull, coverFiles()[a], "no grid file yet")
+            Files.write(grid, byteArrayOf(1))
+            val files = coverFiles()
+            assertEquals(JsonPrimitive(grid.toString()), files[a], "a grid file made after the last list is in the next one, with no write to the database")
             assertEquals(JsonNull, files[b], "an original alone goes through core, which makes the grid file")
         }
     }
