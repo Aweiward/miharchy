@@ -126,3 +126,52 @@ test("the next key walks the order the run started with, though reading moves th
   assert.deepEqual(U.after(reread, ORDER, 2), UP[2], "manga 2 was just opened, so it leads Up next now");
   assert.deepEqual(U.after([UP[0], UP[1]], ORDER, 2), UP[0], "manga 3 left Up next since the run began: skipped");
 });
+
+test("Up next loads chapters a batch at a time, skips caught-up manga, and lists as from the whole library at once", () => {
+  let seed = 7, split = 0;
+  // mulberry32: a seeded generator whose low bits do not cycle.
+  const rand = (n) => {
+    seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) % n;
+  };
+  for (let run = 0; run < 30; run++) {
+    const mangas = [], chapters = [];
+    let cid = 1;
+    for (let m = 1; m <= 40 + rand(60); m++) {
+      const n = rand(4) === 0 ? 0 : 1 + rand(rand(4) === 0 ? 4000 : 40);
+      let unread = 0;
+      for (let k = 0; k < n; k++) {
+        const isRead = rand(3) !== 0;
+        unread += isRead ? 0 : 1;
+        chapters.push({ id: cid++, mangaId: m, name: "Ch. " + k, chapterNumber: k, sourceOrder: k, uploadDate: 0, scanlator: rand(9) === 0 ? "Bad" : null,
+          isRead, isBookmarked: rand(7) === 0, isDownloaded: rand(4) === 0, lastPageRead: rand(5) === 0 ? 1 + rand(9) : 0, pageCount: rand(30),
+          lastReadAt: isRead && rand(2) ? NOW - rand(90) * DAY : 0, fetchedAt: NOW - rand(30) * DAY });
+      }
+      mangas.push({ id: m, title: "M" + m, inLibraryAt: NOW - 60 * DAY, source: { id: "1" }, chapterCount: n, unreadCount: unread,
+        meta: rand(3) === 0 ? [{ key: "miharchy.chapterSortDirection", value: "asc" }] : [] });
+    }
+    const metas = [[], [{ key: "miharchy.chapterFilterDownloaded", value: "include" }], [{ key: "miharchy.excludedScanlators", value: '["Bad"]' }]][rand(3)];
+    const asked = [];
+    const send = (p, done) => {
+      if (p.route === "library.list") return done({ state: "ok", data: { mangas, categories: [] } });
+      if (p.route === "meta.get") return done({ state: "ok", data: { metas } });
+      asked.push(p.body.mangaIds);
+      done({ state: "ok", data: { chapters: chapters.filter((c) => p.body.mangaIds.indexOf(c.mangaId) !== -1) } });
+    };
+    const whole = U.fromCore({ mangas }, { chapters }, { metas });
+    for (const downloadedOnly of [false, true]) {
+      asked.length = 0;
+      let out;
+      U.load(send, downloadedOnly, NOW * 1000, (r) => { out = r; });
+      assert.equal(out.state, "ok");
+      assert.deepEqual(out.data, U.list(whole, downloadedOnly, NOW * 1000), `run ${run}`);
+      const per = (ids) => ids.reduce((s, id) => s + mangas[id - 1].chapterCount, 0);
+      for (const ids of asked) assert.ok(ids.length === 1 || per(ids) <= U.BATCH, `a batch of ${per(ids)} chapters`);
+      split += asked.length > 1 ? 1 : 0;
+      assert.ok(asked.flat().every((id) => mangas[id - 1].unreadCount > 0), "a caught-up manga sends no chapter request");
+    }
+  }
+  assert.ok(split > 10, `libraries large enough to need more than one batch: ${split}`);
+});

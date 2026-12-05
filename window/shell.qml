@@ -235,7 +235,7 @@ ShellRoot {
     }
     loadUpNext(function(reply) {
       if (reply.state !== "ok") return library(reply)
-      var list = UpNext.list(reply.data, root.downloadedOnly, Date.now())
+      var list = reply.data
       if (!next) root.upNextOrder = list.map(function(e) { return e.mangaId })
       var target = next ? root.nextInOrder(list, reader.open ? reader.reader.mangaId : null) : list[0]
       if (!target) library()
@@ -245,7 +245,7 @@ ShellRoot {
 
   function loadUpNext(done) {
     var cfg = root.config
-    UpNext.load(function(payload, d) { Session.send(cfg, payload, d) }, done)
+    UpNext.load(function(payload, d) { Session.send(cfg, payload, d) }, root.downloadedOnly, Date.now(), done)
   }
 
   // A chapter in the reader, as Updates opens one.
@@ -286,7 +286,7 @@ ShellRoot {
     if (!root.config) return
     loadUpNext(function(reply) {
       if (!reader.open || reader.reader.mangaId !== mangaId) return
-      var next = reply.state === "ok" ? root.nextInOrder(UpNext.list(reply.data, root.downloadedOnly, Date.now()), mangaId) : null
+      var next = reply.state === "ok" ? root.nextInOrder(reply.data, mangaId) : null
       if (next && next.mangaId === mangaId) next = null
       var manga = next ? (root.connection.manga || []).filter(function(m) { return m.id === next.mangaId })[0] : null
       reader.upNext = next ? { target: next, title: manga ? manga.title : "Manga " + next.mangaId } : null

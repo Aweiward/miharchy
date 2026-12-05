@@ -474,7 +474,7 @@ const RC = load("ReadingCard.js");
 test("on core, Up next loads the library, its chapters and the global chapter prefs, and lists as on Suwayomi", () => {
   const sent = [];
   const replies = {
-    "library.list": { mangas: [{ id: 1, title: "A", inLibraryAt: 100, source: { id: "7" }, meta: [] }, { id: 2, title: "B", inLibraryAt: 100, source: { id: "7" }, meta: [] }], categories: [] },
+    "library.list": { mangas: [{ id: 1, title: "A", inLibraryAt: 100, source: { id: "7" }, meta: [], chapterCount: 2, unreadCount: 1 }, { id: 2, title: "B", inLibraryAt: 100, source: { id: "7" }, meta: [], chapterCount: 1, unreadCount: 1 }, { id: 3, title: "C", inLibraryAt: 100, source: { id: "7" }, meta: [], chapterCount: 4, unreadCount: 0 }], categories: [] },
     "chapter.list": { chapters: [
       { id: 10, mangaId: 1, name: "Ch. 1", chapterNumber: 1, sourceOrder: 0, isRead: true, isBookmarked: false, lastPageRead: 0, pageCount: 5, lastReadAt: 200, fetchedAt: 50, uploadDate: 0, scanlator: null, isDownloaded: false },
       { id: 11, mangaId: 1, name: "Ch. 2", chapterNumber: 2, sourceOrder: 1, isRead: false, isBookmarked: false, lastPageRead: 3, pageCount: 9, lastReadAt: 300, fetchedAt: 50, uploadDate: 0, scanlator: null, isDownloaded: false },
@@ -483,20 +483,19 @@ test("on core, Up next loads the library, its chapters and the global chapter pr
     "meta.get": { metas: [] }
   };
   let out;
-  U.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, (r) => { out = r; });
-  assert.deepEqual(sent.map((p) => p.route), ["library.list", "chapter.list", "meta.get"]);
-  assert.deepEqual(sent[1].body, { mangaIds: [1, 2] });
-  assert.equal(sent[2].body.scope, "global");
-  const list = U.list(out.data, false, 1e6 * 1000);
-  assert.deepEqual(list.map((e) => [e.mangaId, e.chapterId, e.tier, e.page, e.pages]), [[1, 11, 1, 3, 9]]);
+  U.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, false, 1e6 * 1000, (r) => { out = r; });
+  assert.deepEqual(sent.map((p) => p.route), ["library.list", "meta.get", "chapter.list"]);
+  assert.equal(sent[1].body.scope, "global");
+  assert.deepEqual(sent[2].body, { mangaIds: [1, 2] }, "C has no unread chapter");
+  assert.deepEqual(out.data.map((e) => [e.mangaId, e.chapterId, e.tier, e.page, e.pages]), [[1, 11, 1, 3, 9]]);
   let failed;
-  U.load((p, done) => done(p.route === "chapter.list" ? { state: "down", message: "x" } : { state: "ok", data: replies[p.route] }), (r) => { failed = r; });
+  U.load((p, done) => done(p.route === "chapter.list" ? { state: "down", message: "x" } : { state: "ok", data: replies[p.route] }), false, 1e6 * 1000, (r) => { failed = r; });
   assert.equal(failed.state, "down");
   const empty = [];
   let none;
-  U.load((p, done) => { empty.push(p.route); done({ state: "ok", data: { mangas: [], categories: [] } }); }, (r) => { none = r; });
-  assert.deepEqual(empty, ["library.list"]);
-  assert.deepEqual(U.list(none.data, false, 1e6 * 1000), []);
+  U.load((p, done) => { empty.push(p.route); done({ state: "ok", data: p.route === "meta.get" ? { metas: [] } : { mangas: [], categories: [] } }); }, false, 1e6 * 1000, (r) => { none = r; });
+  assert.deepEqual(empty, ["library.list", "meta.get"]);
+  assert.deepEqual(none.data, []);
 });
 
 test("on core, the reading card pages core's read history by offset", () => {
