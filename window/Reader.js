@@ -214,6 +214,24 @@ function chapterName(r) {
   return r.chapters[r.index].name
 }
 
+// The chapter to load ahead, by id, or null: the next one, once the
+// reader is in the last five pages, on the transition to it, or at once
+// after a downloaded chapter loads, as Mihon's viewers and its
+// preloadNextChapterAfter ask for it.
+function preload(r) {
+  var next = r.state === "ok" ? r.chapters[r.index + 1] : null
+  if (!next) return null
+  var near = r.transition ? r.transition.dir === "next" : r.page >= r.pages.length - 5 || r.chapters[r.index].downloaded === true
+  return near ? next.id : null
+}
+
+// The URL of the page the next chapter opens on, given its page list
+// (a chapter.pages reply), as the turn into it opens it; "" for none.
+function preloadedPage(r, reply, config) {
+  var next = reduce(reduce(r, { type: "chapter", delta: 1 }), { type: "pages", reply: reply, config: config })
+  return next.state === "ok" ? next.pages[next.page] : ""
+}
+
 function pagesPayload(r) {
   return r.state === "loading" ? { route: "chapter.pages", body: { id: chapterId(r) } } : null
 }
@@ -679,6 +697,8 @@ if (typeof module !== "undefined") {
     SLOTS: SLOTS,
     MODES: MODES,
     strip: strip,
+    preload: preload,
+    preloadedPage: preloadedPage,
     stripGap: stripGap,
     mode: mode,
     delta: delta,

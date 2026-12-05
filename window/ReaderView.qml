@@ -239,6 +239,7 @@ Rectangle {
     pageSizes = {}
     scans = {}
     aheadFor = -1
+    preloaded = { id: -1, reply: null, config: null, page: "" }
     loadPages()
     var seq = ++startSeq
     send(Prefs.loadPayload(table, manga.id), function(reply) {
@@ -276,13 +277,46 @@ Rectangle {
     route.running = true
     var seq = ++pagesSeq
     var cfg = config
+    var early = preloaded.reply && preloaded.id === payload.body.id ? preloaded : null
+    // Cleared first: pagesIn may preload the chapter after this one. aheadPage keeps its page idle, so the slots find it.
+    preloaded = { id: -1, reply: null, config: null, page: "" }
+    if (early) return pagesIn(early.reply, early.config)
     send(payload, function(reply) {
-      if (seq !== view.pagesSeq) return
-      view.reader = Reader.reduce(view.reader, { type: "pages", reply: reply, config: cfg, now: Date.now() })
-      view.layoutStrip()
-      view.save()
-      view.downloadAhead()
+      if (seq === view.pagesSeq) view.pagesIn(reply, cfg)
     })
+  }
+
+  function pagesIn(reply, cfg) {
+    reader = Reader.reduce(reader, { type: "pages", reply: reply, config: cfg, now: Date.now() })
+    layoutStrip()
+    save()
+    downloadAhead()
+  }
+
+  // The next chapter's page list, fetched ahead as Mihon does
+  // (Reader.preload), and the page the turn into it opens on, whose file
+  // and scan aheadPage holds: the turn shows it without a request. The
+  // page is fixed when the list arrives, not bound to the reader.
+  property var preloaded: ({ id: -1, reply: null, config: null, page: "" })
+  onReaderChanged: {
+    var id = reader ? Reader.preload(reader) : null
+    if (id === null || id === preloaded.id) return
+    var cfg = config
+    preloaded = { id: id, reply: null, config: null, page: "" }
+    send({ route: "chapter.pages", body: { id: id } }, function(reply) {
+      if (view.preloaded.id !== id || reply.state !== "ok") return
+      view.preloaded = { id: id, reply: reply, config: cfg, page: Reader.preloadedPage(view.reader, reply, cfg) }
+    })
+  }
+
+  ServerImage {
+    id: aheadPage
+    visible: false
+    config: view.config
+    url: view.preloaded.page
+    hold: true
+    readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
+    onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
   }
 
   // Once per chapter opened: a retry or a page fetch again queues nothing
