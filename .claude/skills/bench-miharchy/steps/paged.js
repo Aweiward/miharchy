@@ -1,6 +1,7 @@
   // BENCH_MODE: ltr | rtl | vertical. Open the 200-page chapter, then turns paced like a fast reader,
   // a burst like a held key, and a sweep to the last page (the RSS phase).
-  var mode = Quickshell.env("BENCH_MODE") || "ltr"
+  // -plain: Crop borders and Auto levels off, so nothing scans: the control for the scan's cost.
+  var mode = (Quickshell.env("BENCH_MODE") || "ltr").replace(/-plain$/, ""), plain = /-plain$/.test(Quickshell.env("BENCH_MODE") || "")
   // A turn is shown at the first frame its page is Ready and in view. Image.Ready is GUI-thread state: the
   // texture goes up on the render thread after it, so every frame runs (update()) until 3 frames after the
   // page shows, and the turn's longest frame interval goes in jank.
@@ -25,6 +26,10 @@
   return [[0, function() {
     B.hook()
     B.settle(function() {
+      if (plain) {
+        var st = root.settingsState
+        root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { cropBordersPaged: false, autoLevels: false }) })
+      }
       B.open(mode, function(openMs) {
         B.result("open", { mode: mode, ms: openMs })
         var paced = [], burst = [], sweep = [], jank = { paced: [], burst: [], sweep: [] }, steps = [phase("settle"), function(next) { B.later(1500, next) }, phase("paced")]
@@ -39,6 +44,14 @@
           var janky = function(xs) { return xs.filter(function(x) { return x >= 10 }).length }
           B.result("turns", { mode: mode, paced: B.stats(paced), pacedSlow: slow(paced), burst: B.stats(burst), burstSlow: slow(burst), sweep: B.stats(sweep), sweepSlow: slow(sweep), failed: paced.concat(burst, sweep).filter(function(x) { return x < 0 }).length,
             jank: { paced: B.stats(jank.paced), pacedJanky: janky(jank.paced), burst: B.stats(jank.burst), burstJanky: janky(jank.burst), sweep: B.stats(jank.sweep), sweepJanky: janky(jank.sweep) }, raw: { paced: paced, burst: burst, jankPaced: jank.paced } })
+          // After the timing: every page's scan decision, to diff one scan path against another.
+          var r3 = function(b) { return b ? [b.x, b.y, b.width, b.height].map(function(v) { return Math.round(v * 1000) / 1000 }) : null }
+          var boxes = {}
+          for (var u in reader.scans) {
+            var m = /\/api\/page\/\d+\/(\d+)/.exec(u), sc = reader.scans[u]
+            if (m && !sc.failed) boxes[m[1]] = { page: r3(sc.page), levels: sc.levels && sc.levels.page ? [sc.levels.page.black, sc.levels.page.white] : null }
+          }
+          B.result("scans", boxes)
           B.later(500, done)
         })
       })

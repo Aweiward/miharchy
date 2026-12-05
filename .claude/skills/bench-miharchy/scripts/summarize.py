@@ -15,6 +15,7 @@ SHOWN = {
     "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown"],
     "source": ["source.open", "source.slow"],
     "updates": ["updates.ms", "updates.state", "updates.rows"],
+    "transition": ["transition.ms", "transition.longestFrame", "transition.keys"],
 }
 
 

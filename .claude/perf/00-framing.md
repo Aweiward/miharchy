@@ -112,3 +112,49 @@ as they are and get their pages from core's cache.
 | httpthumb | INVALID: the prototype prefixed an absolute URL, every cover failed to its title tile (RSS 251 MB = no images). Fixed, rerun in pass 2. | | | | |
 Reading: the XHR/tmpfs hop costs the frames (GUI thread) and the memory; full-size covers cost the blanks.
 library-scroll now also reports readyAtEnd, so a run where covers fail cannot pass as smooth.
+
+## Library prototype matrix, pass 2 (lib-2000 v1, 5 reps; medians)
+| variant | frames /10 s | blank | ready at end | peak window RSS | tmpfs images | covers in view Ready |
+|---|---|---|---|---|---|---|
+| xhrthumb (XHR, 400 px, ADR 0010 as is) | 1651 | 0 | 68 | 346 MB | 137 MB | 1,017 ms |
+| httpthumb (Image http + ?k=secret) | 1651 | 0 | 68 | 284 MB | 0 | 955 ms |
+| thumbcover (file://, 400 px) | 1651 | 0 | 68 | 282 MB | 0 | 940 ms |
+Decision: small covers fix the grid on the current transport. The direct-HTTP path saves ~60 ms of cover arrival
+and ~200 MB (62 MB RSS + 137 MB tmpfs) but puts the secret in the URL: the user's call (ADR 0010).
+
+## Open trace (base 61a02ae, lib-2000 v1, downloaded chapter, 5 reps; ms from the open)
+| stage | ltr | rtl | vertical | ltr, no scan |
+|---|---|---|---|---|
+| pages listed | 24 | 26 | 23 | 22 |
+| page file written | 71 | 74 | 72 | 74 |
+| scanned | 145 | 170 | 140 | - |
+| shown | 173 | 208 | 199 | 92 |
+1 open in 5 (rtl 4, vertical 2, plain 4) waits ~290 ms for the page file; core logs no request times. Suspect: the page XHR
+queues behind 1.4 MB cover XHRs (Qt allows 6 connections per host). Re-measure after thumbnails.
+JVM scan (Scan.java, same analyze): 7-10 ms per baseline 1440x2048 JPEG, ~87 ms progressive, analyze ~1 ms.
+
+## Floors (bench sway)
+- Empty Quickshell window: first frame 113-115 ms after launch; Rss 140 MB, Pss 58 MB, VRAM 114 MB.
+- Idle JVM with core's flags: Rss 37 MB.
+- Reading baseline: window 410 MB + core 227 MB + 53 MB page files. 10x is ~69 MB: under the two floors together, and
+  ADR 0009 needs the JVM for Keiyoushi extensions. Ceiling proven; the target becomes the largest real cut.
+
+## Network source (MangaDex through core, base, 5 reps)
+open 932-1198 ms (median ~965), turns 1-2 ms, 0 slow.
+
+## v2 fixtures (2026-12-05)
+v1 moved to fixtures/v1. v2 uses the build time as its clock (Updates has rows) and picks each manga's cover by a hash
+of its index: 32 distinct cover files among the first 68 titles (v1: 6). The grid is harsher and closer to a real
+library: base at 5000 draws ~250 frames in 10 s (v1: 775) with no cover in view Ready at the scroll's end.
+All after numbers compare against base-v2, never against v1.
+
+## After-runs on v2 (5 reps; medians, base-v2 first)
+- Updates fix (dd3cc91): updates-2000 error after ~10 s, 0 rows -> ok in 979 ms, 5,903 rows; updates-226 895 -> 169 ms,
+  621 rows both. Side effect: coldstart-226 rows 771 -> 514 ms (Updates no longer loads every chapter at start).
+- Thumbnails on demand (2602fdd): library frames 239 -> 1651 (2000), 249 -> 1651 (5000); p99 403 -> 8 ms; window RSS
+  3.2 GB -> 329 MB; tmpfs 332 -> 23 MB; covers in view at cold start 3,334 -> 1,994 ms. But with no grid file on disk
+  covers stay blank all scroll (98 of 99 samples, 0 ready at the end) and core peaks at 1,025 MB RSS (base 425):
+  every request decoded its original at once. Rework: one 512 px grid file, at most 2 decodes, a pass at start.
+- Lazy-view bound (every view but the library behind an inactive Loader): driverStart 477 -> 436 ms, rows 837 -> 780.
+  Eager views cost ~40-55 ms; most of the start is elsewhere. Every launch compiles 20,334 lines of QML/JS: no .qmlc
+  is ever written under the bench home.
