@@ -35,8 +35,10 @@ function stripGap(readingMode) {
 }
 
 // Webtoon keys scroll by these parts of the view height; paged keys turn
-// one page their way.
-var SCROLL = { "reader.down": 0.25, "reader.up": -0.25, "reader.halfDown": 0.5, "reader.halfUp": -0.5, "reader.next": 0.9 }
+// one page their way. Page Down and Page Up turn at once in the pager and
+// scroll three quarters of the strip, as Mihon's viewers do.
+var SCROLL = { "reader.down": 0.25, "reader.up": -0.25, "reader.halfDown": 0.5, "reader.halfUp": -0.5, "reader.next": 0.9, "reader.pageDown": 0.75, "reader.pageUp": -0.75 }
+var PAGE_KEYS = { "reader.pageDown": 1, "reader.pageUp": -1 }
 
 // manga: Browse's { readingMode, longStrip }; setting: the
 // miharchy.defaultReadingMode value. The manga's own choice wins, then a
@@ -210,6 +212,24 @@ function chapterId(r) {
 
 function chapterName(r) {
   return r.chapters[r.index].name
+}
+
+// The chapter to load ahead, by id, or null: the next one, once the
+// reader is in the last five pages, on the transition to it, or at once
+// after a downloaded chapter loads, as Mihon's viewers and its
+// preloadNextChapterAfter ask for it.
+function preload(r) {
+  var next = r.state === "ok" ? r.chapters[r.index + 1] : null
+  if (!next) return null
+  var near = r.transition ? r.transition.dir === "next" : r.page >= r.pages.length - 5 || r.chapters[r.index].downloaded === true
+  return near ? next.id : null
+}
+
+// The URL of the page the next chapter opens on, given its page list
+// (a chapter.pages reply), as the turn into it opens it; "" for none.
+function preloadedPage(r, reply, config) {
+  var next = reduce(reduce(r, { type: "chapter", delta: 1 }), { type: "pages", reply: reply, config: config })
+  return next.state === "ok" ? next.pages[next.page] : ""
 }
 
 function pagesPayload(r) {
@@ -500,6 +520,7 @@ function action(r, id, atEnd, atStart, room) {
   if (side && room && room[side] && !strip(r.mode)) return { pan: side === "left" ? -0.5 : 0.5 }
   if (side) return strip(r.mode) ? null : { turn: delta(r.mode, side) }
   if (!SCROLL[id]) return null
+  if (PAGE_KEYS[id] && !strip(r.mode)) return { turn: PAGE_KEYS[id] }
   var forward = SCROLL[id] > 0
   if (!(forward ? atEnd : atStart)) return { scroll: SCROLL[id] }
   return strip(r.mode) ? { turn: forward ? 1 : -1, chapter: true } : { turn: forward ? 1 : -1 }
@@ -676,6 +697,8 @@ if (typeof module !== "undefined") {
     SLOTS: SLOTS,
     MODES: MODES,
     strip: strip,
+    preload: preload,
+    preloadedPage: preloadedPage,
     stripGap: stripGap,
     mode: mode,
     delta: delta,

@@ -805,3 +805,45 @@ test("Catch-up off, a normal window and ] never stop; incognito counts", () => {
   const skipped = finish(R.reduce(R.reduce(peekAt(11), { type: "pages", reply: pages(11, 2), config }), { type: "chapter", delta: 1 }), 12);
   assert.equal(R.caughtUp(skipped), 0, "] leaves a chapter unfinished");
 });
+
+test("Page Down and Page Up turn a page at once in the pager and scroll three quarters of the strip, as in Mihon", () => {
+  for (const mode of ["paged-rtl", "paged-ltr", "paged-vertical"]) {
+    const p = loaded(12, 5, {}, mode);
+    assert.deepEqual(R.action(p, "reader.pageDown", false, false), { turn: 1 }, mode + ": no scroll first, unlike j");
+    assert.deepEqual(R.action(p, "reader.pageUp", false, false), { turn: -1 }, mode);
+  }
+  const w = loaded(12, 5, {}, "webtoon");
+  assert.deepEqual(R.action(w, "reader.pageDown", false, false), { scroll: 0.75 });
+  assert.deepEqual(R.action(w, "reader.pageUp", false, false), { scroll: -0.75 });
+  assert.deepEqual(R.action(w, "reader.pageDown", true, false), { turn: 1, chapter: true }, "at the end of the strip it reads on");
+});
+
+test("the next chapter loads ahead in the last five pages, on the transition to it, or at once after a downloaded chapter, as in Mihon", () => {
+  const at = (r, page) => Object.assign({}, r, { page });
+  const r = loaded(12, 10, {}, "paged-ltr");
+  assert.equal(R.preload(at(r, 4)), null, "six pages from the end is too early");
+  assert.equal(R.preload(at(r, 5)), 13, "page 6 of 10 is in the last five");
+  assert.equal(R.preload(at(r, 9)), 13);
+  const t = R.reduce(at(r, 9), { type: "turn", delta: 1, always: true });
+  assert.equal(t.transition.dir, "next");
+  assert.equal(R.preload(t), 13, "the transition to the next chapter");
+  assert.equal(R.preload(R.reduce(at(r, 0), { type: "turn", delta: -1, always: true })), null, "the transition back loads nothing ahead");
+  assert.equal(R.preload(R.open(5, chapters, 12, "paged-ltr")), null, "nothing before the pages are in");
+  assert.equal(R.preload(at(loaded(13, 10, {}, "paged-ltr"), 9)), null, "the last chapter has no next");
+  const downloaded = chapters.map((c) => Object.assign({}, c, { downloaded: c.id === 12 }));
+  const d = R.reduce(R.open(5, downloaded, 12, "paged-ltr"), { type: "pages", reply: pages(12, 10), config });
+  assert.equal(R.preload(d), 13, "a downloaded chapter loads the next one at once");
+});
+
+test("the preloaded page is the one the turn into the next chapter opens on", () => {
+  const r = Object.assign({}, loaded(12, 10, {}, "paged-ltr"), { page: 9 });
+  const url = (o) => R.preloadedPage(r, pages(13, 10, o), config);
+  assert.equal(url({}), "http://127.0.0.1:4590/api/v1/manga/5/chapter/13/page/0", "an unread chapter opens on its first page");
+  assert.equal(url({ lastPageRead: 7 }), "http://127.0.0.1:4590/api/v1/manga/5/chapter/13/page/7", "a started one where it was left");
+  assert.equal(url({ isRead: true, lastPageRead: 7 }), "http://127.0.0.1:4590/api/v1/manga/5/chapter/13/page/0", "a read one from the start");
+  const turned = R.reduce(R.reduce(r, { type: "turn", delta: 1, always: true }), { type: "turn", delta: 1, always: true });
+  assert.equal(R.chapterId(turned), 13);
+  const landed = R.reduce(turned, { type: "pages", reply: pages(13, 10, { lastPageRead: 7 }), config });
+  assert.equal(landed.pages[landed.page], url({ lastPageRead: 7 }), "the turn opens that page");
+  assert.equal(R.preloadedPage(r, ok({ pages: [], chapter: { id: 13 } }), config), "", "no pages, nothing to hold");
+});

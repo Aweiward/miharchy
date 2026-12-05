@@ -67,7 +67,7 @@ Panel {
     upNextReply = null
     var cfg = config
     if (!cfg) return
-    Mark.loadUpNext(function(payload, done) { Session.send(cfg, payload, done) }, function(reply) {
+    Mark.loadUpNext(function(payload, done) { Session.send(cfg, payload, done) }, Date.now(), function(reply) {
       if (seq === root.upNextSeq) root.upNextReply = reply
     })
   }

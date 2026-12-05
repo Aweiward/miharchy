@@ -190,15 +190,11 @@ var UP_NEXT_LIMIT = 3
 // The Settings row "Downloaded only", which Up next follows.
 var DOWNLOADED_ONLY_KEY = "miharchy.downloadedOnly"
 
-// Up next's reply: UpNext.load's plus the Downloaded only meta.
-function loadUpNext(send, done) {
-  UpNext.load(send, function(r) {
-    if (r.state !== "ok") return done(r)
-    send({ route: "meta.get", body: { scope: "global", keys: [DOWNLOADED_ONLY_KEY] } }, function(meta) {
-      if (meta.state !== "ok") return done(meta)
-      r.data.metas.nodes = r.data.metas.nodes.concat(meta.data.metas)
-      done(r)
-    })
+// Up next's reply, UpNext.load's, under the Downloaded only meta.
+function loadUpNext(send, now, done) {
+  send({ route: "meta.get", body: { scope: "global", keys: [DOWNLOADED_ONLY_KEY] } }, function(meta) {
+    if (meta.state !== "ok") return done(meta)
+    UpNext.load(send, meta.data.metas.some(function(m) { return m.key === DOWNLOADED_ONLY_KEY && m.value === "true" }), now, done)
   })
 }
 
@@ -215,9 +211,7 @@ function reason(e, now) {
 // none while loading or after a failure, so the section hides.
 function upNext(reply, now) {
   if (!reply || reply.state !== "ok") return []
-  var metas = (reply.data.metas && reply.data.metas.nodes) || []
-  var downloadedOnly = metas.some(function(m) { return m.key === DOWNLOADED_ONLY_KEY && m.value === "true" })
-  return UpNext.list(reply.data, downloadedOnly, now).slice(0, UP_NEXT_LIMIT).map(function(e) {
+  return reply.data.slice(0, UP_NEXT_LIMIT).map(function(e) {
     return { title: e.title, chapter: e.chapter, side: reason(e, now), open: target("peek-open", e.mangaId, e.chapterId) }
   })
 }

@@ -18,6 +18,8 @@ var KEY = {
   Down: 0x01000015,
   Home: 0x01000010,
   End: 0x01000011,
+  PageUp: 0x01000016,
+  PageDown: 0x01000017,
   Space: 0x20,
   N: 0x4e,
   P: 0x50
@@ -263,6 +265,8 @@ var commands = [
   { id: "reader.next", title: "Next page", keys: ["Space"], view: "reader", hidden: true },
   { id: "reader.down", title: "Scroll down", keys: ["j", "Down"], view: "reader", hidden: true },
   { id: "reader.up", title: "Scroll up", keys: ["k", "Up"], view: "reader", hidden: true },
+  { id: "reader.pageDown", title: "Next page", keys: ["PageDown"], view: "reader", hidden: true },
+  { id: "reader.pageUp", title: "Previous page", keys: ["PageUp"], view: "reader", hidden: true },
   { id: "reader.halfDown", title: "Half a view down", keys: ["d"], view: "reader", hidden: true },
   { id: "reader.halfUp", title: "Half a view up", keys: ["u"], view: "reader", hidden: true },
   { id: "reader.mode", title: "Next reading mode", keys: ["m"], view: "reader", hidden: true },
@@ -390,7 +394,7 @@ function keyEvent(key, text, modifiers) {
 function matches(label, ev) {
   if (label === "Esc") return ev.key === KEY.Escape
   if (label === "Enter") return ev.key === KEY.Return || ev.key === KEY.Enter
-  if (["Space", "Tab", "Backtab", "Backspace", "Home", "End", "Left", "Up", "Right", "Down"].indexOf(label) !== -1) return ev.key === KEY[label]
+  if (["Space", "Tab", "Backtab", "Backspace", "Home", "End", "PageUp", "PageDown", "Left", "Up", "Right", "Down"].indexOf(label) !== -1) return ev.key === KEY[label]
   return !ev.ctrl && ev.text === label
 }
 

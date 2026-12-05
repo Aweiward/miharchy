@@ -250,7 +250,10 @@ const upChapter = (id, o) => Object.assign({ id, name: "Ch. " + id, chapterNumbe
   pageCount: 0, isDownloaded: false, scanlator: "", sourceOrder: id, lastReadAt: "0", fetchedAt: String(NOWS - 100 * DAYS) }, o);
 const readAt = (days) => ({ isRead: true, lastReadAt: String(NOWS - days * DAYS) });
 const upManga = (id, title, chapters) => ({ id, title, inLibraryAt: String(NOWS - 200 * DAYS), source: { id: "1" }, meta: [], chapters: { nodes: chapters } });
-const upReply = (mangas, metas) => ok({ data: { metas: { nodes: metas || [] }, mangas: { nodes: mangas } } });
+// Mark.loadUpNext's reply: Up next under the Downloaded only meta.
+const U = load("UpNext.js");
+const upReply = (mangas, metas) => ok({ data: U.list({ metas: { nodes: metas || [] }, mangas: { nodes: mangas } },
+  (metas || []).some((m) => m.key === "miharchy.downloadedOnly" && m.value === "true"), now) });
 const partly = upManga(1, "Partly", [upChapter(11, readAt(1)), upChapter(12, { lastPageRead: 3, pageCount: 20, lastReadAt: String(NOWS - DAYS) })]);
 const close = upManga(2, "Close", [upChapter(21, readAt(2)), upChapter(22), upChapter(23), upChapter(24)]);
 const fresh = upManga(3, "Fresh", [upChapter(31, { fetchedAt: String(NOWS - 2 * DAYS) })]);

@@ -12,7 +12,7 @@ function world(idleBytes, maxAge) {
   w.answer = (i, r) => w.requests[i].done(r || { status: 200, data: new ArrayBuffer(10), contentType: "image/png" });
   w.holder = (name) => {
     const h = { name, shown: [], failed: false };
-    h.show = (file, type) => h.shown.push({ file, type, bytes: w.files.get(file) });
+    h.show = (file, type, size) => h.shown.push({ file, type, size, bytes: w.files.get(file) });
     h.fail = () => { h.failed = true; };
     h.write = (file, data) => { w.files.set(file, data.byteLength); return !w.full; };
     h.empty = (file) => { w.files.set(file, 0); };
@@ -269,4 +269,17 @@ test("sweepCommand lists only regular files directly in the dir, and the running
   assert.deepEqual(text.split("\n").filter((l) => l.startsWith("f ")).map((l) => l.split(" ")[2]).sort(), ["1-old-1", own]);
   assert.match(text, new RegExp(`^p ${process.pid} \\d+$`, "m"));
   assert.deepEqual(Images.sweep(text, dir, 0), [dir + "1-old-1"], "a file newer than its running process stays; one older than pid 1 goes");
+});
+
+test("every holder gets the page size core read from the image header, before any decode", () => {
+  const w = world(0);
+  const a = w.holder("a"), b = w.holder("b");
+  w.hold("u", a);
+  w.answer(0, { status: 200, data: new ArrayBuffer(10), contentType: "image/jpeg", size: "1440x2048" });
+  w.hold("u", b);
+  assert.deepEqual([a.shown[0].size, b.shown[0].size], ["1440x2048", "1440x2048"], "the one replying and the one holding later");
+  const c = w.holder("c");
+  w.hold("v", c);
+  w.answer(1);
+  assert.equal(c.shown[0].size, "", "no header, no size");
 });

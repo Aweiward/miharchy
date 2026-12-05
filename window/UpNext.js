@@ -19,21 +19,38 @@ function metaKeys() {
   return Prefs.keys(Library.CHAPTER_PREFS).concat([History.CLEARED_KEY])
 }
 
-// Up next's data: send(payload, done) is Session.send on core's config.
-// Core (ADR 0010) takes three routes: library.list, then each library
-// manga's chapters and the global chapter prefs. done gets { state,
-// message?, data }.
-function load(send, done) {
+// The most chapters one chapter.list request asks for: the whole library
+// at once ran core out of memory at 2,000 manga.
+var BATCH = 20000
+
+// Up next, list() for the library on core: send(payload, done) is
+// Session.send on core's config. Core (ADR 0010) takes library.list, the
+// global chapter prefs, then the chapters of the manga with an unread one
+// (the rest have no next chapter), BATCH at most per request, each batch
+// ranked and let go before the next. done gets { state, message?, data },
+// data being list()'s.
+function load(send, downloadedOnly, now, done) {
   send({ route: "library.list" }, function(lib) {
     if (lib.state !== "ok") return done(lib)
-    var ids = lib.data.mangas.map(function(m) { return m.id })
-    if (!ids.length) return done({ state: "ok", data: fromCore(lib.data, { chapters: [] }, { metas: [] }) })
-    send({ route: "chapter.list", body: { mangaIds: ids } }, function(ch) {
-      if (ch.state !== "ok") return done(ch)
-      send({ route: "meta.get", body: { scope: "global", keys: metaKeys() } }, function(meta) {
-        if (meta.state !== "ok") return done(meta)
-        done({ state: "ok", data: fromCore(lib.data, ch.data, meta.data) })
+    send({ route: "meta.get", body: { scope: "global", keys: metaKeys() } }, function(meta) {
+      if (meta.state !== "ok") return done(meta)
+      var batches = [], size = 0
+      lib.data.mangas.forEach(function(m) {
+        if (!(m.unreadCount > 0)) return
+        if (!batches.length || size + m.chapterCount > BATCH) { batches.push([]); size = 0 }
+        batches[batches.length - 1].push(m)
+        size += m.chapterCount
       })
+      var rows = []
+      var next = function(i) {
+        if (i === batches.length) return done({ state: "ok", data: order(rows) })
+        send({ route: "chapter.list", body: { mangaIds: batches[i].map(function(m) { return m.id }) } }, function(ch) {
+          if (ch.state !== "ok") return done(ch)
+          rows = rows.concat(ranked(fromCore({ mangas: batches[i] }, ch.data, meta.data), downloadedOnly, now))
+          next(i + 1)
+        })
+      }
+      next(0)
     })
   })
 }
@@ -57,7 +74,12 @@ function fromCore(lib, ch, meta) {
 // unread: what the filters leave; update: the newest shown update's
 // fetchedAt in seconds, 0 for none. The popup's reasons read these.
 function list(data, downloadedOnly, now) {
-  var tiers = [[], [], []]
+  return order(ranked(data, downloadedOnly, now))
+}
+
+// Each manga's { tier, at, entry }, in library order, for order().
+function ranked(data, downloadedOnly, now) {
+  var rows = []
   var freshSince = now / 1000 - FRESH_DAYS * 86400
   var cleared = History.metaValue(data.metas && data.metas.nodes, History.CLEARED_KEY)
   ;((data.mangas && data.mangas.nodes) || []).forEach(function(m) {
@@ -81,11 +103,19 @@ function list(data, downloadedOnly, now) {
     var tier = started && next.lastPage > 0 ? 0 : started && unread <= CLOSE_UNREAD ? 1 : update > freshSince ? 2 : -1
     if (tier === -1) return
     var pages = Number(m.chapters.nodes.filter(function(c) { return c.id === next.id })[0].pageCount) || 0
-    tiers[tier].push({
+    rows.push({
+      tier: tier,
       at: tier === 2 ? update : lastRead,
       entry: { mangaId: m.id, chapterId: next.id, tier: tier + 1, title: String(m.title || ""), chapter: next.name, page: next.lastPage, pages: Math.max(0, pages), unread: unread, update: update }
     })
   })
+  return rows
+}
+
+// ranked()'s rows -> the entries, tier by tier, the latest first in each.
+function order(rows) {
+  var tiers = [[], [], []]
+  rows.forEach(function(r) { tiers[r.tier].push(r) })
   var out = []
   tiers.forEach(function(t) {
     t.sort(function(a, b) { return b.at - a.at }).forEach(function(e) { out.push(e.entry) })
@@ -113,7 +143,9 @@ function after(list, order, mangaId) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    BATCH: BATCH,
     metaKeys: metaKeys,
+    fromCore: fromCore,
     load: load,
     list: list,
     after: after

@@ -46,6 +46,32 @@ class LibraryTest {
     }
 
     @Test
+    fun theLibraryListMatchesTheDatabaseAfterEveryWrite() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db, chapters = 6)
+            val r = library(db)
+            val random = java.util.Random(366)
+            val chapters = db.run { c -> c.query("SELECT id FROM chapter") { it.getLong(1) } }
+            val writes: List<suspend () -> Unit> = listOf(
+                { r.call("manga.update", obj("ids" to listOf(listOf(a, b)[random.nextInt(2)]), "inLibrary" to random.nextBoolean())) },
+                { r.call("chapter.update", obj("ids" to listOf(chapters[random.nextInt(chapters.size)]), "isRead" to random.nextBoolean())) },
+                { r.call("chapter.update", obj("ids" to listOf(chapters[random.nextInt(chapters.size)]), "isBookmarked" to random.nextBoolean())) },
+                { r.call("chapter.update", obj("ids" to listOf(chapters[random.nextInt(chapters.size)]), "lastPageRead" to random.nextInt(9))) },
+                { r.call("category.create", obj("name" to "C${random.nextInt(1_000_000)}")) },
+                { r.call("meta.set", obj("metas" to listOf(obj("scope" to "manga", "owner" to a, "key" to "k", "value" to "${random.nextInt()}")))) },
+                // Downloads, Updates and Trackers write without Library's routes.
+                { db.run { c -> c.update("UPDATE chapter SET download_path = ? WHERE id = ?", if (random.nextBoolean()) "d/x.cbz" else null, chapters[random.nextInt(chapters.size)]) } },
+                { db.run { c -> c.update("UPDATE chapter SET remote_date_upload = ? WHERE id = ?", random.nextLong(), chapters[random.nextInt(chapters.size)]) } },
+                { db.run { c -> c.update("INSERT INTO manga_track (manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, total_chapters, status, score) VALUES (?, ?, 1, '', '', 0, 0, 0, 0)", b, random.nextInt()) } },
+            )
+            repeat(200) { step ->
+                writes[random.nextInt(writes.size)]()
+                assertEquals(library(db).call("library.list"), r.call("library.list"), "step $step")
+            }
+        }
+    }
+
+    @Test
     fun theLibraryAndCategoriesSurviveARestart() = runBlocking {
         val (a, b) = Database(file).use { db ->
             val r = library(db)

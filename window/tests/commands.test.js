@@ -743,3 +743,9 @@ test("every key a hint part sends reaches the command the hint names", () => {
     assert.equal(press(view, "new version   Q restart", "Q restart"), "window.restart", view);
   }
 });
+
+test("Page Down and Page Up are reader keys", () => {
+  const reader = { palette: false, view: "reader" };
+  assert.equal(C.dispatch(reader, key(C.KEY.PageDown)), "reader.pageDown");
+  assert.equal(C.dispatch(reader, key(C.KEY.PageUp)), "reader.pageUp");
+});

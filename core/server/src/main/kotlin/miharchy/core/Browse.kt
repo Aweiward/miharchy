@@ -7,6 +7,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -124,7 +126,13 @@ class Browse(
     )
 
     val images: Map<String, ImageRoute> = mapOf(
-        "cover" to { path -> cover(path.singleOrNull()?.toLongOrNull() ?: throw ApiError(Kind.notFound, "No such cover.")) },
+        // cover/<manga> is the original; cover/<manga>/<width> is at most that wide, for a grid.
+        "cover" to { path ->
+            val id = path.getOrNull(0)?.toLongOrNull()
+            val width = path.getOrNull(1)?.let { it.toIntOrNull() ?: -1 }
+            if (id == null || path.size > 2 || (width != null && width <= 0)) throw ApiError(Kind.notFound, "No such cover.")
+            if (width == null) cover(id) else coverThumb(id, width)
+        },
         "page" to { path ->
             val chapter = path.getOrNull(0)?.toLongOrNull()
             val index = path.getOrNull(1)?.toIntOrNull()
@@ -333,7 +341,7 @@ class Browse(
 
     private suspend fun chapterPages(id: Long): JsonObject {
         val (state, count) = archive(id)?.let { file -> readState(id) to withContext(Dispatchers.IO) { cbzPages(file).size } }
-            ?: pageList(id).let { (state, list) -> state to list.size }
+            ?: pageList(id, fresh = false).let { (state, list) -> state to list.size }
         return buildJsonObject {
             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
             put("chapter", state)
@@ -353,7 +361,7 @@ class Browse(
         }.firstOrNull() ?: throw ApiError(Kind.notFound, "There is no chapter $id.")
     }
 
-    /** A chapter's read state and its page list, fetched again when it is not cached (for example after a restart). */
+    /** A chapter's read state and its page list: the source's list when [fresh], else the one cached since it was last fetched. */
     internal suspend fun pageList(id: Long, fresh: Boolean = true): Pair<JsonObject, List<JsonObject>> {
         val (source, chapter, state) = db.run { c ->
             c.prepareStatement(
@@ -392,9 +400,24 @@ class Browse(
         return fetchPage(chapter, index)
     }
 
-    /** A page from the source, which the downloader writes to the .cbz. */
+    /**
+     * A page from the source, which the downloader writes to the .cbz. A page that fails on the cached list asks the
+     * source for the list once more: its image URLs may have expired since.
+     */
     internal suspend fun fetchPage(chapter: Long, index: Int): Image {
         val (_, list) = pageList(chapter, fresh = false)
+        return try {
+            fetchPage(chapter, index, list)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val (_, fresh) = pageList(chapter)
+            if (fresh == list) throw e
+            fetchPage(chapter, index, fresh)
+        }
+    }
+
+    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
         val source = db.run { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
         if (source == LOCAL_SOURCE) {
@@ -423,6 +446,48 @@ class Browse(
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
         return image
+    }
+
+    /** Kept beside the original under the same "$id-" prefix, so a new original drops it too. */
+    private suspend fun coverThumb(id: Long, asked: Int): Image {
+        val width = thumbWidth(asked)
+        val url = db.run { c -> row(c, id) }.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
+        val file = covers.resolve("$id-${sha1(url).take(16)}-w$width")
+        withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
+        val original = cover(id)
+        val bytes = shrink(original.bytes, file, width) ?: return original
+        return Image(bytes, sniff(bytes))
+    }
+
+    // A decode holds a whole cover outside the heap: a grid asking for hundreds at once took core past 1 GB.
+    private val shrinking = Semaphore(2)
+
+    private suspend fun shrink(original: ByteArray, file: Path, width: Int): ByteArray? = shrinking.withPermit {
+        withContext(Dispatchers.IO) {
+            if (Files.exists(file)) return@withContext Files.readAllBytes(file)
+            val bytes = thumbnail(original, width) ?: return@withContext null
+            val part = Files.createTempFile(covers, "thumb-", ".part")
+            Files.write(part, bytes)
+            Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            bytes
+        }
+    }
+
+    /**
+     * Shrinks every cover already on disk that has no grid file yet, one at a time, so a library scrolls on small
+     * files from its first look. A cover not on disk is left alone: fetching it is the grid's call. Each cover waits
+     * for [quiet], so the shrinking never competes with a request.
+     */
+    suspend fun shrinkCovers(quiet: suspend () -> Unit = {}) {
+        val originals = withContext(Dispatchers.IO) {
+            Files.list(covers).use { s -> s.map { it.fileName.toString() }.filter { ORIGINAL.matches(it) }.toList() }
+        }
+        for (name in originals) {
+            quiet()
+            val file = covers.resolve("$name-w$THUMB_GRID")
+            val bytes = withContext(Dispatchers.IO) { if (Files.exists(file)) null else try { Files.readAllBytes(covers.resolve(name)) } catch (e: IOException) { null } } ?: continue
+            shrink(bytes, file, THUMB_GRID)
+        }
     }
 
     private fun dropCovers(id: Long) = Files.list(covers).use { s -> s.filter { it.fileName.toString().startsWith("$id-") }.toList() }.forEach(Files::deleteIfExists)
@@ -455,6 +520,9 @@ fun sniff(b: ByteArray): String {
         else -> "application/octet-stream"
     }
 }
+
+/** A cached original cover: "<manga>-<first 16 hex of the URL's sha1>". */
+private val ORIGINAL = Regex("""\d+-[0-9a-f]{16}""")
 
 private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 

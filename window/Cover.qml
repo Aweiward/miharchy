@@ -31,7 +31,7 @@ Rectangle {
     anchors.margins: cover.border.width
     visible: !placeholder.visible
     config: cover.config
-    url: cover.source
+    url: Model.coverAt(cover.source, width, Screen.devicePixelRatio)
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
     sourceSize.width: width

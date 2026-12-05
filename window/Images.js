@@ -116,7 +116,7 @@ function hold(c, url, holder, fetch) {
   if (e) {
     unidle(c, e)
     e.holders.push(holder)
-    if (e.file) holder.show(e.file, e.contentType)
+    if (e.file) holder.show(e.file, e.contentType, e.size)
     return e
   }
   e = { url: url, holders: [holder], file: "", contentType: "", bytes: 0, at: 0 }
@@ -138,9 +138,10 @@ function arrive(c, e, r) {
   c.written[file] = true
   e.file = file
   e.contentType = r.contentType || ""
+  e.size = r.size || ""
   e.bytes = (r.data && r.data.byteLength) || 0
   e.at = c.now()
-  holders.slice().forEach(function(h) { h.show(file, e.contentType) })
+  holders.slice().forEach(function(h) { h.show(file, e.contentType, e.size) })
 }
 
 // holder lets go of e. It is still alive, so it empties the files that

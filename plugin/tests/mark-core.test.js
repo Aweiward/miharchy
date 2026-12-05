@@ -14,7 +14,7 @@ const config = { url: "http://127.0.0.1:4591", secret: "s" };
 const now = new Date(2026, 9, 4, 15).getTime();
 const sec = (h) => Math.floor(new Date(2026, 9, 4, h).getTime() / 1000);
 const ok = (data) => M.coreReply(200, JSON.stringify(data));
-const LIB = { mangas: [{ id: 7, title: "Maid to Skate", thumbnailUrl: null, inLibraryAt: sec(1), categories: [], source: { id: "1", displayName: "Fixture" } }], categories: [] };
+const LIB = { mangas: [{ id: 7, title: "Maid to Skate", thumbnailUrl: null, inLibraryAt: sec(1), categories: [], source: { id: "1", displayName: "Fixture" }, chapterCount: 1, unreadCount: 1 }], categories: [] };
 const chapter = (id, h) => ({ id, mangaId: 7, name: "Ch." + id, uploadDate: now, fetchedAt: sec(h), sourceOrder: id, isRead: false });
 
 // A fake core: each route answers from routes, and every request is kept.
@@ -94,12 +94,12 @@ test("on core Up next comes from core with Downloaded only, and every row opens 
   };
   const core = fakeCore(routes);
   let reply;
-  Mark.loadUpNext(core.send, (r) => { reply = r; });
+  Mark.loadUpNext(core.send, now, (r) => { reply = r; });
   assert.ok(core.sent.every((p) => p.route), "core routes only");
-  assert.deepEqual(core.sent.at(-1).body.keys, ["miharchy.downloadedOnly"]);
+  assert.deepEqual(core.sent[0].body.keys, ["miharchy.downloadedOnly"]);
   assert.deepEqual(Mark.upNext(reply, now), [], "Downloaded only hides a chapter not downloaded");
   routes["meta.get"] = ok({ metas: [] });
-  Mark.loadUpNext(core.send, (r) => { reply = r; });
+  Mark.loadUpNext(core.send, now, (r) => { reply = r; });
   const up = Mark.upNext(reply, now);
   assert.deepEqual(up.map((e) => e.open), [["peek-open", "7", "1", "core"]]);
   const mark = poll(ROUTES([chapter(1, 3)])).mark;

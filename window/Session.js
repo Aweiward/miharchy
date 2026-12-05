@@ -11,7 +11,7 @@ var JSON_KIND = {
 }
 var IMAGE = {
   binary: true,
-  read: function(xhr) { return { status: xhr.status, data: xhr.response, contentType: xhr.getResponseHeader("Content-Type") || "" } },
+  read: function(xhr) { return { status: xhr.status, data: xhr.response, contentType: xhr.getResponseHeader("Content-Type") || "", size: xhr.getResponseHeader("X-Image-Size") || "" } },
   failed: function() { return { status: 0, data: null, contentType: "" } }
 }
 
@@ -64,9 +64,35 @@ function send(config, payload, done) {
   return call(config, config.url + "/api/" + payload.route, payload.body || {}, JSON_KIND, done)
 }
 
+// Qt opens at most 6 connections to core, and on a first start a cover waits
+// on core's shrink: covers take at most COVERS_AT_ONCE of them, so a call or
+// a page never queues behind the grid.
+var COVERS_AT_ONCE = 4
+var covers = { running: 0, waiting: [] }
+
 // A server image's bytes: done({ status, data, contentType }).
 function image(config, url, done) {
-  return call(config, url, null, IMAGE, done)
+  if (url.indexOf("/api/cover/") < 0) return call(config, url, null, IMAGE, done)
+  var handle = null
+  var start = function() {
+    covers.running++
+    handle = call(config, url, null, IMAGE, function(r) {
+      covers.running--
+      if (covers.waiting.length) covers.waiting.shift()()
+      done(r)
+    })
+  }
+  if (covers.running < COVERS_AT_ONCE) start()
+  else covers.waiting.push(start)
+  return {
+    abort: function() {
+      if (handle) return handle.abort()
+      var i = covers.waiting.indexOf(start)
+      if (i < 0) return
+      covers.waiting.splice(i, 1)
+      done(IMAGE.failed())
+    }
+  }
 }
 
 if (typeof module !== "undefined") {
