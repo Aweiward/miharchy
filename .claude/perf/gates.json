@@ -1,57 +1,35 @@
 {
-  "coldstart-2000w.coldstart.rows": {
-    "max": 900
-  },
   "coldstart-2000w.coldstart.covers": {
     "max": 1200
   },
-  "coldstart-5000w.coldstart.rows": {
-    "max": 1250
+  "coldstart-2000w.coldstart.rows": {
+    "max": 900
   },
   "coldstart-5000w.coldstart.covers": {
     "max": 1500
   },
-  "library-scroll-2000w.libraryScroll.interval.p99": {
-    "max": 11
-  },
-  "library-scroll-5000w.libraryScroll.interval.p99": {
-    "max": 12
+  "coldstart-5000w.coldstart.rows": {
+    "max": 1250
   },
   "library-scroll-2000w.libraryScroll.blankSamples": {
     "max": 0,
     "of": "worst"
   },
-  "library-scroll-5000w.libraryScroll.blankSamples": {
-    "max": 0,
-    "of": "worst"
+  "library-scroll-2000w.libraryScroll.interval.p99": {
+    "max": 11
   },
   "library-scroll-2000w.rss.all.rss.max": {
     "max": 480000
   },
-  "library-scroll-5000w.rss.all.rss.max": {
-    "max": 640000
-  },
-  "paged-ltr-2000w.turns.jank.paced.p99": {
-    "max": 16
-  },
-  "paged-rtl-2000w.turns.jank.paced.p99": {
-    "max": 16
-  },
-  "paged-vertical-2000w.turns.jank.paced.p99": {
-    "max": 16
-  },
-  "paged-ltr-2000w.turns.failed": {
+  "library-scroll-5000w.libraryScroll.blankSamples": {
     "max": 0,
     "of": "worst"
   },
-  "paged-ltr-2000w.rss.phases.sweep.rss.max": {
-    "max": 430000
+  "library-scroll-5000w.libraryScroll.interval.p99": {
+    "max": 12
   },
-  "strip-2000w.open.ms": {
-    "max": 150
-  },
-  "strip-2000w.stripScroll.interval.p99": {
-    "max": 8
+  "library-scroll-5000w.rss.all.rss.max": {
+    "max": 640000
   },
   "opentrace-ltr-2000w.opentrace.shown": {
     "max": 150
@@ -59,14 +37,57 @@
   "opentrace-webtoon-2000w.opentrace.shown": {
     "max": 120
   },
+  "paged-ltr-2000w.rss.phases.sweep.rss.max": {
+    "max": 430000
+  },
+  "paged-ltr-2000w.turns.failed": {
+    "max": 0,
+    "of": "worst"
+  },
+  "paged-ltr-2000w.turns.jank.paced.p99": {
+    "max": 16
+  },
+  "paged-ltr-2000w.turns.paced.max": {
+    "max": 50,
+    "of": "worst"
+  },
+  "paged-ltr-2000w.turns.paced.p99": {
+    "max": 16
+  },
+  "paged-rtl-2000w.turns.jank.paced.p99": {
+    "max": 16
+  },
+  "paged-rtl-2000w.turns.paced.max": {
+    "max": 50,
+    "of": "worst"
+  },
+  "paged-rtl-2000w.turns.paced.p99": {
+    "max": 16
+  },
+  "paged-vertical-2000w.turns.jank.paced.p99": {
+    "max": 16
+  },
+  "paged-vertical-2000w.turns.paced.max": {
+    "max": 50,
+    "of": "worst"
+  },
+  "paged-vertical-2000w.turns.paced.p99": {
+    "max": 16
+  },
+  "strip-2000w.open.ms": {
+    "max": 150
+  },
+  "strip-2000w.stripScroll.interval.p99": {
+    "max": 8
+  },
+  "transition-2000n.transition.ahead": {
+    "min": 1,
+    "of": "worst"
+  },
   "transition-2000n.transition.ms": {
     "max": 100
   },
   "transition-2000n.transition.ready": {
-    "min": 1,
-    "of": "worst"
-  },
-  "transition-2000n.transition.ahead": {
     "min": 1,
     "of": "worst"
   },
