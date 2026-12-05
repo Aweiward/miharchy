@@ -1,0 +1,44 @@
+---
+name: bench-miharchy
+description: Measure Miharchy's speed and memory on real pages and covers - cold start, library grid scroll, chapter open, page turns (paged ltr, rtl, vertical), webtoon strip scroll, Updates load - with the real window on a headless sway output shaped like the user's monitor, against a scratch miharchy-core. Use before and after any change that could move a number, and to back every perf claim with raw runs. Never touches the user's core, desktop or home.
+---
+
+# bench-miharchy
+
+The real window (`window/`, patched with verify-miharchy's driver) runs on a headless sway (`WLR_BACKENDS=headless`, gles2 on the GPU) at 3440x1440 @ 165 Hz, scale 1.25, so frames are paced like the user's monitor. Each rep gets a fresh scratch core on a random port, loaded from a fixture snapshot. Nothing reaches the user's core (4590, 4591), `~/.config/miharchy` or the live Hyprland session.
+
+## Run
+
+```sh
+s=.claude/skills/bench-miharchy/scripts
+$s/bench.sh fixture 2000                            # once per size: builds ~/.cache/miharchy-bench/fixtures/lib-2000
+$s/bench.sh run after . paged 2000 5 ltr            # 1 warm-up + 5 reps of a scenario, label "after"
+$s/suite.sh base .claude/worktrees/base 5           # every scenario for one tree
+python3 $s/summarize.py base after                  # medians (min-max) side by side; rep 0 left out
+python3 $s/summarize.py after --gate gates.json     # exits 1 when a median breaks a gate
+```
+
+Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`: `window.log` (every `DRIVER BENCH` line), `rss.tsv` (every 200 ms: ms, window Rss kB, Pss kB, VRAM kB, image-folder bytes, core RSS kB) and `core/core.log`. `results/<label>/` holds one JSON per rep.
+
+## Scenarios (`steps/`)
+
+| scenario | measures |
+|---|---|
+| coldstart | launch to library rows, and to every cover in view Ready |
+| library-scroll | grid scrolled 3000 px/s for 10 s: frame intervals, dropped frames (10 ms or more), blank covers at 10 Hz |
+| paged (mode ltr, rtl, vertical) | open to page 0; key to page shown for 30 paced, 20 burst and 149 sweep turns; each turn's longest frame interval |
+| strip | webtoon open; strip scrolled 2500 px/s for 10 s |
+| opentrace (mode, `-plain` for no scan) | the first frame of each open stage |
+| updates | the Updates view's load, to rows or failure |
+| source (fixture `src`) | a MangaDex chapter through core: network-bound |
+
+Timing is `Date.now()` at `afterAnimating` on the GUI thread (1 ms). Presentation adds up to one refresh (6.1 ms).
+
+## Fixtures
+
+`fixtures.py` writes the library into a stopped core's `core.db`, shaped by `shape.json` (chapters, read and categories per manga, counts only, from a real library), with real covers in core's cover cache and two downloaded `.cbz` chapters of real pages. It needs, under `~/.cache/miharchy-bench/fixtures/`:
+- `raw/<chapter>/`: real pages. Three manga chapters (1440x2048 JPEG) and two webtoon chapters (690 px wide PNG strips, folder names starting `Zero_Scans`), downloaded through a scratch core with the Keiyoushi MangaDex extension.
+- `covers/`: 40 real MangaDex covers.
+- `shape.json`: a list of `{chapters, read, cats}`.
+
+The fixture clock is its build time, so Updates has recent chapters. Rebuild a fixture older than a few weeks.

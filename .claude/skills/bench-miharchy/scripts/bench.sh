@@ -1,0 +1,133 @@
+#!/usr/bin/env bash
+# Miharchy's perf bench: the real window on a headless sway output shaped like the user's monitor,
+# against a scratch miharchy-core holding the bench library. Never the user's core, display or home.
+#   bench.sh sway                         start the headless sway (idempotent); prints its socket
+#   bench.sh fixture <size>               build the bench library snapshot of <size> manga
+#   bench.sh run <label> <tree> <scenario> <size> <reps> [mode]
+#                                         run a scenario <reps> times (plus one warm-up) with <tree>'s window/ and core/
+# Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+skill=$(dirname "$here")
+verify=$(dirname "$skill")/verify-miharchy/scripts
+BENCH=${MIHARCHY_BENCH_DIR:-$HOME/.cache/miharchy-bench}
+TMPROOT=${TMPDIR:-/tmp}/miharchy-bench
+SWAY=$TMPROOT/sway
+mkdir -p "$BENCH" "$TMPROOT"
+
+sway_up() {
+  local sock; sock=$(ls "$SWAY"/rt/sway-ipc.* 2>/dev/null | head -1 || true)
+  if [ -n "$sock" ] && SWAYSOCK=$sock swaymsg -t get_version >/dev/null 2>&1; then echo "$SWAY/rt/wayland-1"; return; fi
+  rm -rf "$SWAY"; install -d -m 700 "$SWAY/rt"
+  # The user's monitor: 3440x1440 at 165 Hz, scale 1.25 (hyprctl monitors).
+  printf '%s\n' "output HEADLESS-1 mode ${BENCH_MODE_LINE:-3440x1440@165Hz} scale ${BENCH_SCALE:-1.25}" "default_border none" "focus_follows_mouse no" > "$SWAY/config"
+  ( cd "$SWAY" && XDG_RUNTIME_DIR=$SWAY/rt WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 WLR_LIBINPUT_NO_DEVICES=1 \
+      setsid -f sway -c "$SWAY/config" > "$SWAY/sway.log" 2>&1 < /dev/null )
+  for _ in $(seq 50); do [ -S "$SWAY/rt/wayland-1" ] && break; sleep 0.1; done
+  [ -S "$SWAY/rt/wayland-1" ] || { echo "headless sway did not start; see $SWAY/sway.log" >&2; exit 1; }
+  echo "$SWAY/rt/wayland-1"
+}
+
+core_start() { # <tree> <data dir> <run dir>
+  local bin=$1/core/server/build/install/miharchy-core/bin/miharchy-core port
+  [ -x "$bin" ] || (cd "$1/core" && ./gradlew --no-daemon -q --console=plain :server:installDist)
+  # A second start keeps the port core.json names: core refuses another.
+  if [ -f "$3/core.json" ]; then port=$(jq -r .url "$3/core.json" | sed 's/.*://')
+  else port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'); fi
+  case $port in 4590|4591) echo "picked a real port" >&2; exit 1;; esac
+  echo "$port" > "$3/port"
+  ( cd /tmp && MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null )
+  for _ in $(seq 240); do
+    if ss -ltn | grep -q ":$port "; then ss -ltnp | grep ":$port " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 > "$3/pid"; return; fi
+    sleep 0.25
+  done
+  echo "core did not listen; see $3/core.log" >&2; exit 1
+}
+
+# A core that ran out of memory can ignore SIGTERM: it gets SIGKILL after 10 s, by the PID this script recorded.
+core_stop() {
+  [ -f "$1/pid" ] || return 0
+  local p; p=$(cat "$1/pid"); kill "$p" 2>/dev/null || true
+  for _ in $(seq 40); do kill -0 "$p" 2>/dev/null || break; sleep 0.25; done
+  kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+  rm -f "$1/pid"
+}
+
+api() { # <run dir> <route> <json>
+  curl -s -m 120 -H @<(printf 'Authorization: Bearer %s' "$(jq -r .secret "$1/core.json")") -H 'content-type: application/json' \
+    -X POST "http://127.0.0.1:$(cat "$1/port")/api/$2" -d "$3"
+}
+
+# One sample every 200 ms: ms, window RSS kB, window PSS kB, window VRAM kB, page files bytes, core RSS kB.
+sample() { # <window pid> <runtime dir> <core pid> <out>
+  # A read of a vanishing fd or file fails now and then: a sample takes 0 for it, not the sampler's exit.
+  set +e +o pipefail
+  while kill -0 "$1" 2>/dev/null; do
+    local rss pss vram imgs crss
+    rss=$(awk '/^Rss:/{print $2}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0)
+    pss=$(awk '/^Pss:/{print $2}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0)
+    vram=$(cat /proc/"$1"/fdinfo/* 2>/dev/null | awk '/^drm-memory-vram:/{print $2; exit}')
+    imgs=$(du -sb "$2/miharchy/images" 2>/dev/null | cut -f1)
+    crss=$(awk '/^VmRSS:/{print $2}' "/proc/$3/status" 2>/dev/null || echo 0)
+    echo "$(date +%s%3N) $rss $pss ${vram:-0} ${imgs:-0} $crss"
+    sleep 0.2
+  done > "$4"
+}
+
+case ${1:-} in
+  sway) sway_up ;;
+  fixture)
+    size=$2; out=$BENCH/fixtures/lib-$size
+    [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
+    tree=$(cd "$skill/../../.." && pwd); tmp=$BENCH/fixtures/.build-$size
+    rm -rf "$tmp" "$out"; mkdir -p "$tmp/data"
+    core_start "$tree" "$tmp/data" "$tmp"
+    api "$tmp" extensionRepo.add '{"url":"https://raw.githubusercontent.com/keiyoushi/extensions/repo/index.min.json"}' > /dev/null
+    api "$tmp" extension.install '{"pkgName":"eu.kanade.tachiyomi.extension.all.mangadex"}' > /dev/null
+    src=$(api "$tmp" source.list '{}' | jq -r '.sources[] | select(.name=="MangaDex" and .lang=="en") | .id')
+    # Nothing runs behind a bench: no library update, no backup, no auto-download.
+    api "$tmp" settings.set '{"settings":{"globalUpdateInterval":0,"backupInterval":0,"autoDownloadNewChapters":false,"updateMangas":false}}' > /dev/null
+    core_stop "$tmp"
+    python3 "$here/fixtures.py" "$tmp/data" "$BENCH/fixtures/raw" "$BENCH/fixtures/covers" "$BENCH/fixtures/shape.json" "$size" "$src" > "$tmp/ids.json"
+    core_start "$tree" "$tmp/data" "$tmp"
+    for m in ltr:paged-ltr rtl:paged-rtl vertical:paged-vertical webtoon:webtoon; do
+      id=$(jq -r ".${m%%:*}.manga" "$tmp/ids.json")
+      api "$tmp" meta.set "{\"metas\":[{\"scope\":\"manga\",\"owner\":$id,\"key\":\"miharchy.readingMode\",\"value\":\"${m#*:}\"}]}" > /dev/null
+    done
+    core_stop "$tmp"
+    mv "$tmp/data" "$tmp/snapshot"; mkdir -p "$out"; mv "$tmp/snapshot" "$out/data"; mv "$tmp/ids.json" "$out/"; rm -rf "$tmp"
+    echo "fixture ready: $out ($(jq -c . "$out/ids.json"))" ;;
+  run)
+    label=$2; tree=$(cd "$3" && pwd); scenario=$4; size=$5; reps=$6; mode=${7:-}
+    fix=$BENCH/fixtures/lib-$size; [ -f "$fix/ids.json" ] || { echo "run: bench.sh fixture $size first" >&2; exit 1; }
+    display=$(sway_up)
+    results=$BENCH/results/$label/$scenario${mode:+-$mode}-$size; mkdir -p "$results"
+    app=$BENCH/app/$label; home=$BENCH/home/$label; mkdir -p "$home"
+    steps=$TMPROOT/$label-$scenario.js
+    { echo "(function() {"; cat "$skill/steps/prelude.js" "$skill/steps/$scenario.js"; echo "})()"; } > "$steps"
+    rm -rf "$app"; mkdir -p "$app"; cp -r "$tree/window" "$app/"
+    python3 "$verify/patch-window.py" "$app/window" "$steps" "$results"
+    for k in $(seq 0 "$reps"); do
+      run=$BENCH/runs/$label/$scenario${mode:+-$mode}-$size-$k; rt=$TMPROOT/rt-$label-$k
+      rm -rf "$run" "$rt"; mkdir -p "$run/core/data"; install -d -m 700 "$rt"
+      cp -al "$fix/data/covers" "$fix/data/downloads" "$run/core/data/"
+      for f in "$fix/data"/*; do case ${f##*/} in covers|downloads) ;; *) cp -a "$f" "$run/core/data/";; esac; done
+      core_start "$tree" "$run/core/data" "$run/core"
+      # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
+      [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
+      t0=$(date +%s%3N)
+      # shellcheck disable=SC2086
+      env HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland MIHARCHY_CORE_CONFIG="$run/core/core.json" \
+        BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
+        timeout 300 quickshell -p "$app/window" > "$run/window.log" 2>&1 &
+      tpid=$!
+      for _ in $(seq 100); do wpid=$(pgrep -P "$tpid" quickshell || true); [ -n "$wpid" ] && break; sleep 0.02; done
+      sample "${wpid:-$tpid}" "$rt" "$(cat "$run/core/pid")" "$run/rss.tsv" &
+      wait "$tpid" || true
+      core_stop "$run/core"
+      python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
+      echo "$label $scenario${mode:+ $mode} $size rep $k: $(jq -c '.bench | with_entries(.value |= (if type == "object" then del(.raw) else . end))' "$results/$k.json")"
+      rm -rf "$rt"
+    done ;;
+  *) sed -n 2,9p "$0"; exit 1 ;;
+esac
