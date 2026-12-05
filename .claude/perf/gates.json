@@ -77,6 +77,13 @@
   "strip-2000w.open.ms": {
     "max": 150
   },
+  "strip-2000w.rss.phases.scroll.rss.max": {
+    "max": 650000
+  },
+  "strip-2000w.stripScroll.blankSamples": {
+    "max": 0,
+    "of": "worst"
+  },
   "strip-2000w.stripScroll.interval.p99": {
     "max": 8
   },

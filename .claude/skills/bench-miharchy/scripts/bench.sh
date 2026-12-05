@@ -112,6 +112,8 @@ case ${1:-} in
       rm -rf "$run" "$rt"; mkdir -p "$run/core/data"; install -d -m 700 "$rt"
       cp -al "$fix/data/covers" "$fix/data/downloads" "$run/core/data/"
       for f in "$fix/data"/*; do case ${f##*/} in covers|downloads) ;; *) cp -a "$f" "$run/core/data/";; esac; done
+      # Commit the copy's thousands of new links now: else core's first fsync pays for them, which no user's library does.
+      sync -f "$run/core/data"
       core_start "$tree" "$run/core/data" "$run/core"
       # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
