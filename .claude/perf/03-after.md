@@ -1,48 +1,66 @@
 # After: perf/instant-reader against base-v2
 
-Before is base-v2 (61a02ae) on the 2000 and 5000 fixtures. After is HEAD 8ea79af's gate run (`gate-final`) on the
-same libraries with grid files made (2000w, 5000w): base never reads grid files, so its numbers hold for both.
-Medians of 5 reps (min-max). Covers by path is the `perf/covers-by-path` branch, an ADR 0010 amendment.
+All runs use the synced harness (ca7f193). Before is base-v2 (61a02ae) on the 2000 and 5000 fixtures. After is HEAD's
+gate run (`gate-synced`, ca7f193, gate exit 0) on the same libraries with grid files made (2000w, 5000w), which is
+the steady state after a first start: base never reads grid files. First start is HEAD on the plain fixtures, before
+core has made a grid file (`head-first`). Covers by path is the `perf/covers-by-path` branch, an ADR 0010 amendment,
+measured at 09:42 before the harness fix. Medians of 5 reps (min-max).
 
-| metric | size | base-v2 (61a02ae) | after (HEAD) | covers by path |
-|---|---|---|---|---|
-| cold start, rows on screen (ms) | 2000 | 837 (833-841) | 800 (798-815) | 749 (739-761) |
-| cold start, rows on screen (ms) | 5000 | 1412 (1394-1414) | 1102 (1101-1115) | n/a |
-| cold start, covers in view (ms) | 2000 | 3334 (3331-3340) | 1037 (1029-1040) | 1009 (993-1022) |
-| cold start, covers in view (ms) | 5000 | 3800 (3797-3828) | 1324 (1322-1336) | n/a |
-| library scroll, frame p99 (ms) | 2000 | 403 (375-508) | 10 (9-10) | 7 |
-| library scroll, frame p99 (ms) | 5000 | 436 (419-498) | 10 (10-11) | 7 |
-| library scroll, dropped frames | 2000 | 101 (88-107) | 17 (11-17) | 2 (1-3) |
-| library scroll, dropped frames | 5000 | 110 (106-116) | 24 (23-25) | 3 (2-4) |
-| library scroll, window RSS max (MB) | 2000 | 3158 (3025-3351) | 422 (420-424) | 298 (298-300) |
-| library scroll, window RSS max (MB) | 5000 | 3283 (3138-3373) | 567 (565-574) | 375 (375-377) |
-| chapter open to first page, paged ltr (ms) | 2000 | 373 (183-754) | 102 (76-116) |  |
-| chapter open to first page, webtoon (ms) | 2000 | 88 (84-297) | 81 (80-82) |  |
-| page turn to shown, paced p99 ltr/rtl/vertical (ms) | 2000 | 3 (2-5) / 2 (2-3) / 2 (2-5) | 110 (3-685) / 3 (2-10) / 2 (2-499) |  |
-| frame p99 around a turn, ltr/rtl/vertical (ms) | 2000 | 14 (13-17) / 13 (13-15) / 13 (13-14) | 14 (12-16) / 13 (13-14) / 14 (13-14) |  |
-| webtoon scroll, frame p99 (ms) | 2000 | 7 | 7 |  |
-| webtoon scroll, dropped frames | 2000 | 3 (3-5) | 6 (2-6) |  |
-| reading 200 pages, window RSS max (MB) | 2000 | 546 (535-550) | 373 (368-380) |  |
-| reading 200 pages, window RSS median (MB) | 2000 | 503 (497-505) | 356 (354-358) |  |
-| reading 200 pages, VRAM max (MB) | 2000 | 200 (194-202) | 198 (196-199) |  |
-| reading 200 pages, core RSS max (MB) | 2000 | 327 (318-354) | 222 (215-226) |  |
-| reading the webtoon, window RSS max (MB) | 2000 | 888 (879-930) | 860 (618-879) |  |
-| Updates at 2,000 manga (ms) | 2000 | 10042 (7736-13276) | 753 (748-759) |  |
+| metric | size | base-v2 (61a02ae) | after (HEAD) | HEAD, first start | covers by path |
+|---|---|---|---|---|---|
+| cold start, rows on screen (ms) | 2000 | 862 (851-919) | 804 (789-815) | 694 (692-731) | 749 (739-761) |
+| cold start, rows on screen (ms) | 5000 | 1424 (1418-1432) | 1110 (1102-1123) |  | n/a |
+| cold start, covers in view (ms) | 2000 | 3392 (3361-3516) | 1037 (1025-1041) | 3047 (3021-3067) | 1009 (993-1022) |
+| cold start, covers in view (ms) | 5000 | 3849 (3816-3856) | 1332 (1330-1338) |  | n/a |
+| library scroll, frame p99 (ms) | 2000 | 429 (393-484) | 10 (9-10) | 7 | 7 |
+| library scroll, frame p99 (ms) | 5000 | 440 (405-465) | 10 (10-11) |  | 7 |
+| library scroll, frames drawn in 10 s (1,650 at 165 Hz) | 2000 | 238 (231-242) | 1651 | 1651 | 1651 (1650-1651) |
+| library scroll, frames drawn in 10 s (1,650 at 165 Hz) | 5000 | 255 (242-256) | 1651 |  | 1651 |
+| library scroll, blank cover samples | 2000 | 17 (17-18) | 0 | 98 (98-99) | 0 |
+| library scroll, blank cover samples | 5000 | 17 (16-18) | 0 |  | 0 |
+| library scroll, window RSS max (MB) | 2000 | 3222 (2871-3255) | 423 (415-425) | 320 (315-321) | 298 (298-300) |
+| library scroll, window RSS max (MB) | 5000 | 3403 (3332-3439) | 564 (561-570) |  | 375 (375-377) |
+| chapter open to first page, paged ltr (ms) | 2000 | 201 (183-221) | 97 (74-158) | 352 (338-369) |  |
+| chapter open to first page, webtoon (ms) | 2000 | 85 (84-126) | 80 (79-84) | 346 (318-359) |  |
+| page turn to shown, paced p99 ltr/rtl/vertical (ms) | 2000 | 4 (2-10) / 3 (2-8) / 2 (2-11) | 2 (2-4) / 2 (2-4) / 2 (2-7) | 2 (2-6) / n/a / n/a |  |
+| frame p99 around a turn, ltr/rtl/vertical (ms) | 2000 | 13 (13-16) / 15 (13-19) / 13 | 14 (13-15) / 13 (13-14) / 14 (13-17) | 14 (13-14) / n/a / n/a |  |
+| webtoon scroll, frame p99 (ms) | 2000 | 7 | 7 | 7 |  |
+| webtoon scroll, dropped frames | 2000 | 4 (3-5) | 3 (2-3) | 3 |  |
+| webtoon scroll, blank samples | 2000 | 0 | 0 | 0 |  |
+| reading 200 pages, window RSS max (MB) | 2000 | 543 (540-548) | 378 (370-378) | 372 (364-381) |  |
+| reading 200 pages, window RSS median (MB) | 2000 | 504 (502-508) | 355 (353-359) | 355 (351-357) |  |
+| reading 200 pages, VRAM max (MB) | 2000 | 200 (194-216) | 196 (196-214) | 200 (195-218) |  |
+| reading 200 pages, core RSS max (MB) | 2000 | 321 (309-345) | 221 (216-233) | 487 (478-505) |  |
+| reading the webtoon, window RSS max (MB) | 2000 | 897 (860-915) | 617 (615-622) | 582 (575-586) |  |
+| Updates at 2,000 manga (ms) | 2000 | 11686 (6802-15960) | 755 (751-756) | n/a |  |
+| Updates at 2,000 manga, rows | 2000 | 0 | 5498 | n/a |  |
 
-More rows, each from its own runs:
+Base's Updates at 2,000 manga ends in an error in 5 of 5 reps (core out of heap), so its time is time to failure.
+
+## First start
+
+On the first start after this branch lands, core has no grid files yet. It makes them in the background, two at a
+time, whenever no request has run for a second: 1,911 files took 2 min 41 s on an idle core (the lib-2000w build).
+Until then the grid shows blank covers while it scrolls (98 of 99 samples), a chapter opens in about 350 ms instead of
+about 90-200 ms, and core holds 487 MB while reading. After that the after column holds.
+
+## More rows
 
 | metric | before | after | runs |
 |---|---|---|---|
-| cold start with core's list not cached, rows / covers (ms) | 1,004 / 3,521 | 1,000 / 1,332 | coldmiss-base, coldmiss |
-| first frame of the window, 2000 (ms) | 474 | 803 | coldtrace (af398e5 era) |
-| chapter transition, three downloaded chapters (ms) | 102 (preload off) | 60 | transition-2000n, gate-final |
-| reopen a source chapter, MangaDex (ms) | 614 | 172 | source |
-| Up next at 2,000 manga | core out of heap after 14 s | 606 entries in 9.6 s (window) | upnext |
-| page turn stalls (turn 4, since about 10:00) | none in morning runs | 59-1,154 ms in 2-5 of 5 reps, also on 1ce7ba9 and with no scan | t4-ctrl, t4-plain, gate-final |
+| open to first page drawn, trace, ltr / webtoon (ms) | | 105 / 93 | gate-synced opentrace |
+| chapter transition, three downloaded chapters (ms) | 102 (preload off) | 67, next chapter ready and ahead in 5 of 5 | nopreload8, gate-synced |
+| cold start with core's list not cached, rows / covers (ms) | 1,004 / 3,521 | 1,000 / 1,332 | coldmiss-base, coldmiss (old harness) |
+| window first frame, 2000 (ms) | 474 | 803 | coldtrace (old harness) |
+| reopen a source chapter, MangaDex (ms) | 614 | 172 | source (old harness) |
+| Up next at 2,000 manga | core out of heap after 14 s | 606 entries in 9.6 s, in the window | upnext (old harness) |
 | core install / jars | 39.8 MB / 49 | 39.9 MB / 49 | build/install |
 | window QML and JS files / lines | 68 / 20,315 | 68 / 20,426 | git ls-files |
 
-Stack arms: the smallest paged reader on each stack, the same 200 pages and turn schedule, 5 reps.
+## Stack arms
+
+The smallest paged reader on each stack: the same 200 pages and turn schedule, 5 reps, before the harness fix (no core,
+so no fsync).
 
 | arm | first page (ms) | paced turn p99 (ms) | RSS max (MB) | PSS max (MB) | VRAM (MB) |
 |---|---|---|---|---|---|
@@ -50,4 +68,23 @@ Stack arms: the smallest paged reader on each stack, the same 200 pages and turn
 | Quickshell QML, pages at 1.25x | 221 | 2 | 221 | 142 | 178 |
 | plain Qt qml6, pages at DPR 2 | 237 | 4 | 320 | 244 | 235 |
 | native C + SDL3 + libturbojpeg | 60 | 1 | 139 | 92 | 98 |
-| full Miharchy window (HEAD), reading | 102 open | 3 | 373 | | 198 |
+| the Miharchy window (HEAD), reading | 97 open | 2 | 378 | | 196 |
+
+## What limits each number now
+
+| number | limit, and the evidence |
+|---|---|
+| cold start, rows | Quickshell compiles the window's 68 QML and JS files on every launch. An empty Quickshell window takes 113-115 ms to its first frame (stack arm A). The window's first frame now comes at 803 ms, after the library list, because fd49064 answers the list from memory before the first paint. |
+| covers in view | Each cover goes XHR, then a tmpfs file, then an Image decode (ADR 0010). Reading core's grid file by its path (perf/covers-by-path) skips the XHR and the copy. |
+| library scroll p99 | Delegates and cover decodes on the GUI thread at 165 Hz (6.1 ms a frame). The covers-by-path branch reaches 7 ms. |
+| page turn p99 | At the stack's floor. Stack arm A (Quickshell, nothing else) shows 3 ms, the window shows 3 ms. |
+| chapter open | Reader setup, one core call for the chapter, then the first page's fetch and decode at DPR 2. |
+| reading RSS | Qt and Quickshell take 140 MB empty. Six decoded slots at DPR 2 take most of the rest: arm A at 1.25x uses 43 MB less than at DPR 2. |
+| core RSS | The JVM at -Xmx256m. |
+| Updates, Up next | Updates asks core once (753 ms). Up next ranks in the window over 16 chapter.list batches (9.6 s at 2,000 manga): the ranking belongs in core. |
+
+## The harness fix (ca7f193)
+
+From about 10:15 on the run day, turn 4 stalled for 59-1,154 ms and the webtoon showed blank samples. The cause was the bench's own copy. Each run hard-links about 4,000 fixture files, and by the afternoon each inode carried about 450 links from the day's runs. Core's first fsync, in the reader's first progress save, paid to commit them: 1.5 s of CPU in COMMIT, then btrfs_sync_log. Core's one database thread held every page reply behind that save. bench.sh now syncs the copy before core starts. The main table comes from runs after that fix, except the covers-by-path column (09:42, before the stall began). The More rows table names the runs from before it.
+
+Why only trees from 2602fdd on paid the flush inside the measured turns is not pinned. dd3cc91's database thread stayed idle through the same window.
