@@ -173,7 +173,7 @@ function load(send, now, done) {
     var ids = lib.data.mangas.map(function(m) { return m.id })
     var chapters = function(next) {
       if (!ids.length) return next({ state: "ok", data: { chapters: [] } })
-      send({ route: "chapter.list", body: { mangaIds: ids } }, next)
+      send({ route: "chapter.list", body: { mangaIds: ids, since: since(now) } }, next)
     }
     chapters(function(ch) {
       if (ch.state !== "ok") return done(ch)

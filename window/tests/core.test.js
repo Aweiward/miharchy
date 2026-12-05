@@ -686,7 +686,7 @@ test("on core, Updates loads its list from library.list, chapter.list, update.st
   let out;
   Ups.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, now, (r) => { out = r; });
   assert.deepEqual(sent.map((p) => p.route), ["library.list", "chapter.list", "update.status", "meta.get"]);
-  assert.deepEqual(sent[1].body, { mangaIds: [1] });
+  assert.deepEqual(sent[1].body, { mangaIds: [1], since: Ups.since(now) }, "core sends only the chapters an update can show: a whole library's chapters run it out of memory");
   const u = Ups.reduce(Ups.initial(), { type: "list", reply: out, config: { url: "http://127.0.0.1:4591", secret: "s" }, now, prefs: { updatesFilterUnread: "include", updatesIncludedCategories: "[3]" } });
   assert.deepEqual(u.rows.map((r) => r.id), [10], "older than 3 months is history");
   assert.deepEqual([u.finished, u.total, u.skipped, u.checkedAt], [3, 3, 2, now - 60000]);
