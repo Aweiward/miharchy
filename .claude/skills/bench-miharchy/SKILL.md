@@ -15,7 +15,7 @@ $s/bench.sh fixture 2000                            # once per size: builds ~/.c
 $s/bench.sh run after . paged 2000 5 ltr            # 1 warm-up + 5 reps of a scenario, label "after"
 $s/suite.sh base .claude/worktrees/base 5           # every scenario for one tree
 python3 $s/summarize.py base after                  # medians (min-max) side by side; rep 0 left out
-python3 $s/summarize.py after --gate gates.json     # exits 1 when a median breaks a gate
+$s/gate.sh after .claude/worktrees/perf 5          # runs what .claude/perf/gates.json names; exits 1 on a broken gate
 ```
 
 Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`: `window.log` (every `DRIVER BENCH` line), `rss.tsv` (every 200 ms: ms, window Rss kB, Pss kB, VRAM kB, image-folder bytes, core RSS kB) and `core/core.log`. `results/<label>/` holds one JSON per rep.

@@ -2,7 +2,8 @@
 """Medians and ranges of each label's bench runs, side by side.
   summarize.py <label> [<label> ...] [--gate gates.json]
 Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenario dir>.<metric>" to
-{"max": n} or {"min": n}; a gate the after label (or the only label) breaks exits 1."""
+{"max": n} or {"min": n}, on the reps' median, or on their worst with "of": "worst"; a gate the after label
+(or the only label) breaks exits 1."""
 import json, os, statistics, sys
 
 BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
@@ -93,12 +94,13 @@ def main():
         for key, rule in json.load(open(gate)).items():
             scen, metric = key.split(".", 1)
             a = agg(last.get(scen, []), metric)
+            worst = rule.get("of") == "worst"
             if a["n"] == 0:
                 failed.append(f"{key}: no data")
-            elif "max" in rule and a["median"] > rule["max"]:
-                failed.append(f"{key}: {a['median']} > {rule['max']}")
-            elif "min" in rule and a["median"] < rule["min"]:
-                failed.append(f"{key}: {a['median']} < {rule['min']}")
+            elif "max" in rule and a["max" if worst else "median"] > rule["max"]:
+                failed.append(f"{key}: {a['max' if worst else 'median']} > {rule['max']}")
+            elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
+                failed.append(f"{key}: {a['min' if worst else 'median']} < {rule['min']}")
         for f in failed:
             print("GATE FAILED", f, file=sys.stderr)
         sys.exit(1 if failed else 0)

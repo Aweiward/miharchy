@@ -15,7 +15,6 @@ Generated from the slice tables beside this file. Each row is a behavior Mihon h
 | A16 | missing | Disabled layout: taps never turn a page. |
 | A17 | missing | Tap zones can be inverted (horizontal, vertical, both) for pager and webtoon. |
 | A19 | missing | Volume keys turn pages (down forward, up back), with an inverted option. |
-| A20 | missing | Page Up and Page Down turn pages in the pager and scroll the strip. |
 | A21 | missing | Ctrl+Left and Ctrl+Right turn a page without panning a zoomed page. |
 | A22 | partial | Mouse wheel in pager turns one page per notch. |
 | A24 | missing | Page turns slide when page transitions are on (on by default). |
@@ -48,8 +47,6 @@ Generated from the slice tables beside this file. Each row is a behavior Mihon h
 | A77 | missing | The per-manga reading mode can return to the default. |
 | B01 | partial | Pages loaded ahead of the page shown. Mihon loads every chapter page, current first. Miharchy loads two pages back and three ahead. |
 | B03 | missing | Going back reuses a page image with no network request while it stays in the disk cache. Miharchy refetches a page more than two pages back, and every page of a reopened chapter. |
-| B04 | missing | Reopening a chapter uses a cached page list, so no list request goes to the source. |
-| B05 | missing | The next chapter's pages start loading before the user reaches its transition: in the last five pages of the current chapter, and when the transition shows. |
 | B17 | partial | Progress saves after a pause on each page change. The last page saves at once. |
 | B20 | missing | A page that fails to load does not save progress for that page. |
 | B22 | missing | History records how long a chapter was read. |
@@ -170,3 +167,12 @@ Generated from the slice tables beside this file. Each row is a behavior Mihon h
 | E111 | partial | The catalog columns follow the window width. |
 | E112 | partial | Long press on a catalog manga removes it from the library, asks about a duplicate, or adds it. |
 | E113 | missing | The manga detail's source name searches that source. |
+
+
+## Closed on perf/instant-reader
+
+| id | closed by | behavior |
+|---|---|---|
+| A20 | 5f0773d (commands.test.js: Page Up and Page Down) | Page Up and Page Down turn pages in the pager and scroll the strip. |
+| B04 | 9ab69bd (BrowseTest: one getPageList call for two chapter.pages; an expired page URL refetches the list once) | Reopening a chapter uses a cached page list, so no list request goes to the source. |
+| B05 | ca3eeed (reader.test.js: Reader.preload rule; bench transition: ready 5/5, ahead 5/5) | The next chapter's pages start loading before the user reaches its transition: in the last five pages of the current chapter, and when the transition shows. |
