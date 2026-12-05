@@ -194,3 +194,14 @@ All after numbers compare against base-v2, never against v1.
 - Page list cache (9ab69bd), MangaDex: reopen 614 (614-705) -> 172 ms (78-256); open unchanged (network).
 - Cold start with the cached list (coldtrace3, 2000w): reply at 452 (was 628), library work done at 617 (was 792),
   first frame and rows ~800: Qt's first frame now waits behind the library work it used to overlap.
+- Final suite (b0e94c1) on the no-grid fixtures showed webtoon open 88 -> 392 ms and core RSS 335 -> 594 MB. Cause:
+  those fixtures have no grid files, so core shrinks covers during every run (467 grid files in one 16 s strip run).
+  On lib-2000w the webtoon opens in 88 ms. 7f17779 makes the background shrink wait for a quiet second: first-start
+  paged open 400 -> 333, webtoon 392 -> 307 ms; the grid's own on-demand shrinks remain (library scroll on a first
+  start: 99 of 99 samples blank). The gates moved to the grid fixtures, the state after the first start.
+- One opentrace rep fetched page 0 in 1,947 ms; 20 more reps maxed at 61 ms. Not chased.
+- Covers by path (perf/covers-by-path, 5cc8c69): scroll p99 10 -> 7 ms at 2000w and 5000w, dropped 17 -> 2 and
+  25 -> 3, window RSS 433 -> 305 and 585 -> 384 MB. Amends ADR 0010: the user's call.
+- Stack arms, 200 pages, same schedule: native SDL3 143 MB RSS, first page 60 ms, turns 1 ms; Quickshell 269 MB,
+  264 ms, 3 ms; plain Qt qml 328 MB, 237 ms, 4 ms. Qt renders the 1.25 output at DPR 2, so the QML arms decode
+  ~2000 px pages against SDL's 1280; a 1.25x QML arm splits resolution from stack.
