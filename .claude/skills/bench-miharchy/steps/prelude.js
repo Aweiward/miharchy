@@ -17,7 +17,12 @@
       })
     })
   }
-  B.until = function(test, ms, cb) { B.waiters.push({ test: test, deadline: Date.now() + ms, cb: cb }); keyRoot.Window.window.update() }
+  // Waiters run at frames; a still window draws none, so the deadline asks for a frame of its own.
+  B.until = function(test, ms, cb) {
+    B.waiters.push({ test: test, deadline: Date.now() + ms, cb: cb })
+    keyRoot.Window.window.update()
+    B.later(ms + 1, function() { keyRoot.Window.window.update() })
+  }
   B.later = function(ms, fn) {
     var t = Qt.createQmlObject("import QtQuick; Timer {}", root)
     t.interval = Math.max(1, ms)

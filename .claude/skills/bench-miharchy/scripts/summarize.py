@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Medians and ranges of a label's bench runs, and a before/after table of two labels.
-  summarize.py <label> [<after label>] [--gate gates.json]
+"""Medians and ranges of each label's bench runs, side by side.
+  summarize.py <label> [<label> ...] [--gate gates.json]
 Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenario dir>.<metric>" to
 {"max": n} or {"min": n}; a gate the after label (or the only label) breaks exits 1."""
 import json, os, statistics, sys
@@ -8,7 +8,7 @@ import json, os, statistics, sys
 BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
 SHOWN = {
     "coldstart": ["coldstart.rows", "coldstart.covers"],
-    "library-scroll": ["libraryScroll.interval.p50", "libraryScroll.interval.p99", "libraryScroll.dropped", "libraryScroll.frames", "libraryScroll.blankSamples", "rss.all.rss.max"],
+    "library-scroll": ["libraryScroll.interval.p50", "libraryScroll.interval.p99", "libraryScroll.dropped", "libraryScroll.frames", "libraryScroll.blankSamples", "libraryScroll.readyAtEnd", "rss.all.rss.max"],
     "paged": ["open.ms", "turns.paced.p50", "turns.paced.p99", "turns.paced.max", "turns.pacedSlow", "turns.burst.p99", "turns.burstSlow", "turns.sweep.p99", "turns.sweepSlow", "turns.failed", "turns.jank.paced.p99", "turns.jank.pacedJanky", "turns.jank.burstJanky", "turns.jank.sweepJanky",
               "rss.phases.sweep.rss.max", "rss.phases.sweep.rss.median", "rss.phases.sweep.vram.max", "rss.phases.sweep.pagefiles.max", "rss.phases.sweep.core.max"],
     "strip": ["open.ms", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
@@ -72,7 +72,7 @@ def main():
     gate = sys.argv[sys.argv.index("--gate") + 1] if "--gate" in sys.argv else None
     if gate:
         args = [a for a in args if a != gate]
-    labels = args[:2]
+    labels = args
     data = [load(l) for l in labels]
     scens = sorted(set().union(*[set(d) for d in data]))
     head = "| scenario | metric | " + " | ".join(labels) + " |"

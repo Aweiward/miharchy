@@ -41,6 +41,6 @@ for i, p in enumerate(phases):
     by_phase[p["name"]] = summary([s for s in samples if p["at"] <= s["ms"] < end])
 rev = subprocess.run(["git", "-C", tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 dirty = bool(subprocess.run(["git", "-C", tree, "status", "--porcelain", "--", "window", "core"], capture_output=True, text=True).stdout.strip())
-print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "scenario": scenario, "mode": mode, "size": int(size), "rep": int(rep),
+print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "scenario": scenario, "mode": mode, "size": int(size) if size.isdigit() else size, "rep": int(rep),
                   "load": open("/proc/loadavg").read().split()[:3], "bench": bench, "errors": errors,
                   "rss": {"all": summary(samples), "phases": by_phase}}))

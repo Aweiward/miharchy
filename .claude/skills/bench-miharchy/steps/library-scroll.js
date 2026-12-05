@@ -13,7 +13,9 @@
           anim.finished.connect(function() {
             B.recording = false; sampler.stop()
             var d = B.intervals(B.frames), med = B.stats(d).p50
-            B.result("libraryScroll", { manga: libraryView.manga.length, px: to, ms: anim.duration, frames: B.frames.length, interval: B.stats(d), dropped: d.filter(function(x) { return x >= 10 }).length,
+            // A cover that fails shows its title tile and leaves the count of images in view: ready says how many loaded.
+            var ready = B.coverImages(grid).filter(function(i) { return i.status === Image.Ready }).length
+            B.result("libraryScroll", { manga: libraryView.manga.length, px: to, ms: anim.duration, frames: B.frames.length, interval: B.stats(d), dropped: d.filter(function(x) { return x >= 10 }).length, readyAtEnd: ready,
               blankSamples: samples.filter(function(x) { return x > 0 }).length, samples: samples.length, blankMax: Math.max.apply(null, samples.concat([0])) })
             B.later(200, done)
           })

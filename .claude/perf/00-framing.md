@@ -89,3 +89,26 @@ Webtoon PNG 690x16000: 150-330 ms decode (PNG cannot subsample cheaply).
 - The harness changed mid-suite (core warm-up added before paged vertical). Baseline v1 is a first look; the v2 base suite runs on a frozen harness.
 - strip open.ms measures a 900x1273 first page, not a long strip.
 - Turn latency is GUI-thread Ready; v2 also records each turn's longest frame interval with every frame forced.
+
+## Library prototype result so far
+- nocovers (no cover images): 1,651 frames in 10 s, p99 7 ms, max 11 ms, 2-4 frames of 10 ms or more. The grid's delegates meet 165 Hz;
+  the covers cause all of the jank.
+
+## Page pipeline sketch (to settle with opentrace and the source scenario)
+Mihon (HttpPageLoader, ChapterCache): loads every page of the chapter, current first; keeps a 100 MiB page cache on disk;
+caches page lists; starts the next chapter in the last 5 pages. Miharchy: six slots (page-2..page+3), no page cache,
+page list in memory only, next chapter only on the turn (parity B01, B05, B31, B37, B38).
+Core owns fetch, cache, prefetch and (if the trace puts open time there) the crop/levels scan; the window's slots stay
+as they are and get their pages from core's cache.
+
+## Library prototype matrix, pass 1 (lib-2000 v1, 5 reps; medians)
+| variant | frames /10 s | blank samples | peak window RSS | tmpfs images | covers in view Ready (cold start) |
+|---|---|---|---|---|---|
+| base2 (XHR, originals) | 598 (515-679) | 38 of ~42 | 2.09 GB | 420 MB | 1,550 ms |
+| nocovers | 1651 | (no covers) | 246 MB | 0 | - |
+| filecover (file://, originals) | 1651 | 92 of 99 | 371 MB | 0 | 1,440 ms |
+| thumbcover (file://, 400 px) | 1651 | 0 | 284 MB | 0 | 940 ms |
+| xhrthumb (XHR, 400 px) | crashed the collector (size "2000t"); rerun in pass 2 | | | | 1,017 ms |
+| httpthumb | INVALID: the prototype prefixed an absolute URL, every cover failed to its title tile (RSS 251 MB = no images). Fixed, rerun in pass 2. | | | | |
+Reading: the XHR/tmpfs hop costs the frames (GUI thread) and the memory; full-size covers cost the blanks.
+library-scroll now also reports readyAtEnd, so a run where covers fail cannot pass as smooth.
