@@ -341,7 +341,7 @@ class Browse(
 
     private suspend fun chapterPages(id: Long): JsonObject {
         val (state, count) = archive(id)?.let { file -> readState(id) to withContext(Dispatchers.IO) { cbzPages(file).size } }
-            ?: pageList(id).let { (state, list) -> state to list.size }
+            ?: pageList(id, fresh = false).let { (state, list) -> state to list.size }
         return buildJsonObject {
             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
             put("chapter", state)
@@ -361,7 +361,7 @@ class Browse(
         }.firstOrNull() ?: throw ApiError(Kind.notFound, "There is no chapter $id.")
     }
 
-    /** A chapter's read state and its page list, fetched again when it is not cached (for example after a restart). */
+    /** A chapter's read state and its page list: the source's list when [fresh], else the one cached since it was last fetched. */
     internal suspend fun pageList(id: Long, fresh: Boolean = true): Pair<JsonObject, List<JsonObject>> {
         val (source, chapter, state) = db.run { c ->
             c.prepareStatement(
@@ -400,9 +400,24 @@ class Browse(
         return fetchPage(chapter, index)
     }
 
-    /** A page from the source, which the downloader writes to the .cbz. */
+    /**
+     * A page from the source, which the downloader writes to the .cbz. A page that fails on the cached list asks the
+     * source for the list once more: its image URLs may have expired since.
+     */
     internal suspend fun fetchPage(chapter: Long, index: Int): Image {
         val (_, list) = pageList(chapter, fresh = false)
+        return try {
+            fetchPage(chapter, index, list)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val (_, fresh) = pageList(chapter)
+            if (fresh == list) throw e
+            fetchPage(chapter, index, fresh)
+        }
+    }
+
+    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
         val source = db.run { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
         if (source == LOCAL_SOURCE) {

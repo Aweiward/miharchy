@@ -26,6 +26,10 @@ import kotlin.test.assertTrue
 object FixtureSite {
     @Volatile var base = ""
     @Volatile var chapters: List<String> = emptyList()
+    @Volatile var pageLists = 0
+    // The page URLs' suffix, and the paths the site no longer serves: an expired page URL.
+    @Volatile var pageGen = ""
+    @Volatile var expired: Set<String> = emptySet()
 }
 
 /** A source whose client adds a header the fixture site requires, as an extension's interceptor would. */
@@ -49,7 +53,7 @@ class FixtureHttp : HttpSource() {
         }
         return SMangaUpdate(details, FixtureSite.chapters.map { u -> SChapter.create().apply { url = u; name = "Chapter $u"; date_upload = 1_700_000_000_000 } })
     }
-    override suspend fun getPageList(chapter: SChapter) = listOf(Page(0, "", "$baseUrl/page0.png"), Page(1, "", "$baseUrl/page1.png"))
+    override suspend fun getPageList(chapter: SChapter) = FixtureSite.pageLists++.let { _ -> FixtureSite.pageGen.let { listOf(Page(0, "", "$baseUrl/page0$it.png"), Page(1, "", "$baseUrl/page1$it.png")) } }
     override fun getMangaUrl(manga: SManga) = baseUrl + manga.url
     override fun getChapterUrl(chapter: SChapter) = baseUrl + chapter.url
 }
@@ -67,6 +71,7 @@ class BrowseTest {
             when {
                 ex.requestHeaders.getFirst("X-Fixture") != "yes" -> null
                 ex.requestURI.path == "/cover2.png" -> "<html>error</html>".toByteArray()
+                ex.requestURI.path in FixtureSite.expired -> null
                 ex.requestURI.path.endsWith(".png") -> png
                 else -> null
             }
@@ -163,11 +168,24 @@ class BrowseTest {
                     val pages = r.call("chapter.pages", buildJsonObject { put("id", read) })
                     assertEquals("[\"/api/page/$read/0\",\"/api/page/$read/1\"]", pages["pages"].toString())
                     assertEquals("4", pages["chapter"]!!.jsonObject["lastPageRead"].toString())
+                    val asked = FixtureSite.pageLists
+                    val again = r.call("chapter.pages", buildJsonObject { put("id", read) })
+                    assertEquals(asked, FixtureSite.pageLists, "a chapter opened again reads its page list from the cache, as Mihon's ChapterCache serves it")
+                    assertEquals(pages["pages"], again["pages"])
                     val detail = r.call("manga.get", buildJsonObject { put("id", id) })["manga"]!!.jsonObject
                     assertEquals("2", detail["chapters"]!!.jsonArray.single { it.jsonObject["id"]!!.jsonPrimitive.long == read }.jsonObject["pageCount"].toString())
                     assertEquals("[]", detail["categories"].toString())
                     assertEquals("[]", detail["meta"].toString())
                     assertEquals("0", detail["inLibraryAt"].toString())
+                    // The cached list's page URL expired: core asks the source for the list once more and loads the page.
+                    FixtureSite.pageGen = "-b"
+                    FixtureSite.expired = setOf("/page0.png")
+                    val lists = FixtureSite.pageLists
+                    assertEquals("image/png", browse.images.getValue("page")(listOf(read.toString(), "0")).contentType)
+                    assertEquals(lists + 1, FixtureSite.pageLists, "one fresh list")
+                    assertTrue("/page0-b.png" in requests)
+                    FixtureSite.pageGen = ""
+                    FixtureSite.expired = emptySet()
                     // After a restart the page list is gone from memory, and a page image fetches it again.
                     browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))
                     val image = browse.images.getValue("page")(listOf(read.toString(), "1"))
