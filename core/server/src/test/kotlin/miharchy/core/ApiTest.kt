@@ -30,7 +30,13 @@ class ApiTest {
         Database(Files.createTempDirectory("core").resolve("core.db")),
         routes = mapOf("boom" to { _ -> error("bug in core") }, "echo" to { input -> input }),
         topics = mapOf("counter" to flowOf(JsonPrimitive(1), JsonPrimitive(2))),
-        images = mapOf("cover" to { path -> if (path == listOf("7")) Image(byteArrayOf(1, 2), "image/png") else throw ApiError(Kind.notFound, "no") }),
+        images = mapOf("cover" to { path ->
+            when (path) {
+                listOf("7") -> Image(byteArrayOf(1, 2), "image/png")
+                listOf("9") -> Image(java.io.ByteArrayOutputStream().also { javax.imageio.ImageIO.write(java.awt.image.BufferedImage(30, 40, 1), "png", it) }.toByteArray(), "image/png")
+                else -> throw ApiError(Kind.notFound, "no")
+            }
+        }),
     )
 
     private fun run(block: suspend ApplicationTestBuilder.(HttpClient) -> Unit) = testApplication {
@@ -79,6 +85,8 @@ class ApiTest {
         val ok = client.get("/api/cover/7") { header("Authorization", "Bearer $secret") }
         assertEquals(200 to "image/png", ok.status.value to ok.headers["Content-Type"])
         assertEquals(2, ok.readRawBytes().size)
+        assertEquals(null, ok.headers["X-Image-Size"], "no size for bytes that are no image")
+        assertEquals("30x40", client.get("/api/cover/9") { header("Authorization", "Bearer $secret") }.headers["X-Image-Size"], "the reader sizes a page before it decodes it")
         assertEquals(401, client.get("/api/cover/7").status.value)
         assertEquals(404, client.get("/api/cover/8") { header("Authorization", "Bearer $secret") }.status.value)
         assertEquals(404, client.get("/api/nope/1") { header("Authorization", "Bearer $secret") }.status.value)

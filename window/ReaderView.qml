@@ -122,7 +122,7 @@ Rectangle {
       scans = kept
     }
     scanQueue = scanQueue.concat([{ url: url, file: file, at: Date.now() }])
-    if (scanner.available) scanner.loadImage(file)
+    if (scanner.available) scanner.loadImage(file, Qt.size(256, 256))
   }
 
   function scanned() {
@@ -133,21 +133,16 @@ Rectangle {
     })
   }
 
-  // The page drawn at 256 px on its long side, for Scan.analyze. A page
-  // the Canvas cannot read shows whole.
+  // The page as the scanner loaded it, 256 px on its long side, for
+  // Scan.analyze. Its own pixels, not the Canvas's: getImageData reads
+  // device pixels, so at a scale above 1 it returned only the page's top
+  // left. A page the Canvas cannot read shows whole.
   function read(q) {
     var result = { failed: true }
     try {
       if (scanner.isImageLoaded(q.file)) {
-        var ctx = scanner.getContext("2d")
-        var whole = ctx.createImageData(q.file)
-        var k = scanner.width / Math.max(whole.width, whole.height)
-        var w = Math.max(1, Math.round(whole.width * k))
-        var h = Math.max(1, Math.round(whole.height * k))
-        ctx.clearRect(0, 0, scanner.width, scanner.height)
-        ctx.drawImage(q.file, 0, 0, w, h)
-        result = Scan.analyze(ctx.getImageData(0, 0, w, h).data, w, h)
-        sized(q.url, whole.width, whole.height)
+        var small = scanner.getContext("2d").createImageData(q.file)
+        result = Scan.analyze(small.data, small.width, small.height)
       }
     } catch (e) {
       result = { failed: true }
@@ -166,7 +161,7 @@ Rectangle {
     opacity: 0
     width: 256
     height: 256
-    onAvailableChanged: if (available) view.scanQueue.forEach(function(q) { scanner.loadImage(q.file) })
+    onAvailableChanged: if (available) view.scanQueue.forEach(function(q) { scanner.loadImage(q.file, Qt.size(256, 256)) })
     onImageLoaded: view.scanned()
   }
 
@@ -317,6 +312,7 @@ Rectangle {
     hold: true
     readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
     onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+    onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
   }
 
   // Once per chapter opened: a retry or a page fetch again queues nothing
@@ -798,6 +794,7 @@ Rectangle {
           width: slot.size.width
           height: slot.size.height
           // A clipped image's implicit size is its clip's.
+          onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
           onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
           onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
           config: view.config
@@ -851,6 +848,9 @@ Rectangle {
       readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
       readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
       onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+      onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
+      // With no size from core (a format its reader lacks), the first, whole decode gives it.
+      onImplicitWidthChanged: if (implicitWidth > 0 && !natural && !(modelData in view.pageSizes)) view.sized(modelData, implicitWidth, implicitHeight)
       readonly property var stretch: Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
       layer.enabled: stretch !== null
       layer.effect: MultiEffect {

@@ -116,6 +116,7 @@ fun Application.api(core: Core) {
                 val route = core.images[call.parameters["kind"].orEmpty()] ?: throw ApiError(Kind.notFound, "There is no image route.")
                 val image = route(call.parameters.getAll("path").orEmpty())
                 call.response.header(HttpHeaders.CacheControl, "private, max-age=3600")
+                imageSize(image.bytes)?.let { (w, h) -> call.response.header("X-Image-Size", "${w}x$h") }
                 call.respondBytes(image.bytes, ContentType.parse(image.contentType))
             } catch (e: ApiError) {
                 call.reply(e.kind.status, errorJson(e.kind, e.message.orEmpty()))

@@ -16,6 +16,21 @@ const val THUMB_GRID = 512
 const val THUMB_STEP = 128
 const val THUMB_MAX = 1024
 
+/** The image's width and height from its header, without decoding it; null when ImageIO cannot read it. */
+fun imageSize(bytes: ByteArray): Pair<Int, Int>? = try {
+    ImageIO.createImageInputStream(ByteArrayInputStream(bytes))?.use { input ->
+        val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
+        try {
+            reader.setInput(input, true, true)
+            reader.getWidth(0) to reader.getHeight(0)
+        } finally {
+            reader.dispose()
+        }
+    }
+} catch (e: Exception) {
+    null
+}
+
 fun thumbWidth(asked: Int) = ((maxOf(asked, THUMB_GRID) + THUMB_STEP - 1) / THUMB_STEP * THUMB_STEP).coerceAtMost(THUMB_MAX)
 
 /**

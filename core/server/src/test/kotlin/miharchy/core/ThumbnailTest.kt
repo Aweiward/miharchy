@@ -52,6 +52,12 @@ class ThumbnailTest {
     }
 
     @Test
+    fun anImageSizeComesFromItsHeader() {
+        assertEquals(listOf(1440 to 2048, 1440 to 2048, 600 to 900), listOf(image(1440, 2048, "png"), image(1440, 2048, "jpeg"), javaClass.getResourceAsStream("/cover.webp")!!.readBytes()).map(::imageSize))
+        assertNull(imageSize(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)))
+    }
+
+    @Test
     fun aCoverNoWiderOrUnreadableIsLeftAsItIs() {
         assertNull(thumbnail(image(200, 300, "png"), 256))
         assertNull(thumbnail(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3), 256))

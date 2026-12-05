@@ -23,6 +23,8 @@ Image {
   // loads: what the reader saves and copies.
   property string filePath: ""
   property string contentType: ""
+  // The whole image's { width, height } from core's X-Image-Size, before it decodes; null when unknown.
+  property var natural: null
   // The Images.js copy this instance holds, and whether that copy may stay
   // idle once this instance lets go: the reader's pages may not.
   property var held: null
@@ -52,7 +54,9 @@ Image {
     onSaveFailed: image.writeFailed = true
   }
 
-  function show(path, type) {
+  function show(path, type, size) {
+    var m = /^(\d+)x(\d+)$/.exec(size || "")
+    natural = m ? { width: Number(m[1]), height: Number(m[2]) } : null
     filePath = path
     contentType = type
     fileUrl = "file://" + path
@@ -99,6 +103,7 @@ Image {
     source = ""
     filePath = ""
     contentType = ""
+    natural = null
     fetchFailed = false
     var server = Model.serverImageUrl(config, url)
     if (!server) {

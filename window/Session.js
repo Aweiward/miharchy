@@ -11,7 +11,7 @@ var JSON_KIND = {
 }
 var IMAGE = {
   binary: true,
-  read: function(xhr) { return { status: xhr.status, data: xhr.response, contentType: xhr.getResponseHeader("Content-Type") || "" } },
+  read: function(xhr) { return { status: xhr.status, data: xhr.response, contentType: xhr.getResponseHeader("Content-Type") || "", size: xhr.getResponseHeader("X-Image-Size") || "" } },
   failed: function() { return { status: 0, data: null, contentType: "" } }
 }
 
