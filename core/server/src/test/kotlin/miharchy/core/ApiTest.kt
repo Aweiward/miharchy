@@ -13,6 +13,7 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -50,6 +51,27 @@ class ApiTest {
     }
 
     private fun JsonObject.kind() = this["error"]!!.jsonObject["kind"]!!.jsonPrimitive.content
+
+    @Test
+    fun backgroundWorkWaitsUntilNoRequestHasRunForAQuietSpell() {
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val slow = Core(secret, Database(Files.createTempDirectory("core").resolve("core.db")), routes = mapOf("slow" to { _ -> gate.await(); JsonObject(emptyMap()) }), quiet = Quiet(100))
+        testApplication {
+            application { api(slow) }
+            val client = createClient {}
+            kotlinx.coroutines.coroutineScope {
+                val request = async { client.post("/api/slow") { header("Authorization", "Bearer $secret") } }
+                kotlinx.coroutines.delay(200)
+                val quietAt = async { slow.quiet.await(); System.nanoTime() }
+                kotlinx.coroutines.delay(300)
+                kotlin.test.assertFalse(quietAt.isCompleted, "a request in flight keeps core busy")
+                val end = System.nanoTime()
+                gate.complete(Unit)
+                assertEquals(200, request.await().status.value)
+                kotlin.test.assertTrue((quietAt.await() - end) / 1_000_000 >= 100, "the work waits the quiet spell after the last request")
+            }
+        }
+    }
 
     @Test
     fun healthAnswersWithTheSecret() = run { client ->

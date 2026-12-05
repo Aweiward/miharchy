@@ -44,7 +44,8 @@ fun main() {
     val local = Local { db.run { c -> localFolder(c, localDefault) } }
     val folder = DownloadsFolder(data.resolve("downloads"), runBlocking { db.run { c -> setting(c, "downloadsPath").content } })
     val browse = Browse(db, host, extensions, data.resolve("covers"), folder, local)
-    CoroutineScope(Dispatchers.IO).launch { browse.shrinkCovers() }
+    val quiet = Quiet()
+    CoroutineScope(Dispatchers.IO).launch { browse.shrinkCovers(quiet::await) }
     val library = Library(db, extensions)
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
@@ -69,7 +70,7 @@ fun main() {
     val all = slices + listOf(move.routes)
     // A + B silently keeps one of two routes with the same name.
     check(all.sumOf { it.size } == all.flatMap { it.keys }.toSet().size) { "two slices define the same route" }
-    val core = Core(config.secret, db, routes = others + move.routes, topics = mapOf("downloads" to downloads.status, "updates" to updates.status), images = browse.images)
+    val core = Core(config.secret, db, routes = others + move.routes, topics = mapOf("downloads" to downloads.status, "updates" to updates.status), images = browse.images, quiet = quiet)
     System.err.println("miharchy-core: listening on 127.0.0.1:$port")
     embeddedServer(CIO, host = "127.0.0.1", port = port) { api(core) }.start(wait = true)
 }

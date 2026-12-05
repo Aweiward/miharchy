@@ -475,13 +475,15 @@ class Browse(
 
     /**
      * Shrinks every cover already on disk that has no grid file yet, one at a time, so a library scrolls on small
-     * files from its first look. A cover not on disk is left alone: fetching it is the grid's call.
+     * files from its first look. A cover not on disk is left alone: fetching it is the grid's call. Each cover waits
+     * for [quiet], so the shrinking never competes with a request.
      */
-    suspend fun shrinkCovers() {
+    suspend fun shrinkCovers(quiet: suspend () -> Unit = {}) {
         val originals = withContext(Dispatchers.IO) {
             Files.list(covers).use { s -> s.map { it.fileName.toString() }.filter { ORIGINAL.matches(it) }.toList() }
         }
         for (name in originals) {
+            quiet()
             val file = covers.resolve("$name-w$THUMB_GRID")
             val bytes = withContext(Dispatchers.IO) { if (Files.exists(file)) null else try { Files.readAllBytes(covers.resolve(name)) } catch (e: IOException) { null } } ?: continue
             shrink(bytes, file, THUMB_GRID)
