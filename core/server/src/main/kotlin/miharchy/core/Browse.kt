@@ -124,7 +124,13 @@ class Browse(
     )
 
     val images: Map<String, ImageRoute> = mapOf(
-        "cover" to { path -> cover(path.singleOrNull()?.toLongOrNull() ?: throw ApiError(Kind.notFound, "No such cover.")) },
+        // cover/<manga> is the original; cover/<manga>/<width> is at most that wide, for a grid.
+        "cover" to { path ->
+            val id = path.getOrNull(0)?.toLongOrNull()
+            val width = path.getOrNull(1)?.let { it.toIntOrNull() ?: -1 }
+            if (id == null || path.size > 2 || (width != null && width <= 0)) throw ApiError(Kind.notFound, "No such cover.")
+            if (width == null) cover(id) else coverThumb(id, width)
+        },
         "page" to { path ->
             val chapter = path.getOrNull(0)?.toLongOrNull()
             val index = path.getOrNull(1)?.toIntOrNull()
@@ -423,6 +429,22 @@ class Browse(
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
         return image
+    }
+
+    /** Kept beside the original under the same "$id-" prefix, so a new original drops it too. */
+    private suspend fun coverThumb(id: Long, asked: Int): Image {
+        val width = thumbWidth(asked)
+        val url = db.run { c -> row(c, id) }.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
+        val file = covers.resolve("$id-${sha1(url).take(16)}-w$width")
+        withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
+        val original = cover(id)
+        val bytes = withContext(Dispatchers.Default) { thumbnail(original.bytes, width) } ?: return original
+        withContext(Dispatchers.IO) {
+            val part = Files.createTempFile(covers, "thumb-", ".part")
+            Files.write(part, bytes)
+            Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        }
+        return Image(bytes, sniff(bytes))
     }
 
     private fun dropCovers(id: Long) = Files.list(covers).use { s -> s.filter { it.fileName.toString().startsWith("$id-") }.toList() }.forEach(Files::deleteIfExists)

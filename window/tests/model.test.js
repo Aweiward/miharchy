@@ -110,6 +110,15 @@ test("coverUrl makes server paths absolute and leaves other hosts untouched", ()
   for (const url of hostile) assert.equal(M.coverUrl(config, url), url, url);
 });
 
+test("a core cover asks for the width it is drawn at, in 128 px steps; any other image is left whole", () => {
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 150, 1.25), "http://127.0.0.1:4590/api/cover/7/256");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 100, 1), "http://127.0.0.1:4590/api/cover/7/128");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 2000, 2), "http://127.0.0.1:4590/api/cover/7/1024", "the detail page's big cover stops at 1024");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 0, 1.25), "", "no width yet: nothing to load");
+  for (const url of ["", "https://cdn.example/9.jpg", "http://127.0.0.1:4590/api/page/3/1", "http://127.0.0.1:4590/api/cover/7/256"])
+    assert.equal(M.coverAt(url, 150, 1.25), url, url);
+});
+
 test("no image URL carries userinfo, whatever the secret", () => {
   const userinfo = /^[a-z]+:\/\/[^\/?#]*@/i;
   const cfg = { ...config, secret: "a@b:c" };

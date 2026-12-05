@@ -103,6 +103,9 @@ class BrowseTest {
                     val cover = browse.images.getValue("cover")(listOf(id.toString()))
                     assertEquals("image/png", cover.contentType)
                     assertTrue(cover.bytes.contentEquals(png))
+                    // A width asks for a grid-sized cover; one ImageIO cannot read is served whole.
+                    assertTrue(browse.images.getValue("cover")(listOf(id.toString(), "200")).bytes.contentEquals(png))
+                    try { browse.images.getValue("cover")(listOf(id.toString(), "wide")); kotlin.test.fail("not a width") } catch (e: ApiError) { assertEquals(Kind.notFound, e.kind) }
                     // An error page is not served or cached as a cover.
                     val second = first[1]["id"]!!.jsonPrimitive.long
                     try { browse.images.getValue("cover")(listOf(second.toString())); kotlin.test.fail("not an image") } catch (e: ApiError) { assertEquals(Kind.source, e.kind) }

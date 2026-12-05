@@ -66,6 +66,16 @@ function coverUrl(config, thumbnailUrl) {
   return path === null ? url : config.url + path
 }
 
+// A core cover at the width it is drawn (logical px times the device pixel
+// ratio), in core's 128 px steps up to 1024, so a grid loads a small JPEG
+// and the URL stays the same while the width moves within a step. Before
+// layout gives a width there is nothing to load.
+function coverAt(url, width, ratio) {
+  if (!/\/api\/cover\/\d+$/.test(url)) return url
+  var px = Math.ceil(width * ratio)
+  return px > 0 ? url + "/" + Math.min(1024, Math.ceil(px / 128) * 128) : ""
+}
+
 // QML Image can't send an Authorization header, so ServerImage.qml fetches
 // a server image itself, with the access token: the absolute URL of the
 // server's own images, null for any other host, which gets no token and
@@ -409,6 +419,7 @@ if (typeof module !== "undefined") {
     placeholder: placeholder,
     coverUrl: coverUrl,
     serverImageUrl: serverImageUrl,
+    coverAt: coverAt,
     initial: initial,
     reduce: reduce,
     switcher: switcher,
