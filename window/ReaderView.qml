@@ -144,7 +144,11 @@ Rectangle {
       return
     }
     pageSurface.visible = Qt.binding(function() { return view.nativeChapter !== null })
+    pageSurface.cropping = Qt.binding(function() { return view.cropping })
+    pageSurface.leveling = Qt.binding(function() { return view.leveling })
     pageSurface.pageSized.connect(function(page, w, h) { if (view.nativeOpen && page < view.reader.pages.length) view.sized(view.reader.pages[page], w, h) })
+    // Its own scan of each page, made on the decode worker: the layout crops and levels from it as from the Canvas's.
+    pageSurface.pageScanned.connect(function(page, scan) { if (view.nativeOpen && page < view.reader.pages.length) view.scanIn(view.reader.pages[page], scan) })
     if (config) pageSurface.setCore(config.url, config.secret)
     console.log("miharchy: native pages on")
   }
@@ -200,9 +204,13 @@ Rectangle {
     }
     scanner.unloadImage(q.file)
     result.ms = Date.now() - q.at
+    scanIn(q.url, result)
+  }
+
+  function scanIn(url, result) {
     var next = {}
     for (var u in scans) next[u] = scans[u]
-    next[q.url] = result
+    next[url] = result
     scans = next
   }
 
