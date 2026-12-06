@@ -164,4 +164,57 @@ class UpdatesTest {
             }
         }
     }
+    /** What the Updates view read from `library.list` and `chapter.list` before `update.list`: the same chapters, in the same order. */
+    @Test
+    fun theUpdateListIsTheLibrarysRecentChaptersAndTheirManga() = runBlocking {
+        val work = Files.createTempDirectory("update-list")
+        Database(work.resolve("core.db")).use { db ->
+            val shelf = category(db, "Shelf", "UNSET")
+            val a = manga(db, "A", read = 0, categories = listOf(shelf))
+            val b = manga(db, "B", read = 0)
+            val elsewhere = manga(db, "Elsewhere", read = 0, inLibrary = false)
+            db.run { c ->
+                c.update("UPDATE manga SET remote_cover = 'https://x/c.png' WHERE id = ?", a)
+                c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('manga', ?, 'miharchy.excludedScanlators', '[\"Slow\"]')", a)
+                // Tied fetch seconds, an upload before the cut, none at all, a download, a bookmark, a page read.
+                val rows = listOf(
+                    listOf(a, "/a/1", 1_700_000_100_000L, 1_700_000_500_100L, 0, 0, 0, null, "Fast", 0),
+                    listOf(a, "/a/2", 1_700_000_200_000L, 1_700_000_500_200L, 1, 1, 7, "d/a2.cbz", "Slow", 1),
+                    listOf(a, "/a/3", 1_600_000_000_000L, 1_700_000_500_300L, 0, 0, 0, null, null, 2),
+                    listOf(a, "/a/4", null, 1_700_000_500_300L, 0, 0, 0, null, null, 3),
+                    listOf(b, "/b/1", 1_700_000_300_000L, 1_700_000_500_100L, 0, 0, 0, null, null, 0),
+                    listOf(b, "/b/2", 1_700_000_300_000L, 1_700_000_500_100L, 1, 0, 3, null, "Fast", 1),
+                    listOf(elsewhere, "/e/1", 1_700_000_300_000L, 1_700_000_500_100L, 0, 0, 0, null, null, 0),
+                )
+                c.batch("INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, state_date_fetch, user_read, user_bookmark, user_last_page_read, download_path, remote_scanlator, remote_order) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    rows.map { listOf(it[0], it[1], "Ch ${it[1]}", it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]) })
+            }
+            val since = 1_650_000_000_000L
+            val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")))
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                suspend fun check() {
+                    val got = u.routes.call("update.list", buildJsonObject { put("since", since) })
+                    val mangas = library.routes.call("library.list")["mangas"]!!.jsonArray.map { it.jsonObject }
+                    val chapters = db.run { c -> chapterRows(c, "${among("ch.manga_id")} AND ch.remote_date_upload > ?", idList(mangas.map { it["id"]!!.jsonPrimitive.long }), since) }
+                    fun JsonObject.only(vararg keys: String) = JsonObject(filterKeys { it in keys })
+                    assertEquals(
+                        chapters.map { it.only("id", "mangaId", "name", "uploadDate", "isRead", "isBookmarked", "lastPageRead", "isDownloaded", "scanlator", "fetchedAt", "sourceOrder") },
+                        got["chapters"]!!.jsonArray.map { it.jsonObject },
+                    )
+                    val listed = chapters.map { it["mangaId"]!!.jsonPrimitive.long }.toSet()
+                    assertEquals(
+                        mangas.filter { it["id"]!!.jsonPrimitive.long in listed }.map { it.only("id", "title", "thumbnailUrl", "inLibraryAt", "categories", "meta") }.sortedBy { it["id"]!!.jsonPrimitive.long },
+                        got["mangas"]!!.jsonArray.map { it.jsonObject }.sortedBy { it["id"]!!.jsonPrimitive.long },
+                    )
+                    assertTrue(got["chapters"]!!.jsonArray.isNotEmpty())
+                }
+                check()
+                // A write through the writer shows at once.
+                db.run { c -> c.update("UPDATE chapter SET user_read = 1 WHERE manga_id = ?", a); c.update("UPDATE manga SET user_favorite_at = NULL WHERE id = ?", b) }
+                check()
+                assertEquals(setOf(a), u.routes.call("update.list", buildJsonObject { put("since", since) })["mangas"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long }.toSet())
+                assertEquals(0, u.routes.call("update.list", buildJsonObject { put("since", 1_800_000_000_000L) })["mangas"]!!.jsonArray.size)
+            }
+        }
+    }
 }

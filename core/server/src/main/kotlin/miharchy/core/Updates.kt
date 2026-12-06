@@ -27,6 +27,8 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 
 /**
@@ -76,6 +78,7 @@ class Updates(
 
     val routes: Map<String, Route> = mapOf(
         "update.status" to { _ -> statusJson() },
+        "update.list" to { input -> list(input.long("since")) },
         // categories: ids to update, every manga in them; none or [] is the whole library, by each category's includeInUpdate.
         "update.start" to { input -> start((input["categories"] as? JsonArray)?.let { input.longs("categories") }?.takeIf { it.isNotEmpty() }) },
         "update.stop" to { _ ->
@@ -91,6 +94,43 @@ class Updates(
     )
 
     override fun close() = scope.cancel()
+
+    /**
+     * What the Updates view reads: the chapters of library manga uploaded after [since] (ms), as `chapter.list` gives them
+     * for the whole library, and `mangas`, the manga of those chapters, as `library.list` gives them. Both hold only the
+     * fields the view reads.
+     */
+    private suspend fun list(since: Long): JsonObject = db.read { c ->
+        val chapters = c.prepareStatement(
+            """SELECT ch.id, ch.manga_id, ch.remote_name, ch.remote_date_upload, ch.user_read, ch.user_bookmark, ch.user_last_page_read,
+                      ch.download_path IS NOT NULL, ch.remote_scanlator, ch.state_date_fetch, n.total - ch.remote_order
+               FROM chapter ch JOIN manga m ON m.id = ch.manga_id
+               JOIN (SELECT manga_id, count(*) AS total FROM chapter GROUP BY manga_id) n ON n.manga_id = ch.manga_id
+               WHERE m.user_favorite_at IS NOT NULL AND ch.remote_date_upload > ? ORDER BY ch.manga_id, ch.remote_order""",
+        ).use { p ->
+            p.setLong(1, since)
+            p.executeQuery().use { r ->
+                generateSequence {
+                    if (!r.next()) null else buildJsonObject {
+                        put("id", r.getLong(1)); put("mangaId", r.getLong(2)); put("name", r.getString(3)); put("uploadDate", r.getLong(4))
+                        put("isRead", r.getInt(5) == 1); put("isBookmarked", r.getInt(6) == 1); put("lastPageRead", r.getInt(7))
+                        put("isDownloaded", r.getInt(8) == 1); put("scanlator", r.getString(9)); put("fetchedAt", seconds(r.getLong(10))); put("sourceOrder", r.getInt(11))
+                    }
+                }.toList()
+            }
+        }
+        val ids = chapters.map { it["mangaId"]!!.jsonPrimitive.long }.distinct()
+        val cats = mangaCategories(c, ids)
+        val metas = mangaMetas(c, ids)
+        val mangas = c.query("SELECT id, remote_title, remote_cover IS NOT NULL, user_favorite_at FROM manga WHERE ${among("id")}", idList(ids)) { r ->
+            val id = r.getLong(1)
+            buildJsonObject {
+                put("id", id); put("title", r.getString(2)); put("thumbnailUrl", if (r.getInt(3) == 1) "/api/cover/$id" else null)
+                put("inLibraryAt", seconds(r.getLong(4))); put("categories", cats[id]!!); put("meta", metas[id]!!)
+            }
+        }
+        buildJsonObject { put("mangas", JsonArray(mangas)); put("chapters", JsonArray(chapters)) }
+    }
 
     private suspend fun scheduled() {
         val hours = db.run { c -> setting(c, "globalUpdateInterval").content.toDouble() }
