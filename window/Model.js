@@ -163,25 +163,26 @@ function sourceLabel(n, names) {
   return name ? name + " (not installed)" : "Unknown source " + n.sourceId
 }
 
+// core's library.list: plain arrays, with chapterCount, trackCount and the
+// category ids on each manga.
 function fromResponse(r, config) {
   if (r.state !== "ok") return conn(r.state, { message: r.message })
-  var data = coreLibrary(r.data)
-  var nodes = data.mangas && data.mangas.nodes
+  var data = r.data
+  var nodes = data.mangas
   if (!Array.isArray(nodes)) return conn("error", { message: "The server's reply has no library." })
-  var ids = function(list) { return ((list && list.nodes) || []).map(function(c) { return c.id }) }
   // Timestamps come as LongString; 0 means never.
   var time = function(chapter, field) { return Number(chapter && chapter[field]) || 0 }
   var names = parseNames(data)
   return conn("ok", {
     manga: nodes.map(function(n) {
-      var total = (n.chapters && n.chapters.totalCount) || 0
+      var total = n.chapterCount || 0
       var unread = n.unreadCount || 0
       return {
         id: n.id,
         title: String(n.title || ""),
         // The server fetches a cover through its source, so without one it only fails.
         cover: n.source ? coverUrl(config, n.thumbnailUrl) : "",
-        categories: ids(n.categories),
+        categories: n.categories || [],
         source: sourceLabel(n, names),
         lang: n.source ? String(n.source.lang || "") : "",
         unread: unread,
@@ -194,7 +195,7 @@ function fromResponse(r, config) {
         read: Math.max(0, total - unread),
         downloads: n.downloadCount || 0,
         bookmarks: n.bookmarkCount || 0,
-        tracks: (n.trackRecords && n.trackRecords.totalCount) || 0,
+        tracks: n.trackCount || 0,
         lastRead: time(n.lastReadChapter, "lastReadAt"),
         latestUpload: time(n.latestUploadedChapter, "uploadDate"),
         // Mihon's last update is when the chapter list last changed.
@@ -202,29 +203,10 @@ function fromResponse(r, config) {
         added: time(n, "inLibraryAt")
       }
     }),
-    categories: ((data.categories && data.categories.nodes) || [])
+    categories: (data.categories || [])
       .filter(function(c) { return c.id !== DEFAULT_CATEGORY })
       .map(function(c) { return { id: c.id, name: String(c.name), download: c.includeInDownload || "UNSET", update: c.includeInUpdate || "UNSET", keep: Downloads.keepsDownloads(c.meta || []) } })
   })
-}
-
-// Core's library.list in the shape fromResponse reads: connections with
-// nodes and totalCount, from core's plain arrays, chapterCount and
-// trackCount.
-function coreLibrary(data) {
-  if (!Array.isArray(data.mangas)) return {}
-  return {
-    categories: { nodes: data.categories || [] },
-    metas: data.metas,
-    mangas: { nodes: data.mangas.map(function(n) {
-      var m = {}
-      for (var k in n) m[k] = n[k]
-      m.chapters = { totalCount: n.chapterCount || 0 }
-      m.trackRecords = { totalCount: n.trackCount || 0 }
-      m.categories = { nodes: (n.categories || []).map(function(id) { return { id: id } }) }
-      return m
-    }) }
-  }
 }
 
 // The Library's category switcher, each entry { id, name, manga }: All, and
