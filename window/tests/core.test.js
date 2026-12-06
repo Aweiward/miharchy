@@ -654,23 +654,25 @@ test("on core, a check for new chapters is update.start, with categories only wh
   assert.deepEqual(Ups.checkPayload([0, 4]), { route: "update.start", body: { categories: [0, 4] } });
 });
 
-test("on core, Updates loads its list from library.list, chapter.list, update.status and the skip metas", () => {
+test("on core, Updates loads its list from update.list, update.status and the skip metas", () => {
   const Ups = load("Updates.js");
   const now = Date.UTC(2026, 10, 22);
   const sent = [];
   const replies = {
-    "library.list": { mangas: [{ id: 1, title: "A", thumbnailUrl: "/api/cover/1", inLibraryAt: 100, categories: [3], meta: [] }] },
-    "chapter.list": { chapters: [
-      { id: 10, mangaId: 1, name: "Ch. 2", uploadDate: now - 1000, fetchedAt: 200, sourceOrder: 2, isRead: false, lastPageRead: 0, isBookmarked: false, isDownloaded: false },
-      { id: 9, mangaId: 1, name: "Ch. 1", uploadDate: now - 200 * 86400000, fetchedAt: 200, sourceOrder: 1, isRead: false },
-    ] },
+    "update.list": {
+      mangas: [{ id: 1, title: "A", thumbnailUrl: "/api/cover/1", inLibraryAt: 100, categories: [3], meta: [] }],
+      chapters: [
+        { id: 10, mangaId: 1, name: "Ch. 2", uploadDate: now - 1000, fetchedAt: 200, sourceOrder: 2, isRead: false, lastPageRead: 0, isBookmarked: false, isDownloaded: false },
+        { id: 9, mangaId: 1, name: "Ch. 1", uploadDate: now - 200 * 86400000, fetchedAt: 200, sourceOrder: 1, isRead: false },
+      ],
+    },
     "update.status": { isRunning: false, finishedJobs: 3, totalJobs: 3, skippedMangasCount: 2, lastUpdateTimestamp: now - 60000, failed: [] },
     "meta.get": { metas: [{ scope: "global", owner: 0, key: "miharchy.excludeCompleted", value: "false" }] },
   };
   let out;
   Ups.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, now, (r) => { out = r; });
-  assert.deepEqual(sent.map((p) => p.route), ["library.list", "chapter.list", "update.status", "meta.get"]);
-  assert.deepEqual(sent[1].body, { mangaIds: [1], since: Ups.since(now) }, "core sends only the chapters an update can show: a whole library's chapters run it out of memory");
+  assert.deepEqual(sent.map((p) => p.route), ["update.list", "update.status", "meta.get"]);
+  assert.deepEqual(sent[0].body, { since: Ups.since(now) }, "core sends only the chapters an update can show: a whole library's chapters run it out of memory");
   const u = Ups.reduce(Ups.initial(), { type: "list", reply: out, config: { url: "http://127.0.0.1:4591", secret: "s" }, now, prefs: { updatesFilterUnread: "include", updatesIncludedCategories: "[3]" } });
   assert.deepEqual(u.rows.map((r) => r.id), [10], "older than 3 months is history");
   assert.deepEqual([u.finished, u.total, u.skipped, u.checkedAt], [3, 3, 2, now - 60000]);
@@ -680,7 +682,7 @@ test("on core, Updates loads its list from library.list, chapter.list, update.st
   Ups.load((p, done) => done(p.route === "update.status" ? { state: "error", kind: "internal", message: "boom" } : { state: "ok", data: replies[p.route] }), now, (r) => { failed = r; });
   assert.equal(failed.message, "boom");
   let empty;
-  Ups.load((p, done) => { assert.notEqual(p.route, "chapter.list"); done({ state: "ok", data: p.route === "library.list" ? { mangas: [] } : replies[p.route] }); }, now, (r) => { empty = r; });
+  Ups.load((p, done) => done({ state: "ok", data: p.route === "update.list" ? { mangas: [], chapters: [] } : replies[p.route] }), now, (r) => { empty = r; });
   assert.deepEqual(empty.data.chapters.nodes, []);
 });
 

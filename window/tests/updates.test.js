@@ -309,3 +309,39 @@ test("the filter panel cycles a filter and a category, and a change filters the 
   const none = U.reduce(u, { type: "filter", config, now, prefs: prefs({ updatesFilterBookmarked: "include" }) });
   assert.deepEqual(U.notice(none, ""), { title: "No updates match the filters", detail: "Press F to change the filters." });
 });
+
+// What core sends for the Updates view, through Updates.load: the rows the user sees.
+test("the view loads core's update list into rows: newest fetched first, a header on each day's first row", () => {
+  const mangaOf = (id, joined) => ({ id, title: "Manga " + id, thumbnailUrl: "/api/cover/" + id, inLibraryAt: Number(sec(joined)), categories: [], meta: [] });
+  const core = (id, mangaId, fetched, o) => ({ id, mangaId, name: "Ch." + id, uploadDate: at(2026, 9, 30, 8), fetchedAt: Number(sec(fetched)), sourceOrder: id, isRead: false, isBookmarked: false, lastPageRead: 0, isDownloaded: false, scanlator: null, ...o });
+  const replies = {
+    "update.list": {
+      mangas: [mangaOf(7, at(2026, 9, 1, 12)), mangaOf(8, at(2026, 10, 4, 9))],
+      chapters: [
+        core(1, 7, at(2026, 10, 2, 10)),
+        core(2, 8, at(2026, 10, 4, 14)),
+        core(5, 7, at(2026, 10, 4, 11)),
+        core(6, 7, at(2026, 10, 4, 11)),
+        core(7, 7, at(2026, 10, 3, 11), { isRead: true }),
+        core(9, 7, at(2026, 8, 1, 11))
+      ]
+    },
+    "update.status": { isRunning: false, finishedJobs: 0, totalJobs: 0, skippedMangasCount: 0, lastUpdateTimestamp: 0, failed: [] },
+    "meta.get": { metas: [] }
+  };
+  const sent = [];
+  const send = (payload, done) => { sent.push(payload); done(ok(replies[payload.route])); };
+  let reply;
+  U.load(send, now, (r) => { reply = r; });
+  assert.equal(sent[0].body.since, U.since(now), "core is asked for the last 3 months");
+  const u = U.reduce(U.initial(), { type: "list", reply, config, now });
+  assert.equal(u.state, "ok");
+  assert.deepEqual(u.rows.map((r) => [r.id, r.mangaId, r.title, r.cover, r.header]), [
+    [2, 8, "Manga 8", "http://127.0.0.1:4591/api/cover/8", "Today"],
+    [6, 7, "Manga 7", "http://127.0.0.1:4591/api/cover/7", ""],
+    [5, 7, "Manga 7", "http://127.0.0.1:4591/api/cover/7", ""],
+    [1, 7, "Manga 7", "http://127.0.0.1:4591/api/cover/7", u.rows[3].header]
+  ]);
+  assert.notEqual(u.rows[3].header, "Today");
+  assert.equal(u.found, 5, "the filters start from every update: read ones too, fetched after the manga joined");
+});
