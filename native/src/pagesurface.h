@@ -1,5 +1,6 @@
 #pragma once
 #include <QImage>
+#include <QHash>
 #include <QMutex>
 #include <QQmlEngine>
 #include <QQuickItem>
@@ -18,7 +19,24 @@ class PageSurface;
 struct Root;
 
 // What a decode needs to know about the screen. Copied under a lock: jobs read it after the fetch, not at the request.
-struct Want { double w = 0, h = 0, dpr = 1, strip = 0; bool webtoon = false; };
+// Paged: a page the reader lays out (setLayout) decodes for the size it is drawn at; any other page for the size it
+// would show alone, as Reader.alone fits it: fit ("screen", "width", "height", "original") into box, times zoom.
+struct Want {
+    double dpr = 1;
+    QString fit = QStringLiteral("screen");
+    double boxW = 0, boxH = 0, zoom = 1;
+    QHash<int, QSizeF> need;     // laid-out pages: the whole page's drawn size, physical pixels
+    double strip = 0; bool webtoon = false;
+    QSizeF drawn(int page, QSize natural) const;   // physical pixels
+};
+
+// A page part as the reader lays it out: where it draws, in the item's logical pixels, and which part of the page
+// (fractions; all of it, or a crop or a split half).
+struct Placed {
+    int page = 0;
+    QRectF rect, part{0, 0, 1, 1};
+    bool operator==(const Placed &o) const { return page == o.page && rect == o.rect && part == o.part; }
+};
 
 // Which Qt the module was built against and which Qt runs it. The loader compares the two before it creates a
 // PageSurface: the surface records QRhi calls, and QRhi has no binary compatibility promise across Qt versions.
@@ -115,7 +133,11 @@ public:
     Q_INVOKABLE void close();
     Q_INVOKABLE void next() { goTo(m_current + 1); }
     Q_INVOKABLE void prev() { goTo(m_current - 1); }
-    Q_INVOKABLE void goTo(int page);
+    Q_INVOKABLE void goTo(int page);   // paged without a layout: the page alone, fit to the item
+    // Paged: the pages to draw, as Reader.spread lays them out ([{ page, x, y, width, height, part }], part null for
+    // the whole page), and how a page not among them fits alone (fit, the view's width and height, zoom). Replaces
+    // goTo; the first page is the current one.
+    Q_INVOKABLE void setLayout(const QVariantList &items, const QString &fit, qreal boxW, qreal boxH, qreal zoom);
     Q_INVOKABLE void scrollBy(qreal dy) { setScrollY(m_scrollY + dy); }
     Q_INVOKABLE void retry(int page);                 // a failed page fetches again
     Q_INVOKABLE QString pageError(int page) const;    // why the page failed, or empty
@@ -134,6 +156,7 @@ signals:
     void contentHeightChanged();
     void stripWidthChanged();
     void pageFailed(int page, const QString &reason);
+    void pageSized(int page, int width, int height);   // the page's own size, once known
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
     void geometryChange(const QRectF &n, const QRectF &o) override;
@@ -157,6 +180,7 @@ private:
     void refreshWant();
     bool tileUp(const Tile &t) const;
     bool inView(int i) const;
+    QVector<Placed> placed() const;   // paged: the layout, or the current page fit to the item
     qreal pageH(int i) const;
 
     int m_chapter = 0, m_pages = 0, m_current = 0, m_epochSeq = 0;
@@ -164,6 +188,9 @@ private:
     qreal m_scrollY = 0, m_contentH = 0, m_stripW = 0;
     QVector<Slot> m_slots;
     QVector<qreal> m_tops;
+    QVector<Placed> m_layout;                       // paged, by page; empty: goTo's page fit to the item
+    QString m_fit = QStringLiteral("screen");
+    qreal m_boxW = 0, m_boxH = 0, m_zoom = 1;
     quint64 m_nextId = 1;
     int m_fetches = 0, m_decodes = 0;               // since open
     mutable QMutex m_wantMu;

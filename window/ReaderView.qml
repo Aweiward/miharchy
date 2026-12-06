@@ -102,23 +102,28 @@ Rectangle {
 
   // The native page surface (MIHARCHY_NATIVE_PAGES=1 and the MiharchyNative
   // module on QML_IMPORT_PATH), or null: the pager's images then draw every
-  // page. Where it draws (Reader.nativePage), the images hold nothing.
+  // page. It sits in the pager's content, so the pager scrolls and pans it,
+  // and draws what view.shown lays out. Where it draws (Reader.nativeChapter),
+  // the images hold nothing.
   property var pageSurface: null
-  readonly property var nativePage: pageSurface ? Reader.nativePage(reader, config, layout, pageFit, zoom) : null
-  // The chapter the surface has open: { chapter, count }, or null.
+  readonly property var nativeChapter: pageSurface ? Reader.nativeChapter(reader, config) : null
+  // The chapter the surface has open, and the layout it was handed last.
   property var nativeOpen: null
+  property var nativeShown: null
+  onNativeChapterChanged: nativeShow()
+  onShownChanged: if (pageSurface) nativeShow()
   // At once, inside the key's handler: the surface starts the page this frame.
-  onNativePageChanged: {
-    var n = nativePage
-    if (!n) {
-      if (nativeOpen) pageSurface.close()
-      nativeOpen = null
-    } else if (nativeOpen && nativeOpen.chapter === n.chapter && nativeOpen.count === n.count) {
-      pageSurface.goTo(n.page)
-    } else {
-      nativeOpen = { chapter: n.chapter, count: n.count }
-      pageSurface.open(n.chapter, n.count, false, n.page)
+  function nativeShow() {
+    var n = nativeChapter
+    if (n !== nativeOpen) {
+      if (n) pageSurface.open(n.chapter, n.count, false, reader.page)
+      else if (nativeOpen) pageSurface.close()
+      nativeOpen = n
+      nativeShown = null
     }
+    if (!n || !shown || shown === nativeShown) return
+    nativeShown = shown
+    pageSurface.setLayout(shown.items, pageFit, width, height, zoom)
   }
 
   // The module records the Qt it was built against: it records QRhi calls,
@@ -133,11 +138,13 @@ Rectangle {
         console.warn("miharchy: native pages off: built for Qt " + built + ", running " + running)
         return
       }
-      pageSurface = Qt.createQmlObject("import QtQuick\nimport MiharchyNative\nPageSurface { anchors.fill: parent }", nativeHolder, "PageSurface")
+      pageSurface = Qt.createQmlObject("import QtQuick\nimport MiharchyNative\nPageSurface { anchors.fill: parent }", pager.contentItem, "PageSurface")
     } catch (e) {
       console.warn("miharchy: native pages off: " + e)
       return
     }
+    pageSurface.visible = Qt.binding(function() { return view.nativeChapter !== null })
+    pageSurface.pageSized.connect(function(page, w, h) { if (view.nativeOpen && page < view.reader.pages.length) view.sized(view.reader.pages[page], w, h) })
     if (config) pageSurface.setCore(config.url, config.secret)
     console.log("miharchy: native pages on")
   }
@@ -353,7 +360,7 @@ Rectangle {
     id: aheadPage
     visible: false
     config: view.config
-    url: view.nativePage ? "" : view.preloaded.page
+    url: view.nativeChapter ? "" : view.preloaded.page
     hold: true
     readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
     onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
@@ -813,7 +820,7 @@ Rectangle {
         id: slot
         required property int index
         Component.onCompleted: view.slotImages[index] = image
-        readonly property var held: view.shown && !view.nativePage ? Reader.slots(view.reader)[index] : null
+        readonly property var held: view.shown && !view.nativeChapter ? Reader.slots(view.reader)[index] : null
         readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
         // A page out of view decodes at the size it would show alone.
         readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
@@ -861,13 +868,6 @@ Rectangle {
         }
       }
     }
-  }
-
-  // Over the pager, under every other part of the reader.
-  Item {
-    id: nativeHolder
-    anchors.fill: parent
-    visible: view.nativePage !== null
   }
 
   // One vertical strip, as wide as the webtoon width setting. A ListView creates
