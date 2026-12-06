@@ -27,7 +27,7 @@ Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`
 | coldstart | launch to the first frame, to the first frame with library rows, and to every cover in view Ready; frames watched from the first event-loop turn after the window is built |
 | library-scroll | grid scrolled 3000 px/s for 10 s: frame intervals, dropped frames (10 ms or more), blank covers at 10 Hz |
 | paged (mode ltr, rtl, vertical) | open to page 0; key to page shown for 30 paced, 20 burst and 149 sweep turns; each turn's longest frame interval |
-| strip | webtoon open; strip scrolled 2500 px/s for 10 s |
+| strip (mode `slices` on fixture `<size>s`) | webtoon open; strip scrolled 2500 px/s for 10 s; blank samples at 10 Hz and the pages in view. The webtoon chapter's second page is 16,000 rows, so its scroll never fetches a page; `slices` (`bench.sh slices <size>`) crosses about six 690x1600 slices |
 | opentrace (mode, `-plain` for no scan) | the first frame of each open stage |
 | updates | the Updates view's load, to rows or failure |
 | source (fixture `src`) | a MangaDex chapter through core: network-bound |

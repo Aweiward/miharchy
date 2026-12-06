@@ -4,6 +4,7 @@
 #   bench.sh sway                         start the headless sway (idempotent); prints its socket
 #   bench.sh fixture <size>               build the bench library snapshot of <size> manga
 #   bench.sh grid <size> <tree>           lib-<size>w: lib-<size> with <tree>'s core given time to make every grid cover
+#   bench.sh slices <size>                lib-<size>s: lib-<size>w plus a webtoon chapter of 690x1600 slices (strip, mode slices)
 #   bench.sh run <label> <tree> <scenario> <size> <reps> [mode]
 #                                         run a scenario <reps> times (plus one warm-up) with <tree>'s window/ and core/
 # Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
@@ -117,6 +118,15 @@ case ${1:-} in
     core_stop "$tmp"
     mv "$tmp/data" "$tmp/snapshot"; mkdir -p "$out"; mv "$tmp/snapshot" "$out/data"; mv "$tmp/ids.json" "$out/"; rm -rf "$tmp"
     echo "fixture ready: $out ($(jq -c . "$out/ids.json"))" ;;
+  slices)
+    exec 9> "$BENCH/.lock"; flock 9
+    size=$2; from=$BENCH/fixtures/lib-${size}w; out=$BENCH/fixtures/lib-${size}s
+    [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
+    tmp=$BENCH/fixtures/.build-${size}s; rm -rf "$tmp"; mkdir -p "$tmp"
+    cp -RP --preserve=mode,timestamps --reflink=always "$from/data" "$tmp/data"; cp "$from/ids.json" "$tmp/"
+    python3 "$here/fixture-slices.py" "$tmp" "$BENCH/fixtures/raw" > /dev/null
+    mkdir -p "$out"; mv "$tmp/data" "$out/data"; mv "$tmp/ids.json" "$out/"; rm -rf "$tmp"
+    echo "fixture ready: $out ($(jq -c .slices "$out/ids.json"))" ;;
   grid)
     exec 9> "$BENCH/.lock"; flock 9
     size=$2; tree=$(cd "$3" && pwd); from=$BENCH/fixtures/lib-$size; out=$BENCH/fixtures/lib-${size}w
