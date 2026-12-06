@@ -156,9 +156,11 @@ Scope {
     }
     var next = Model.parseCoreConfig(text)
     if (next && root.config && JSON.stringify(next) === JSON.stringify(root.config)) return
+    // The library's request leaves before the views react to the config: Qt
+    // sends six requests at a time to one host, and the views start more.
+    if (next) fetchLibrary(next)
     root.config = next
     if (root.config) {
-      fetchLibrary()
       libraryView.reload()
       loadSettings()
       applyPending()
@@ -501,8 +503,8 @@ Scope {
   }
 
   // Only the latest library request may update root.connection.
-  function fetchLibrary() {
-    var ccfg = root.config
+  function fetchLibrary(cfg) {
+    var ccfg = cfg || root.config
     if (!ccfg) return
     var cseq = ++requestSeq
     root.connection = Model.reduce(root.connection, { type: "request" })
