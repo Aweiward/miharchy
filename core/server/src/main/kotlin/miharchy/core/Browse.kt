@@ -441,11 +441,19 @@ class Browse(
     }
 
     /** A cover, cached in the data folder under its URL's hash, so a new cover URL fetches again. */
-    private suspend fun cover(id: Long): Image {
+    private suspend fun cover(id: Long): Image = readImage(coverFile(id))
+
+    private suspend fun readImage(file: Path): Image {
+        val bytes = withContext(Dispatchers.IO) { Files.readAllBytes(file) }
+        return Image(bytes, sniff(bytes))
+    }
+
+    /** The original cover's file; a cover not on disk is fetched and written first. */
+    private suspend fun coverFile(id: Long): Path {
         val row = db.run { c -> row(c, id) }
         val url = row.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
         val file = covers.resolve("$id-${sha1(url).take(16)}")
-        withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
+        if (withContext(Dispatchers.IO) { Files.exists(file) }) return file
         val image = if (row.source.toString() == LOCAL_SOURCE) {
             val bytes = try { local.image(url) } catch (e: ApiError) { local.coverOf(row.fields.s("url").orEmpty())?.let { local.image(it) } ?: throw e }
             Image(bytes, sniff(bytes))
@@ -458,7 +466,7 @@ class Browse(
             Files.write(part, image.bytes)
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
-        return image
+        return file
     }
 
     /** Kept beside the original under the same "$id-" prefix, so a new original drops it too. */
@@ -467,8 +475,8 @@ class Browse(
         val url = db.run { c -> row(c, id) }.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
         val file = covers.resolve("$id-${sha1(url).take(16)}-w$width")
         withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
-        val original = cover(id)
-        val bytes = shrink(original.bytes, file, width) ?: return original
+        val original = coverFile(id)
+        val bytes = shrink(original, file, width) ?: return readImage(original)
         return Image(bytes, sniff(bytes))
     }
 
@@ -477,7 +485,7 @@ class Browse(
     // so decodes spread over the pool's 64 threads left every arena holding its share.
     private val shrinking = Executors.newFixedThreadPool(2) { Thread(it, "shrink").apply { isDaemon = true } }.asCoroutineDispatcher()
 
-    private suspend fun shrink(original: ByteArray, file: Path, width: Int): ByteArray? = withContext(shrinking) {
+    private suspend fun shrink(original: Path, file: Path, width: Int): ByteArray? = withContext(shrinking) {
         if (Files.exists(file)) return@withContext Files.readAllBytes(file)
         val bytes = thumbnail(original, width) ?: return@withContext null
         val part = Files.createTempFile(covers, "thumb-", ".part")
@@ -498,8 +506,8 @@ class Browse(
         for (name in originals) {
             quiet()
             val file = covers.resolve("$name-w$THUMB_GRID")
-            val bytes = withContext(Dispatchers.IO) { if (Files.exists(file)) null else try { Files.readAllBytes(covers.resolve(name)) } catch (e: IOException) { null } } ?: continue
-            shrink(bytes, file, THUMB_GRID)
+            if (withContext(Dispatchers.IO) { Files.exists(file) }) continue
+            shrink(covers.resolve(name), file, THUMB_GRID)
         }
     }
 

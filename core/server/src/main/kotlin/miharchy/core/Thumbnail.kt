@@ -5,6 +5,7 @@ import java.awt.image.BufferedImage
 import java.awt.image.DataBufferByte
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.lang.foreign.Arena
 import java.lang.foreign.FunctionDescriptor
 import java.lang.foreign.Linker
@@ -16,6 +17,10 @@ import java.lang.foreign.ValueLayout.JAVA_BYTE
 import java.lang.foreign.ValueLayout.JAVA_INT
 import java.lang.foreign.ValueLayout.JAVA_LONG
 import java.lang.invoke.MethodHandle
+import java.nio.channels.FileChannel
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
@@ -88,20 +93,27 @@ private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by laz
 }
 
 /**
- * A JPEG decoded by libturbojpeg straight to the smallest DCT scale still [width] wide, or null on any trouble
- * (no library, not a JPEG it likes, CMYK, a tj3 error): the caller then falls back to ImageIO. Each call makes
- * its own tjhandle, which is not thread-safe, and the covers shrink on a thread pool; init is microseconds.
+ * A JPEG file decoded by libturbojpeg straight to the smallest DCT scale still [width] wide, or null on any trouble
+ * (no library, not a JPEG it likes, CMYK, a tj3 error): the caller then falls back to ImageIO. The file is read into
+ * native memory, not onto the heap. Each call makes its own tjhandle, which is not thread-safe, and the covers shrink
+ * on threads of their own; init is microseconds.
  */
-private fun turboDecode(bytes: ByteArray, width: Int): BufferedImage? {
+private fun turboDecode(file: Path, width: Int): BufferedImage? {
     val (tj, scales) = turbo ?: return null
     return try {
         Arena.ofConfined().use { arena ->
+            val jpeg = FileChannel.open(file, StandardOpenOption.READ).use { ch ->
+                val jpeg = arena.allocate(ch.size())
+                val buf = jpeg.asByteBuffer()
+                while (buf.hasRemaining() && ch.read(buf) >= 0) Unit
+                if (buf.hasRemaining()) return null
+                jpeg
+            }
             val handle = tj.getValue("tj3Init").invoke(1) as MemorySegment // TJINIT_DECOMPRESS
             if (handle.address() == 0L) return null
             try {
-                val jpeg = arena.allocate(bytes.size.toLong())
-                MemorySegment.copy(bytes, 0, jpeg, JAVA_BYTE, 0, bytes.size)
-                if (tj.getValue("tj3DecompressHeader").invoke(handle, jpeg, bytes.size.toLong()) as Int != 0) return null
+                val length = jpeg.byteSize()
+                if (tj.getValue("tj3DecompressHeader").invoke(handle, jpeg, length) as Int != 0) return null
                 val full = tj.getValue("tj3Get").invoke(handle, 5) as Int // TJPARAM_JPEGWIDTH
                 val tall = tj.getValue("tj3Get").invoke(handle, 6) as Int // TJPARAM_JPEGHEIGHT
                 val cmykOrYcck = (tj.getValue("tj3Get").invoke(handle, 8) as Int).let { it == 3 || it == 4 } // TJPARAM_COLORSPACE: TJCS_CMYK, TJCS_YCCK
@@ -112,7 +124,7 @@ private fun turboDecode(bytes: ByteArray, width: Int): BufferedImage? {
                 val w = (full * num + denom - 1) / denom
                 val h = (tall * num + denom - 1) / denom
                 val pixels = arena.allocate(Math.multiplyExact(Math.multiplyExact(w, h), 3).toLong())
-                if (tj.getValue("tj3Decompress8").invoke(handle, jpeg, bytes.size.toLong(), pixels, 0, 1) as Int != 0) return null // pitch 0, TJPF_BGR
+                if (tj.getValue("tj3Decompress8").invoke(handle, jpeg, length, pixels, 0, 1) as Int != 0) return null // pitch 0, TJPF_BGR
                 val img = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
                 MemorySegment.copy(pixels, JAVA_BYTE, 0, (img.raster.dataBuffer as DataBufferByte).data, 0, w * h * 3)
                 turboJpegDecodes.incrementAndGet()
@@ -130,15 +142,22 @@ private fun turboDecode(bytes: ByteArray, width: Int): BufferedImage? {
 
 fun thumbWidth(asked: Int) = ((maxOf(asked, THUMB_GRID) + THUMB_STEP - 1) / THUMB_STEP * THUMB_STEP).coerceAtMost(THUMB_MAX)
 
+/** True when the file starts with a JPEG's SOI marker. */
+private fun isJpeg(file: Path): Boolean = try {
+    Files.newInputStream(file).use { it.read() == 0xFF && it.read() == 0xD8 }
+} catch (e: IOException) {
+    false
+}
+
 /**
- * The image [width] pixels wide: a JPEG, or a PNG when it has transparency. Null when ImageIO cannot read
- * the bytes or the image is no wider. Decoding skips rows and columns down to twice the width, then scales
+ * The cover file as an image [width] pixels wide: a JPEG, or a PNG when it has transparency. Null when ImageIO cannot read
+ * the file or the image is no wider. The file is read from disk, never whole onto the heap. A JPEG decodes at a DCT scale
+ * in libturbojpeg; any other format decodes with its rows and columns skipped down to twice the width, then scales
  * bilinearly: a 2880x4096 cover takes milliseconds, not a full decode.
  */
-fun thumbnail(bytes: ByteArray, width: Int): ByteArray? {
-    val isJpeg = bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
-    val source = (if (isJpeg) turboDecode(bytes, width) else null) ?: try {
-        ImageIO.createImageInputStream(ByteArrayInputStream(bytes))?.use { input ->
+fun thumbnail(file: Path, width: Int): ByteArray? {
+    val source = (if (isJpeg(file)) turboDecode(file, width) else null) ?: try {
+        ImageIO.createImageInputStream(file.toFile())?.use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
                 reader.setInput(input, true, true)

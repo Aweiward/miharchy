@@ -4,6 +4,7 @@ import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.nio.file.Files
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
@@ -13,6 +14,16 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ThumbnailTest {
+    private fun thumbnail(bytes: ByteArray, width: Int): ByteArray? {
+        val file = Files.createTempFile("cover", null)
+        try {
+            Files.write(file, bytes)
+            return thumbnail(file, width)
+        } finally {
+            Files.delete(file)
+        }
+    }
+
     private fun image(w: Int, h: Int, format: String): ByteArray {
         val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         img.createGraphics().apply { color = Color(200, 40, 40); fillRect(0, 0, w, h / 2); dispose() }
