@@ -17,6 +17,8 @@ SHOWN = {
     "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown"],
     "source": ["source.open", "source.reopen", "source.slow"],
     "updates": ["updates.ms", "updates.state", "updates.rows"],
+    "slowsave": ["slowsave.idle.p99", "slowsave.idle.max", "slowsave.save.saveMs", "slowsave.save.fetches.n", "slowsave.save.fetches.p99", "slowsave.save.fetches.max",
+                 "slowsave.checkpoint.saveMs", "slowsave.checkpoint.fetches.n", "slowsave.checkpoint.fetches.p99", "slowsave.checkpoint.fetches.max"],
     "transition": ["transition.ms", "transition.longestFrame", "transition.keys", "transition.ready", "transition.ahead"],
 }
 

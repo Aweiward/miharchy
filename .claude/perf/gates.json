@@ -236,5 +236,47 @@
   "updates-2000w.updates.rows": {
     "min": 1,
     "of": "worst"
+  },
+  "slowsave-2000w.slowsave.save.saveMs": {
+    "min": 2000,
+    "of": "worst"
+  },
+  "slowsave-2000w.slowsave.save.fetches.n": {
+    "min": 500,
+    "of": "worst"
+  },
+  "slowsave-2000w.slowsave.save.fetches.p99": [
+    {
+      "max": 12
+    },
+    {
+      "max": 15,
+      "of": "worst"
+    }
+  ],
+  "slowsave-2000w.slowsave.save.fetches.max": {
+    "max": 50,
+    "of": "worst"
+  },
+  "slowsave-2000w.slowsave.checkpoint.saveMs": {
+    "min": 2000,
+    "of": "worst"
+  },
+  "slowsave-2000w.slowsave.checkpoint.fetches.n": {
+    "min": 500,
+    "of": "worst"
+  },
+  "slowsave-2000w.slowsave.checkpoint.fetches.p99": [
+    {
+      "max": 12
+    },
+    {
+      "max": 15,
+      "of": "worst"
+    }
+  ],
+  "slowsave-2000w.slowsave.checkpoint.fetches.max": {
+    "max": 50,
+    "of": "worst"
   }
 }

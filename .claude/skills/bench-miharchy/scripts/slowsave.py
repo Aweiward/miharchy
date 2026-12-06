@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
 """Page fetches while one of core's saves is stuck in fsync: what does a slow save add to a page?
-  slowsave.py <tree> <label> [reps]
-Each rep: a fresh reflinked copy of lib-2000w, and core under fsyncshim.so with every fsync of core.db* made 2 s slower
-while a flag file exists. Page fetches run over one keep-alive connection, cycling pages 0-39 of the 200-page chapter.
+  bench.sh run <label> <tree> slowsave <size> <reps>   (bench.sh holds the lock and builds core, then runs this)
+Rep 0 is a warm-up, as in every scenario. Each rep: a fresh reflinked copy of lib-<size>, and core under fsyncshim.so
+with every fsync of core.db* made 2 s slower while a flag file exists. Page fetches run over one keep-alive connection,
+cycling pages 0-39 of the paged chapter.
   idle        60 fetches with nothing else running
   save        a progress save (chapter.update, as the reader sends) with the flag on; fetches run until it returns
   checkpoint  a 5 MB meta write with the flag on: the WAL passes 1,000 pages, so SQLite checkpoints inside that commit
-Writes results/<label>/slowsave/<rep>.json: every fetch's start (ms after the save began) and latency, and the save's time."""
-import fcntl, http.client, json, os, shutil, socket, subprocess, sys, threading, time
+Writes results/<label>/slowsave-<size>/<rep>.json as summarize.py reads it. Its fsyncs are slow on purpose, so the
+harness's fsync check does not apply: the result carries no fsync block."""
+import http.client, json, os, shutil, socket, subprocess, sys, threading, time
 
-tree, label = os.path.abspath(sys.argv[1]), sys.argv[2]
-reps = int(sys.argv[3]) if len(sys.argv) > 3 else 5
+tree, label, size, reps = os.path.abspath(sys.argv[1]), sys.argv[2], sys.argv[3], int(sys.argv[4])
 B = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
-fix = os.path.join(B, "fixtures/lib-2000w")
+fix = os.path.join(B, f"fixtures/lib-{size}")
 ids = json.load(open(os.path.join(fix, "ids.json")))
 chapter = ids["ltr"]["chapter"]
-out = os.path.join(B, "results", label, "slowsave")
-if os.path.isdir(out) and os.listdir(out):
-    sys.exit(f"{out} holds runs already; pick a new label")
+out = os.path.join(B, "results", label, f"slowsave-{size}")
 os.makedirs(out, exist_ok=True)
-lock = open(os.path.join(B, ".lock"), "w")
-fcntl.flock(lock, fcntl.LOCK_EX)
+rev = subprocess.run(["git", "-C", tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 shim = os.path.join(B, "lib/fsyncshim.so")
 binary = os.path.join(tree, "core/server/build/install/miharchy-core/bin/miharchy-core")
 
@@ -76,9 +74,9 @@ def slow(port, secret, flag, route, body):
             "raw": [[round((g[0] - took["t"]) * 1000, 1), round(g[1], 3)] for g in during], "errors": sum(1 for g in got if g[3] != 200)}
 
 
-for rep in range(reps):
-    run = os.path.join(B, "runs", label, f"slowsave-{rep}")
-    data = os.path.join(B, "data", label, f"slowsave-{rep}")
+for rep in range(reps + 1):
+    run = os.path.join(B, "runs", label, f"slowsave-{size}-{rep}")
+    data = os.path.join(B, "data", label, f"slowsave-{size}-{rep}")
     os.makedirs(run, exist_ok=True)
     shutil.rmtree(data, ignore_errors=True)
     os.makedirs(os.path.dirname(data), exist_ok=True)
@@ -105,12 +103,13 @@ for rep in range(reps):
         call(port, secret, "library.list", {})
         fetches(port, secret, None, count=40)
         idle = fetches(port, secret, None, count=60)
-        result = {"label": label, "tree": tree, "rep": rep, "idle": stats([g[1] for g in idle]),
+        result = {"idle": stats([g[1] for g in idle]),
                   "save": slow(port, secret, flag, "chapter.update", {"ids": [chapter], "lastPageRead": 7}),
                   "checkpoint": slow(port, secret, flag, "meta.set", {"metas": [{"scope": "global", "owner": 0, "key": "bench.pad", "value": "x" * 5_000_000}]})}
-        result["addedMs"] = {k: round(result[k]["fetches"]["max"] - result["idle"]["max"], 3) if result[k]["fetches"]["n"] else None for k in ("save", "checkpoint")}
-        json.dump(result, open(os.path.join(out, f"{rep}.json"), "w"))
-        print(json.dumps({k: (v if k not in ("save", "checkpoint") else {kk: vv for kk, vv in v.items() if kk != "raw"}) for k, v in result.items()}))
+        errors = [f"{k}: {result[k]['errors']} fetches failed" for k in ("save", "checkpoint") if result[k]["errors"]]
+        errors += [f"{k}: the save got HTTP {result[k]['saveStatus']}" for k in ("save", "checkpoint") if result[k]["saveStatus"] != 200]
+        json.dump({"label": label, "rev": rev, "rep": rep, "bench": {"slowsave": result}, "errors": errors}, open(os.path.join(out, f"{rep}.json"), "w"))
+        print(f"{label} slowsave {size} rep {rep}: " + json.dumps({k: (v if k == "idle" else {kk: vv for kk, vv in v.items() if kk != "raw"}) for k, v in result.items()}))
     finally:
         core.kill()
         core.wait()

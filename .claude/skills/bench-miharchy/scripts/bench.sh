@@ -36,13 +36,17 @@ sway_up() {
   echo "$SWAY/rt/wayland-1"
 }
 
-core_start() { # <tree> <data dir> <run dir>
-  local bin=$1/core/server/build/install/miharchy-core/bin/miharchy-core port src
-  # The tree's core as it is now, uncommitted changes included: a binary built from older source would be measured instead.
+core_build() { # <tree>: the tree's core as it is now, uncommitted changes included, so an older binary is never measured
+  local bin=$1/core/server/build/install/miharchy-core/bin/miharchy-core src
   src=$(cd "$1" && { git ls-files -s -- core; git diff HEAD -- core; git ls-files -o --exclude-standard -- core | xargs -r sha1sum; } | sha1sum | cut -c1-12)
   if [ ! -x "$bin" ] || [ "$(cat "$1/core/server/build/bench-src" 2>/dev/null)" != "$src" ]; then
     (cd "$1/core" && ./gradlew --no-daemon -q --console=plain :server:installDist) && echo "$src" > "$1/core/server/build/bench-src"
   fi
+}
+
+core_start() { # <tree> <data dir> <run dir>
+  local bin=$1/core/server/build/install/miharchy-core/bin/miharchy-core port
+  core_build "$1"
   # A second start keeps the port core.json names: core refuses another.
   if [ -f "$3/core.json" ]; then port=$(jq -r .url "$3/core.json" | sed 's/.*://')
   else port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'); fi
@@ -130,6 +134,8 @@ case ${1:-} in
     exec 9> "$BENCH/.lock"; flock 9
     results=$BENCH/results/$label/$scenario${mode:+-$mode}-$size
     if compgen -G "$results/*.json" > /dev/null; then echo "run: $results holds runs already; pick a new label" >&2; exit 1; fi
+    # No window: a client fetches pages while a save is stuck in fsync. It runs under this lock (fd 9 stays open).
+    if [ "$scenario" = slowsave ]; then core_build "$tree"; exec python3 "$here/slowsave.py" "$tree" "$label" "$size" "$reps"; fi
     display=$(sway_up)
     mkdir -p "$results"
     app=$BENCH/app/$label; home=$BENCH/home/$label; mkdir -p "$home"
