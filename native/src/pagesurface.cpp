@@ -11,7 +11,6 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <cmath>
-#include <climits>
 #include <csetjmp>
 #include <cstring>
 #include <png.h>
@@ -23,6 +22,9 @@
 namespace {
 constexpr int kSlab = 1024;              // webtoon: rows per texture
 constexpr int kMaxFetch = 4;             // prefetch fetches and decodes in flight; the current page never waits for this
+// Decoded pixels kept in paged mode: the current page, then three next to one previous until it is full. 48 MB gave no
+// better sweep tail than 32 (p99 0.23-0.53 vs 0.22-0.45 ms) for 17 MB more VRAM.
+constexpr qint64 kBudget = 32ll << 20;
 
 // A QImage whose pixels live in their own mapping: the pages come and go at 6 MB a piece, and a freed mapping goes
 // back to the kernel at once where a freed heap block stays in the process.
@@ -307,7 +309,7 @@ void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
     m_chapter = chapter; m_pages = pages; m_webtoon = webtoon;
     m_current = qBound(0, startPage, qMax(0, pages - 1));
     m_slots.resize(pages);
-    m_open = true; m_scrollY = 0; m_dispPage = -1; m_fetches = m_decodes = 0;
+    m_open = true; m_scrollY = 0; m_fetches = m_decodes = 0;
     m_render->waiting = true;
     refreshWant(); layout();
     if (webtoon) { m_scrollY = m_tops.value(m_current); emit scrollYChanged(); }
@@ -430,7 +432,7 @@ void PageSurface::planPaged() {
         const Slot &s = m_slots[p];
         const QSize fit = s.natural.isValid() ? fitFor(w, s.natural, s.jpeg) : fitFor(w, guess, cur.natural.isValid() && cur.jpeg);
         const qint64 cost = qint64(fit.width()) * fit.height() * 4;   // a page held at the want's size costs exactly this
-        if (p != m_current && sum + cost > m_budget) break;
+        if (p != m_current && sum + cost > kBudget) break;
         sum += cost; keep[p] = 1; ord.append(p);
     }
     int inflight = 0;
@@ -678,7 +680,6 @@ void PageSurface::texturesLost() {
     QSet<quint64> pending;
     for (const Create &c : std::as_const(m_create)) pending.insert(c.id);
     m_drop.clear();
-    m_dispPage = -1;
     bool any = false;
     for (Slot &s : m_slots) {
         bool lost = false;
@@ -729,9 +730,8 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     QVector<QPair<quint64, QRectF>> show;
     if (!m_webtoon) {
         // Only the current page: a page still loading or failed shows nothing, never the page before it.
-        m_dispPage = pageShown(m_current) ? m_current : -1;
-        if (m_dispPage >= 0) {
-            const Slot &s = m_slots[m_dispPage];
+        if (pageShown(m_current)) {
+            const Slot &s = m_slots[m_current];
             const double k = std::min(width() / s.decoded.width(), height() / s.decoded.height());
             const double w = s.decoded.width() * k, h = s.decoded.height() * k;
             show.append({s.tiles[0].id, QRectF((width() - w) / 2, (height() - h) / 2, w, h)});

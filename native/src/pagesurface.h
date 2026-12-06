@@ -99,7 +99,6 @@ class PageSurface : public QQuickItem {
     Q_PROPERTY(qreal scrollY READ scrollY WRITE setScrollY NOTIFY scrollYChanged)
     Q_PROPERTY(qreal contentHeight READ contentHeight NOTIFY contentHeightChanged)
     Q_PROPERTY(qreal stripWidth READ stripWidth WRITE setStripWidth NOTIFY stripWidthChanged)
-    Q_PROPERTY(int budgetMB READ budgetMB WRITE setBudgetMB)   // decoded pixels kept; paged mode prefetches to it
 public:
     explicit PageSurface(QQuickItem *parent = nullptr);
     ~PageSurface() override;
@@ -110,8 +109,6 @@ public:
     qreal stripWidth() const { return m_stripW; }
     void setScrollY(qreal y);
     void setStripWidth(qreal w);
-    int budgetMB() const { return int(m_budget >> 20); }
-    void setBudgetMB(int mb) { m_budget = qint64(mb) << 20; if (m_open) plan(); }
 
     Q_INVOKABLE void setCore(const QString &url, const QString &secret);   // warms the connection
     Q_INVOKABLE void open(int chapter, int pages, bool webtoon, int startPage = 0);
@@ -168,8 +165,6 @@ private:
     QVector<Slot> m_slots;
     QVector<qreal> m_tops;
     quint64 m_nextId = 1;
-    qint64 m_budget = 32ll << 20;
-    int m_dispPage = -1;                            // paged: the page the node shows now
     int m_fetches = 0, m_decodes = 0;               // since open
     mutable QMutex m_wantMu;
     Want m_want;

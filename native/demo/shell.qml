@@ -7,7 +7,7 @@ import MiharchyBench
 // The driver reads the surface only through the bench contract (pageShown, blankInView, stats) at each afterAnimating.
 // Env: SG_PREFIX (the dir that holds MiharchyNative/), SG_URL, SG_SECRET, SG_CHAPTER, SG_PAGES, SG_MODE
 // (ltr|rtl|vertical|webtoon|slices), SG_SCENARIO (paged|strip|show|shots|cold|budget|soak|proof|resize), SG_SETTLE_MS,
-// SG_BUDGET_MB, SG_SHOT_PAGES (shots: the pages visited, one per 2 s), SG_QUIT_MS.
+// SG_SHOT_PAGES (shots: the pages visited), SG_QUIT_MS.
 FloatingWindow {
   id: win
   title: "Miharchy native"
@@ -285,7 +285,7 @@ FloatingWindow {
     try {
       var info = Qt.createQmlObject(mod + 'NativeInfo {}', win, "nativeInfo")
       if (info.builtQt !== info.runtimeQt) { absent = "built for Qt " + info.builtQt + ", running " + info.runtimeQt; log("NATIVE_FALLBACK", absent); return }
-      surface = Qt.createQmlObject(mod + 'PageSurface { anchors.fill: parent; stripWidth: Math.round(width * 0.6); budgetMB: ' + Number(Quickshell.env("SG_BUDGET_MB") || 32) + ' }', holder, "native")
+      surface = Qt.createQmlObject(mod + 'PageSurface { anchors.fill: parent; stripWidth: Math.round(width * 0.6) }', holder, "native")
     } catch (e) {
       absent = String(e)
       log("NATIVE_ABSENT", absent)
