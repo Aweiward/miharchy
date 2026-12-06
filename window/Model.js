@@ -319,6 +319,8 @@ function viewIndex(id) {
 // brings no other manga in, so a search that narrows stays in place.
 function listChanges(shown, items, key) {
   key = key || function(x) { return x.id }
+  // The first fill: nothing to compare.
+  if (!shown.length) return { reset: true }
   var at = new Map()
   items.forEach(function(x, i) { at.set(key(x), i) })
   var keys = shown.map(key)
