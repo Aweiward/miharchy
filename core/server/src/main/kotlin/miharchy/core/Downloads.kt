@@ -310,7 +310,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
         val (source, rel) = target(id)
         val file = inside(writable(), rel)
         val part = file.resolveSibling(file.name + ".part")
-        val (_, list) = browse.pageList(id)
+        val list = browse.pageList(id)
         if (list.isEmpty()) throw ApiError(Kind.source, "Chapter does not have any pages to download")
         try {
             withContext(Dispatchers.IO) { Files.createDirectories(file.parent) }

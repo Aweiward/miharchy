@@ -7,10 +7,13 @@ import java.nio.file.Path
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.concurrent.Executors
+import org.sqlite.SQLiteConfig
 
 /**
  * The SQLite database. One connection, used from one thread, so writes never race.
- * ponytail: one connection serializes every query; add a read pool if a slow read blocks a write.
+ * [read] is a second, read-only connection on its own thread. WAL lets it read while the writer commits,
+ * so a read through it never waits for a write (a slow fsync, a checkpoint). Page images read through it.
+ * ponytail: one reader thread serializes the reads that use it; make it a pool if a slow one ever shows.
  */
 class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : AutoCloseable {
     private val connection: Connection = DriverManager.getConnection("jdbc:sqlite:$file")
@@ -23,10 +26,16 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : 
         migrate()
     }
 
+    private val reader: Connection = DriverManager.getConnection("jdbc:sqlite:$file", SQLiteConfig().apply { setReadOnly(true); busyTimeout = 5000 }.toProperties())
+    private val readThread: ExecutorCoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, "database-read") }.asCoroutineDispatcher()
+
     /** The number of migrations applied, kept in SQLite's `user_version`. */
     val schema: Int get() = connection.createStatement().use { s -> s.executeQuery("PRAGMA user_version").use { it.getInt(1) } }
 
     suspend fun <T> run(block: (Connection) -> T): T = withContext(thread) { block(connection) }
+
+    /** Reads only, and sees every write committed before the call. A write still in flight is not visible yet. */
+    suspend fun <T> read(block: (Connection) -> T): T = withContext(readThread) { block(reader) }
 
     /** One statement per command: sqlite-jdbc fails to reuse a statement whose last command returned rows. */
     private fun exec(sql: String) = connection.createStatement().use { it.execute(sql) }
@@ -54,6 +63,8 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : 
 
     override fun close() {
         thread.close()
+        readThread.close()
+        reader.close()
         connection.close()
     }
 

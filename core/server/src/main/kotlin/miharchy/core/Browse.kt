@@ -5,8 +5,10 @@ import eu.kanade.tachiyomi.network.HttpException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -94,6 +96,9 @@ class Browse(
     private val pages = object : LinkedHashMap<Long, List<JsonObject>>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, List<JsonObject>>) = size > 50
     }
+
+    // For writes the page route starts but does not wait for.
+    private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init { ownerOnlyDir(covers) }
 
@@ -340,55 +345,63 @@ class Browse(
     }
 
     private suspend fun chapterPages(id: Long): JsonObject {
-        val (state, count) = archive(id)?.let { file -> readState(id) to withContext(Dispatchers.IO) { cbzPages(file).size } }
-            ?: pageList(id, fresh = false).let { (state, list) -> state to list.size }
+        val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false).size
         return buildJsonObject {
             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
-            put("chapter", state)
+            put("chapter", readState(id))
         }
     }
 
     /** The chapter's .cbz when it is downloaded and on disk, else null. */
     private suspend fun archive(id: Long): Path? {
-        val rel = db.run { c -> c.query("SELECT download_path FROM chapter WHERE id = ?", id) { it.getString(1) }.firstOrNull() } ?: return null
+        val rel = db.read { c -> c.query("SELECT download_path FROM chapter WHERE id = ?", id) { it.getString(1) }.firstOrNull() } ?: return null
         val file = inside(downloads.path, rel)
         return file.takeIf { withContext(Dispatchers.IO) { Files.isRegularFile(it) } }
     }
 
+    // On the writer thread, behind any save in flight: a chapter reopened during a slow save resumes where that save left it.
     private suspend fun readState(id: Long): JsonObject = db.run { c ->
         c.query("SELECT user_read, user_last_page_read FROM chapter WHERE id = ?", id) { r ->
             buildJsonObject { put("id", id); put("isRead", r.getInt(1) == 1); put("lastPageRead", r.getInt(2)) }
         }.firstOrNull() ?: throw ApiError(Kind.notFound, "There is no chapter $id.")
     }
 
-    /** A chapter's read state and its page list: the source's list when [fresh], else the one cached since it was last fetched. */
-    internal suspend fun pageList(id: Long, fresh: Boolean = true): Pair<JsonObject, List<JsonObject>> {
-        val (source, chapter, state) = db.run { c ->
+    private data class Listed(val source: String, val chapter: JsonObject, val pageCount: Int)
+
+    /**
+     * A chapter's page list: the source's list when [fresh], else the one cached since it was last fetched.
+     * A new page count is stored before the call returns, unless [awaitCount] is false: the page route never waits for a write.
+     */
+    internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true): List<JsonObject> {
+        val (source, chapter, known) = db.read { c ->
             c.prepareStatement(
                 """SELECT m.source_id, ch.remote_url, ch.remote_name, ch.remote_chapter_number, ch.remote_scanlator, ch.remote_date_upload,
-                          ch.remote_memo, ch.user_read, ch.user_last_page_read
+                          ch.remote_memo, ch.page_count
                    FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?""",
             ).use { p ->
                 p.setLong(1, id)
                 p.executeQuery().use { r ->
                     if (!r.next()) throw ApiError(Kind.notFound, "There is no chapter $id.")
-                    Triple(
+                    Listed(
                         r.getLong(1).toString(),
                         buildJsonObject {
                             put("url", r.getString(2)); put("name", r.getString(3)); put("chapterNumber", r.getDouble(4))
                             put("scanlator", r.getString(5)); put("dateUpload", r.getLong(6)); put("memo", Json.parseToJsonElement(r.getString(7)))
                         },
-                        buildJsonObject { put("id", id); put("isRead", r.getInt(8) == 1); put("lastPageRead", r.getInt(9)) },
+                        r.getInt(8),
                     )
                 }
             }
         }
-        if (!fresh) synchronized(pages) { pages[id] }?.let { return state to it }
+        if (!fresh) synchronized(pages) { pages[id] }?.let { return it }
         val list = call(buildJsonObject { put("op", "pages"); put("source", source); put("chapter", chapter) }).jsonArray.map { it.jsonObject }
         synchronized(pages) { pages[id] = list }
         // Suwayomi's pageCount, which History and Up next show.
-        db.run { c -> c.prepareStatement("UPDATE chapter SET page_count = ? WHERE id = ?").use { it.setInt(1, list.size); it.setLong(2, id); it.executeUpdate() } }
-        return state to list
+        if (list.size != known) {
+            val store = suspend { db.run { c -> c.prepareStatement("UPDATE chapter SET page_count = ? WHERE id = ?").use { it.setInt(1, list.size); it.setLong(2, id); it.executeUpdate() } } }
+            if (awaitCount) store() else background.launch { runCatching { store() }.onFailure { System.err.println("miharchy-core: page count of chapter $id: ${it.message}") } }
+        }
+        return list
     }
 
     /** A page from the chapter's .cbz when it is downloaded, else from the source. */
@@ -405,13 +418,13 @@ class Browse(
      * source for the list once more: its image URLs may have expired since.
      */
     internal suspend fun fetchPage(chapter: Long, index: Int): Image {
-        val (_, list) = pageList(chapter, fresh = false)
+        val list = pageList(chapter, fresh = false, awaitCount = false)
         return try {
             fetchPage(chapter, index, list)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            val (_, fresh) = pageList(chapter)
+            val fresh = pageList(chapter, awaitCount = false)
             if (fresh == list) throw e
             fetchPage(chapter, index, fresh)
         }
@@ -419,7 +432,7 @@ class Browse(
 
     private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
-        val source = db.run { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
+        val source = db.read { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
         if (source == LOCAL_SOURCE) {
             val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
             return Image(bytes, sniff(bytes))

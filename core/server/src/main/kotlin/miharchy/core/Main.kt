@@ -36,12 +36,12 @@ fun main() {
     // One host per JVM: every slice gets this one, because each Host has its own source map.
     val host = startHost(data.resolve("host").toFile())
     // Read on each challenge, from an OkHttp thread, so a Settings change works at once.
-    eu.kanade.tachiyomi.network.FlareSolverr.settings = { runBlocking { db.run(::solver) } }
+    eu.kanade.tachiyomi.network.FlareSolverr.settings = { runBlocking { db.read(::solver) } }
     val extensions = Extensions(db, host, data.resolve("extensions"))
     runBlocking { extensions.start() }
     // The default folder only: a folder the user set is never created.
     val localDefault = Files.createDirectories(data.resolve("local"))
-    val local = Local { db.run { c -> localFolder(c, localDefault) } }
+    val local = Local { db.read { c -> localFolder(c, localDefault) } }
     val folder = DownloadsFolder(data.resolve("downloads"), runBlocking { db.run { c -> setting(c, "downloadsPath").content } })
     val browse = Browse(db, host, extensions, data.resolve("covers"), folder, local)
     val quiet = Quiet()
