@@ -25,9 +25,11 @@
               return on(next.chapters[1]) && B.pageShown(reader.reader.page)
             }, 15000, function(at) {
               var ms = at === null ? -1 : B.now() - t, longest = Math.max.apply(null, B.intervals(frames).concat([0]))
+              // native pages: preloaded 1 when the surface opened chapter 2 on the page it had decoded ahead
+              var s = B.surface(), native = s ? s.stats() : null
               B.later(2000, function() {
                 var ahead = reader.preloaded && reader.preloaded.id === next.chapters[2] && reader.preloaded.page !== "" ? 1 : 0
-                B.result("transition", { ms: ms, keys: keys, longestFrame: longest, ready: ready, ahead: ahead })
+                B.result("transition", { ms: ms, keys: keys, longestFrame: longest, ready: ready, ahead: ahead, surface: s ? 1 : 0, native: native })
                 done()
               })
             })

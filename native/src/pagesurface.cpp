@@ -407,6 +407,17 @@ void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
     m_chapter = chapter; m_pages = pages; m_webtoon = webtoon;
     m_current = qBound(0, startPage, qMax(0, pages - 1));
     m_slots.resize(pages);
+    m_adopted = false;
+    if (!webtoon && m_ahead.chapter == chapter && m_ahead.page == m_current && !m_ahead.img.isNull()) {
+        Slot &s = m_slots[m_current];
+        s.natural = m_ahead.natural; s.jpeg = m_ahead.jpeg; s.scan = m_ahead.scan; s.baked = m_ahead.baked;
+        s.decoded = m_ahead.img.size(); s.state = Slot::Ready; s.epoch = ++m_epochSeq;
+        Tile t; t.id = m_nextId++; t.rows = s.decoded.height(); t.texW = s.decoded.width(); t.texH = s.decoded.height(); t.handed = true;
+        s.tiles.append(t);
+        m_create.append({t.id, m_ahead.img, 0, t.rows, 0});
+        m_adopted = true;
+    }
+    if (m_ahead.chapter == chapter) preload(-1, -1);
     m_open = true; m_scrollY = 0; m_fetches = m_decodes = 0;
     m_render->waiting = true;
     refreshWant(); layout();
@@ -458,6 +469,40 @@ void PageSurface::setLayout(const QVariantList &items, const QString &fit, qreal
     }
     m_render->waiting = true;
     refreshWant(); plan(); update();
+}
+
+void PageSurface::preload(int chapter, int page) {
+    if (m_ahead.chapter == chapter && m_ahead.page == page) return;
+    if (m_ahead.live) *m_ahead.live = false;
+    m_ahead = Ahead{};
+    m_ahead.chapter = chapter; m_ahead.page = page;
+    if (chapter < 0 || page < 0) return;
+    const int ep = m_ahead.epoch = ++m_epochSeq;
+    auto live = m_ahead.live = std::make_shared<std::atomic<bool>>(true);
+    QPointer<PageSurface> self(this);
+    QThreadPool *pool = &m_pool;
+    Fetcher *f = m_fetch;
+    QMetaObject::invokeMethod(f, [=] {
+        if (!*live) return;
+        f->get(chapter, page, false, [=](int st, QByteArray bytes, QSize nat) {
+            if (!*live || st != 200 || bytes.isEmpty()) return;   // the turn fetches it, and says if it fails
+            pool->start([=] {
+                if (!*live) return;
+                Want w = self ? self->want() : Want{};
+                w.need.clear(); w.lv.clear();   // those are this chapter's pages
+                QSize natural = nat; bool jpeg = false; QString err; Scanned sc; Lv baked;
+                const QImage img = decode(bytes, w, page, &sc, &natural, &jpeg, &baked, &err);
+                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, sc, baked); }, Qt::QueuedConnection);
+            });
+        });
+    }, Qt::QueuedConnection);
+}
+
+void PageSurface::aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, const Scanned &sc, Lv baked) {
+    if (epoch != m_ahead.epoch || img.isNull()) return;
+    m_ahead.img = img; m_ahead.natural = natural; m_ahead.jpeg = jpeg; m_ahead.scan = sc; m_ahead.baked = baked;
+    m_ahead.live.reset();
+    emit preloaded(m_ahead.chapter, m_ahead.page, natural.width(), natural.height(), sc.qml);
 }
 
 void PageSurface::retry(int page) {
@@ -840,7 +885,7 @@ QVariantMap PageSurface::stats() const {
         bytes += s.bytes();
         for (const Tile &t : s.tiles) if (t.handed) ++textures;
     }
-    return {{"decodes", m_decodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}};
+    return {{"decodes", m_decodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}, {"preloaded", m_adopted ? 1 : 0}};
 }
 
 // ---- sync (render thread, GUI thread blocked) ----

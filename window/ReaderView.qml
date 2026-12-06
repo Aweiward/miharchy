@@ -116,14 +116,36 @@ Rectangle {
   function nativeShow() {
     var n = nativeChapter
     if (n !== nativeOpen) {
-      if (n) pageSurface.open(n.chapter, n.count, false, reader.page)
-      else if (nativeOpen) pageSurface.close()
+      var was = nativeOpen
       nativeOpen = n
       nativeShown = null
+      nativeFailed = ({})
+      if (n) pageSurface.open(n.chapter, n.count, false, reader.page)
+      else if (was) pageSurface.close()
     }
     if (!n || !shown || shown === nativeShown) return
+    // A turn onto a page that failed fetches it again, in the surface too.
+    if (!nativeShown || nativeShown.items[0].page !== shown.items[0].page) nativeForget(shown.items)
     nativeShown = shown
     pageSurface.setLayout(shown.items, pageFit, width, height, zoom)
+  }
+  // Pages the surface could not load: why, by page. The problem text names the
+  // one shown; r fetches it again.
+  property var nativeFailed: ({})
+  readonly property string nativeProblem: nativeChapter && shown ? Reader.nativeProblem(nativeFailed, shown.items) : ""
+  function nativeForget(items) {
+    var hit = false
+    for (var i = 0; i < items.length; i++) hit = hit || items[i].page in nativeFailed
+    if (!hit) return
+    var kept = {}
+    for (var p in nativeFailed) kept[p] = nativeFailed[p]
+    for (i = 0; i < items.length; i++) delete kept[items[i].page]
+    nativeFailed = kept
+  }
+  // The next chapter's first page (preloaded) decodes ahead in the surface too.
+  onPreloadedChanged: {
+    var m = pageSurface && nativeChapter ? /\/api\/page\/(\d+)\/(\d+)$/.exec(preloaded.page) : null
+    if (m && preloaded.page === config.url + "/api/page/" + m[1] + "/" + m[2]) pageSurface.preload(Number(m[1]), Number(m[2]))
   }
 
   // The module records the Qt it was built against: it records QRhi calls,
@@ -149,6 +171,20 @@ Rectangle {
     pageSurface.pageSized.connect(function(page, w, h) { if (view.nativeOpen && page < view.reader.pages.length) view.sized(view.reader.pages[page], w, h) })
     // Its own scan of each page, made on the decode worker: the layout crops and levels from it as from the Canvas's.
     pageSurface.pageScanned.connect(function(page, scan) { if (view.nativeOpen && page < view.reader.pages.length) view.scanIn(view.reader.pages[page], scan) })
+    pageSurface.pageFailed.connect(function(page, why) {
+      if (!view.nativeOpen) return
+      var f = {}
+      for (var p in view.nativeFailed) f[p] = view.nativeFailed[p]
+      f[page] = why
+      view.nativeFailed = f
+    })
+    // The next chapter's page, ready before the turn: its size and scan go in now, so the turn lays it out at once.
+    pageSurface.preloaded.connect(function(chapter, page, w, h, scan) {
+      var url = view.config ? view.config.url + "/api/page/" + chapter + "/" + page : ""
+      if (url !== view.preloaded.page) return
+      view.sized(url, w, h)
+      if (scan.width !== undefined) view.scanIn(url, scan)
+    })
     if (config) pageSurface.setCore(config.url, config.secret)
     console.log("miharchy: native pages on")
   }
@@ -319,6 +355,8 @@ Rectangle {
     leave()
     pagesSeq++
     var id = Reader.chapterId(reader)
+    if (pageSurface) pageSurface.preload(-1, -1)
+    pageFile.url = ""
     reader = null
     layoutStrip()
     closed(id)
@@ -633,6 +671,11 @@ Rectangle {
         if (caughtUp && upNext) nextManga()
         return
       case "reader.retry":
+        if (nativeProblem) {
+          shown.items.forEach(function(it) { if (it.page in view.nativeFailed) view.pageSurface.retry(it.page) })
+          nativeForget(shown.items)
+          return
+        }
         reader = Reader.reduce(reader, { type: "retry" })
         loadPages()
         return
@@ -735,9 +778,11 @@ Rectangle {
   }
 
   // The image of the page shown (the first of a spread), in the pager or
-  // the strip, or null while it is not there.
+  // the strip, or null while it is not there. The native surface holds no
+  // file: pageFile fetches the page's when S or Y asks for it.
   function shownImage() {
     if (!reader || reader.state !== "ok") return null
+    if (nativeChapter) return pageFile.loadedUrl === reader.pages[reader.page] && pageFile.filePath ? pageFile : null
     if (inStrip) return strip.itemAtIndex(reader.page)
     return slotImages[Reader.slotOf(reader.page)] || null
   }
@@ -749,6 +794,13 @@ Rectangle {
   // says how it went.
   function pageAction(id) {
     var image = shownImage()
+    if (!image && nativeChapter) {
+      if (pageWanted) return
+      pageWanted = id
+      if (pageFile.url === reader.pages[reader.page]) pageFile.load()
+      else pageFile.url = reader.pages[reader.page]
+      return
+    }
     if (!image || !image.filePath) {
       note = "The page has not loaded yet"
       return
@@ -765,6 +817,25 @@ Rectangle {
       pageProcess.command = Reader.copyCommand(image.filePath, image.contentType)
     }
     pageProcess.running = true
+  }
+
+  // S or Y waiting for pageFile, while the native surface draws.
+  property string pageWanted: ""
+  ServerImage {
+    id: pageFile
+    visible: false
+    config: view.config
+    hold: true
+    keepIdle: false
+    onFilePathChanged: if (filePath && view.pageWanted) view.pageFileIn()
+    onFailedChanged: if (failed && view.pageWanted) view.pageFileIn()
+  }
+  function pageFileIn() {
+    var id = pageWanted
+    pageWanted = ""
+    if (!reader || pageFile.loadedUrl !== reader.pages[reader.page]) return
+    if (pageFile.failed) note = "The page has not loaded yet"
+    else pageAction(id)
   }
 
   Process {
@@ -1179,8 +1250,8 @@ Rectangle {
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.Wrap
     visible: text !== ""
-    text: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.reader.state === "loading" ? "Loading " + Reader.chapterName(view.reader) : ""
-    color: view.problem ? view.theme.urgent : view.theme.muted
+    text: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.nativeProblem ? view.nativeProblem : view.reader.state === "loading" ? "Loading " + Reader.chapterName(view.reader) : ""
+    color: view.problem || view.nativeProblem ? view.theme.urgent : view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSize
   }

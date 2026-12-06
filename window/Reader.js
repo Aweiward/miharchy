@@ -692,6 +692,13 @@ function nativeChapter(r, config) {
   return chapter
 }
 
+// The first page laid out (items: spread()'s) that the native surface could
+// not load, as the reader says it, or "". failed: why, by page.
+function nativeProblem(failed, items) {
+  for (var i = 0; i < items.length; i++) if (items[i].page in failed) return "Page " + (items[i].page + 1) + " did not load: " + failed[items[i].page] + ". r tries again"
+  return ""
+}
+
 // Quitting the window waits for the saves and deletes in flight: a process
 // that exits first can drop the request. event: "write" | "wrote" | "quit".
 var EXIT = { quitting: false, writes: 0 }
@@ -775,6 +782,7 @@ if (typeof module !== "undefined") {
     slotOf: slotOf,
     slots: slots,
     nativeChapter: nativeChapter,
+    nativeProblem: nativeProblem,
     EXIT: EXIT,
     exit: exit,
     canQuit: canQuit,

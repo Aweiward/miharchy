@@ -871,3 +871,10 @@ test("a spread item names the part of its page it shows, once the page's size is
   const split = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 1 });
   assert.deepEqual(R.spread(split, { dual: false, split: true, sizes: sized(split, [2]) }, "screen", square, 1).items[0].part, { x: 0.5, y: 0, width: 0.5, height: 1 }, "a split half");
 });
+
+test("a page the native surface could not load is named in the problem text while it is laid out", () => {
+  const items = [{ page: 3 }, { page: 4 }];
+  assert.equal(R.nativeProblem({}, items), "");
+  assert.equal(R.nativeProblem({ 4: "HTTP 500" }, items), "Page 5 did not load: HTTP 500. r tries again");
+  assert.equal(R.nativeProblem({ 9: "HTTP 500" }, items), "", "a page not shown says nothing");
+});

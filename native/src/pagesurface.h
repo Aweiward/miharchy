@@ -173,6 +173,9 @@ public:
     Q_INVOKABLE void setLayout(const QVariantList &items, const QString &fit, qreal boxW, qreal boxH, qreal zoom);
     Q_INVOKABLE void scrollBy(qreal dy) { setScrollY(m_scrollY + dy); }
     Q_INVOKABLE void retry(int page);                 // a failed page fetches again
+    // The page the next chapter opens on, fetched, scanned and decoded ahead and held until open() asks for it;
+    // chapter -1 lets go. preloaded() hands the reader its size and scan first, so its layout is ready for the turn.
+    Q_INVOKABLE void preload(int chapter, int page);
     Q_INVOKABLE QString pageError(int page) const;    // why the page failed, or empty
 
     // The bench contract, asked at each QQuickWindow::afterAnimating (GUI thread, before that frame's sync).
@@ -192,6 +195,7 @@ signals:
     void pageSized(int page, int width, int height);   // the page's own size, once known
     void pageScanned(int page, const QVariantMap &scan); // Scan.analyze's answer for the page, before it shows
     void lookChanged();
+    void preloaded(int chapter, int page, int width, int height, const QVariantMap &scan);
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
     void geometryChange(const QRectF &n, const QRectF &o) override;
@@ -209,6 +213,7 @@ private:
     void sized(int i, int epoch, QSize natural);
     void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked);
     void look();
+    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, const Scanned &sc, Lv baked);
     void tileBuilt(int i, int epoch, int tile, const QImage &img);
     void buildTiles(int i, const QVector<int> &which);
     void texturesLost();
@@ -228,8 +233,12 @@ private:
     QString m_fit = QStringLiteral("screen");
     qreal m_boxW = 0, m_boxH = 0, m_zoom = 1;
     bool m_crop = false, m_levels = false;
+    // preload()'s page: another chapter's, kept across close() for the open() of that chapter
+    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true; Scanned scan; Lv baked; };
+    Ahead m_ahead;
     quint64 m_nextId = 1;
     int m_fetches = 0, m_decodes = 0;               // since open
+    bool m_adopted = false;                         // open() took the preloaded page
     mutable QMutex m_wantMu;
     Want m_want;
 
