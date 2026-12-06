@@ -12,6 +12,9 @@
 #include <QVariantMap>
 #include <cmath>
 #include <climits>
+#include <csetjmp>
+#include <cstring>
+#include <png.h>
 #include <rhi/qrhi.h>   // semi-public: needs Qt6::GuiPrivate, no compatibility promise (see the report)
 #include <sys/mman.h>
 #include <time.h>
@@ -19,7 +22,6 @@
 #include <unordered_map>
 
 namespace {
-constexpr qint64 kBudget = 64ll << 20;   // decoded pixels kept: textures, strips and slabs
 constexpr int kSlab = 1024;              // webtoon: rows per texture
 constexpr int kMaxFetch = 4;             // prefetch fetches and decodes in flight; the current page never waits for this
 
@@ -34,6 +36,52 @@ QImage mapped(int w, int h, QImage::Format f) {
     void *p = mmap(nullptr, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) return QImage(w, h, f);
     return QImage(static_cast<uchar *>(p), w, h, bpl, f, [](void *m) { auto *k = static_cast<Map *>(m); munmap(k->p, k->n); delete k; }, new Map{p, n});
+}
+
+
+// A PNG straight into its own mapping, as 3 bytes a pixel (webtoon strips) or 4 (pages): Qt's reader decodes to its own
+// format, then converts, and a 16000 px strip pays for both. Plain C inside: it longjmps on a bad file.
+struct PngJob { const uchar *p; size_t n, pos; bool filler; int w, h, bpl; uchar *buf; size_t len; };
+void pngRead(png_structp png, png_bytep out, png_size_t len) {
+    auto *j = static_cast<PngJob *>(png_get_io_ptr(png));
+    if (j->pos + len > j->n) png_error(png, "short file");
+    memcpy(out, j->p + j->pos, len); j->pos += len;
+}
+void pngWarn(png_structp, png_const_charp) {}   // a stray profile warning is not worth a line on stderr
+bool pngRun(PngJob *j) {
+    png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, nullptr, nullptr, pngWarn);
+    png_infop info = png ? png_create_info_struct(png) : nullptr;
+    png_bytep *volatile rows = nullptr;   // volatile: read after a longjmp
+    if (!info) { png_destroy_read_struct(&png, nullptr, nullptr); return false; }
+    if (setjmp(png_jmpbuf(png))) { png_destroy_read_struct(&png, &info, nullptr); free(rows); if (j->buf) munmap(j->buf, j->len); j->buf = nullptr; return false; }
+    png_set_read_fn(png, j, pngRead);
+    png_read_info(png, info);
+    png_uint_32 w, h; int depth, color;
+    png_get_IHDR(png, info, &w, &h, &depth, &color, nullptr, nullptr, nullptr);
+    if (depth == 16) png_set_strip_16(png);
+    if (color == PNG_COLOR_TYPE_PALETTE) png_set_palette_to_rgb(png);
+    if (color == PNG_COLOR_TYPE_GRAY && depth < 8) png_set_expand_gray_1_2_4_to_8(png);
+    if (color == PNG_COLOR_TYPE_GRAY || color == PNG_COLOR_TYPE_GRAY_ALPHA) png_set_gray_to_rgb(png);
+    if (color & PNG_COLOR_MASK_ALPHA) png_set_strip_alpha(png);
+    if (j->filler) png_set_filler(png, 0xFF, PNG_FILLER_AFTER);
+    png_set_interlace_handling(png);
+    png_read_update_info(png, info);
+    const size_t row = png_get_rowbytes(png, info);
+    j->w = int(w); j->h = int(h); j->bpl = int((row + 3) & ~size_t(3)); j->len = size_t(j->bpl) * h;
+    j->buf = static_cast<uchar *>(mmap(nullptr, j->len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
+    if (j->buf == MAP_FAILED) { j->buf = nullptr; png_error(png, "no memory"); }
+    rows = static_cast<png_bytep *>(malloc(sizeof(png_bytep) * h));
+    for (png_uint_32 y = 0; y < h; ++y) rows[y] = j->buf + size_t(y) * j->bpl;
+    png_read_image(png, rows);
+    png_read_end(png, nullptr);
+    free(rows);
+    png_destroy_read_struct(&png, &info, nullptr);
+    return true;
+}
+QImage decodePng(const QByteArray &b, bool filler) {
+    PngJob j{reinterpret_cast<const uchar *>(b.constData()), size_t(b.size()), 0, filler, 0, 0, 0, nullptr, 0};
+    if (b.size() < 8 || png_sig_cmp(j.p, 0, 8) != 0 || !pngRun(&j)) return {};
+    return QImage(j.buf, j.w, j.h, j.bpl, filler ? QImage::Format_RGBA8888 : QImage::Format_RGB888, [](void *m) { auto *k = static_cast<Map *>(m); munmap(k->p, k->n); delete k; }, new Map{j.buf, j.len});
 }
 
 // The size the page is drawn at, in physical pixels.
@@ -77,9 +125,12 @@ QImage decode(const QByteArray &b, const Want &w, QSize *natural) {
         QImage i = decodeJpeg(b, w, natural);
         if (!i.isNull()) return i;
     }
-    QBuffer buf; buf.setData(b); buf.open(QIODevice::ReadOnly);
-    QImageReader r(&buf);
-    QImage img = r.read();
+    QImage img = decodePng(b, !w.webtoon);
+    if (img.isNull()) {
+        QBuffer buf; buf.setData(b); buf.open(QIODevice::ReadOnly);
+        QImageReader r(&buf);
+        img = r.read();
+    }
     if (img.isNull()) return {};
     *natural = img.size();
     double dw, dh; drawn(w, img.width(), img.height(), &dw, &dh);
@@ -114,7 +165,7 @@ struct Root : QSGNode {
         if (!rt->create()) { delete rt; return nullptr; }
         auto *n = new QSGSimpleTextureNode;
         n->setFlag(QSGNode::OwnedByParent, false);
-        n->setTexture(w->createTextureFromRhiTexture(rt, QQuickWindow::TextureIsOpaque | QQuickWindow::TextureOwnsGLTexture));
+        n->setTexture(w->createTextureFromRhiTexture(rt, QQuickWindow::CreateTextureOptions(QQuickWindow::TextureIsOpaque) | QQuickWindow::TextureOwnsGLTexture));
         n->setOwnsTexture(true);
         n->setFiltering(QSGTexture::Linear);
         return n;
@@ -123,7 +174,7 @@ struct Root : QSGNode {
         if (n->parent()) removeChildNode(n);
         if (!keep) { delete n; return; }
         spare.push_back(n);
-        while (spare.size() > 1) { delete spare.front(); spare.erase(spare.begin()); }
+        while (spare.size() > 2) { delete spare.front(); spare.erase(spare.begin()); }
     }
     ~Root() override {
         for (auto &kv : nodes) { if (kv.second->parent()) kv.second->parent()->removeChildNode(kv.second); delete kv.second; }
@@ -161,7 +212,7 @@ void Fetcher::get(int chapter, int index, bool urgent, Done done) {
 
 PageSurface::PageSurface(QQuickItem *parent) : QQuickItem(parent) {
     setFlag(ItemHasContents);
-    m_pool.setMaxThreadCount(3);
+    m_pool.setMaxThreadCount(2);
     m_fetch = new Fetcher;
     m_fetch->moveToThread(&m_io);
     connect(&m_io, &QThread::finished, m_fetch, &QObject::deleteLater);
@@ -191,7 +242,8 @@ void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
     m_current = qBound(0, startPage, qMax(0, pages - 1));
     m_slots.resize(pages);
     m_open = true; m_scrollY = 0; m_dispPage = -1;
-    m_pendingShown = m_current;
+    m_pendingShown = m_current; m_waiting = true;
+    m_firstPage = m_current; m_t[0] = mono(); for (int k = 1; k < 9; ++k) m_t[k] = 0;
     refreshWant(); layout();
     if (webtoon) { m_scrollY = m_tops.value(m_current); emit scrollYChanged(); }
     emit openChanged(); emit pageChanged();
@@ -210,7 +262,7 @@ void PageSurface::goTo(int page) {
     if (m_webtoon) { setScrollY(m_tops.value(page)); return; }
     m_current = page;
     if (m_slots[page].state == Slot::Failed) m_slots[page].state = Slot::Idle;
-    m_pendingShown = page;
+    m_pendingShown = page; m_waiting = true;
     emit pageChanged();
     update();
     plan();
@@ -302,10 +354,15 @@ void PageSurface::planPaged() {
     QVector<char> keep(m_pages, 0);
     QVector<int> ord;
     qint64 sum = 0;
-    const qint64 est = m_estBytes ? m_estBytes : qint64(w.h * w.dpr) * qint64(w.h * w.dpr * 0.72) * 4;
+    // A page not decoded yet costs what the screen asks of it: a typical page's drawn area at 4 bytes a pixel, a little over
+    // for the DCT scale's step. Taken from the want and not from the last page decoded, so the budget does not flicker.
+    const QSize nat = m_slots[m_current].natural;
+    const double aspect = nat.isValid() ? double(nat.height()) / nat.width() : 1.42;
+    const double eh = w.h * w.dpr, ew = std::min(w.w * w.dpr, eh / aspect);
+    const qint64 est = qint64(ew * eh * 4 * 1.15);
     for (int p : order(m_current, m_pages)) {
         qint64 cost = m_slots[p].tiles.isEmpty() ? est : m_slots[p].bytes();
-        if (p != m_current && sum + cost > kBudget) break;
+        if (p != m_current && sum + cost > m_budget) break;
         sum += cost; keep[p] = 1; ord.append(p);
     }
     int inflight = 0;
@@ -332,7 +389,12 @@ void PageSurface::planStrip() {
     const Want w = want();
     const qreal H = height(), z0 = m_scrollY - 1.5 * H, z1 = m_scrollY + 4 * H;   // the view, a viewport and a half back, three ahead
     int inflight = 0;
-    for (int i = 0; i < m_pages; ++i) if (m_slots[i].state == Slot::Fetching || m_slots[i].state == Slot::Decoding) ++inflight;
+    bool viewReady = true;   // what is in view loads before anything ahead of it, as the current page does when paged
+    for (int i = 0; i < m_pages; ++i) {
+        const Slot &s = m_slots[i];
+        if (s.state == Slot::Fetching || s.state == Slot::Decoding) ++inflight;
+        if (m_tops[i] + pageH(i) > m_scrollY && m_tops[i] < m_scrollY + H && s.state != Slot::Ready) viewReady = false;
+    }
     for (int i = 0; i < m_pages; ++i) {
         Slot &s = m_slots[i];
         const qreal top = m_tops[i], bot = top + pageH(i);
@@ -343,7 +405,7 @@ void PageSurface::planStrip() {
         const bool need = bot > z0 && top < z1;
         if (need && (s.state == Slot::Idle || stale(s, w))) {
             const bool inView = bot > m_scrollY && top < m_scrollY + H;
-            if (inView || inflight < kMaxFetch) { startSlot(i, inView); ++inflight; }
+            if (inView || (viewReady && inflight < kMaxFetch)) { startSlot(i, inView); ++inflight; }
         }
         if (s.state != Slot::Ready) continue;
         const qreal f = m_stripW / s.decoded.width();
@@ -372,6 +434,7 @@ void PageSurface::startSlot(int i, bool urgent) {
         const double t0 = mono();
         f->get(chapter, i, urgent, [=](int st, QByteArray bytes, QSize nat) {
             const double t1 = mono();
+            if (self && i == self->m_firstPage && self->m_t[1] == 0) self->m_t[1] = t1;
             pool->start([=] {
                 QSize natural = nat; QImage img;
                 if (st == 200) {
@@ -379,6 +442,7 @@ void PageSurface::startSlot(int i, bool urgent) {
                     if (self) now = self->want();
                     const double t2 = mono();
                     img = decode(bytes, now, &natural);
+                    if (self && i == self->m_firstPage && self->m_t[2] == 0) self->m_t[2] = mono();
                     if (self) { self->m_fetchUs += qint64((t1 - t0) * 1000); ++self->m_fetchN; self->m_decUs += qint64((mono() - t2) * 1000); ++self->m_decN; }
                 }
                 QMetaObject::invokeMethod(self.data(), [=] { if (self) self->decoded(i, ep, img, natural, !img.isNull()); }, Qt::QueuedConnection);
@@ -404,6 +468,7 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
     if (i >= m_slots.size()) return;
     Slot &s = m_slots[i];
     if (epoch != s.epoch) return;
+    if (i == m_firstPage && m_t[3] == 0) m_t[3] = mono();
     if (!ok) { s.state = Slot::Failed; qWarning("PageSurface: page %d failed", i); return; }
     dropTiles(s);   // a re-decode replaces the old tiles
     if (m_webtoon) {
@@ -423,7 +488,6 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
         Tile t; t.id = m_nextId++; t.rows = img.height(); t.texW = img.width(); t.texH = img.height(); t.handed = true;
         s.tiles.append(t);
         m_create.append({t.id, img, 0, t.rows, 0});
-        m_estBytes = t.bytes();
         update();
     }
     plan();
@@ -470,6 +534,8 @@ QVariantMap PageSurface::stats() const {
     QVariantMap m{{"srcBytes", src}, {"tileBytes", tiles}, {"tiles", n}, {"tilesUp", up}, {"dpr", window() ? window()->effectiveDevicePixelRatio() : 0},
                   {"fetchMsAvg", m_fetchN ? m_fetchUs / 1000.0 / m_fetchN : 0}, {"decodeMsAvg", m_decN ? m_decUs / 1000.0 / m_decN : 0}, {"pages", qint64(m_decN)},
                   {"uploadMsAvg", m_upN ? m_upUs / 1000.0 / m_upN : 0}, {"uploadMsMax", m_upMaxUs / 1000.0}, {"syncMsMax", m_syncMaxUs / 1000.0}};
+    QVariantList tr; for (int k = 1; k < 9; ++k) tr << (m_t[k] ? m_t[k] - m_t[0] : -1.0);
+    m["firstPageMs"] = tr;   // fetched, decoded (worker), decoded (gui), texture made at sync, uploaded, shown
     if (m_current < m_slots.size()) m["current"] = QString("%1x%2 of %3x%4").arg(m_slots[m_current].decoded.width()).arg(m_slots[m_current].decoded.height()).arg(m_slots[m_current].natural.width()).arg(m_slots[m_current].natural.height());
     return m;
 }
@@ -493,10 +559,12 @@ bool PageSurface::blank() const {
 
 void PageSurface::afterAnimating() {
     if (m_pendingShown < 0) return;
+    if (m_t[5] != 0 && m_t[7] == 0) m_t[7] = mono();   // the first frame start after the upload
     if (m_webtoon ? blank() : !(m_current == m_pendingShown && pageUp(m_current))) return;
     const double t = mono();
     const int p = m_pendingShown;
-    m_pendingShown = -1; m_presentFor = p;
+    m_pendingShown = -1; m_presentFor = p; m_waiting = false;
+    if (m_t[6] == 0) m_t[6] = t;
     emit shown(p, t);
 }
 
@@ -518,6 +586,7 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         m_up.remove(id);
     }
     m_drop.clear();
+    if (!m_create.isEmpty() && m_t[4] == 0 && m_t[3] != 0) m_t[4] = mono();
     for (const Create &c : std::as_const(m_create)) {
         if (dropped.contains(c.id)) continue;   // made and evicted before this sync
         QSGSimpleTextureNode *n = rhi ? root->take(window(), rhi, c.img.size()) : nullptr;
@@ -587,11 +656,13 @@ void PageSurface::beforeRendering() {
         QMutexLocker l(&m_upMu);
         for (const Commit &c : std::as_const(m_commit)) m_up.insert(c.id);
     }
+    if (m_t[5] == 0 && m_t[4] != 0) m_t[5] = mono();
     const qint64 us = qint64((mono() - t0) * 1000);
     m_upUs += us; m_upN += m_commit.size();
     if (us > m_upMaxUs) m_upMaxUs = us;
     m_commit.clear();
-    QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);   // the page may now be showable
+    // The page that is waited for may be showable now. Nothing else needs a frame here: the upload itself rode one.
+    if (m_waiting.load() || m_webtoon) QMetaObject::invokeMethod(this, [this] { update(); }, Qt::QueuedConnection);
 }
 
 void PageSurface::swapped() {

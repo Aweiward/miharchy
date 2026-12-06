@@ -170,7 +170,7 @@ FloatingWindow {
   Component.onCompleted: {
     var prefix = Quickshell.env("SG_PREFIX")
     try {
-      surface = Qt.createQmlObject('import QtQuick\nimport "file://' + prefix + '/MiharchyNative"\nPageSurface { anchors.fill: parent; stripWidth: Math.round(width * 0.6) }', holder, "native")
+      surface = Qt.createQmlObject('import QtQuick\nimport "file://' + prefix + '/MiharchyNative"\nPageSurface { id: ps; anchors.fill: parent; stripWidth: Math.round(width * 0.6); budgetMB: ' + Number(Quickshell.env("SG_BUDGET_MB") || 32) + ' }', holder, "native")
     } catch (e) {
       log("NATIVE_ABSENT", String(e))
       return
@@ -188,6 +188,13 @@ FloatingWindow {
     // The open waits for the window's first configure, which moves the DPR from 2 to 1.25, as the bench's settle does.
     later(Number(Quickshell.env("SG_SETTLE_MS") || 2500), function() {
       begin()
+      if (scenario === "resize") {
+        // the DPR path without touching the shared output: the item shrinks, so the pages' drawn size does, and they decode again
+        later(2000, function() { log("RESIZE before", surface.stats()); holder.anchors.margins = 400 })
+        later(4000, function() { log("RESIZE small", surface.stats()); holder.anchors.margins = 0 })
+        later(6500, function() { log("RESIZE back", surface.stats()); Qt.quit() })
+        return
+      }
       if (scenario === "show") {
         // two turns, or a scroll over a slab seam, then the screenshot is taken by the runner
         later(2500, function() { if (webtoon) surface.scrollBy(3300); else { handleKey({ key: Qt.Key_Space }); handleKey({ key: Qt.Key_Space }) } })

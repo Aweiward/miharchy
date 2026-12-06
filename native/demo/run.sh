@@ -59,6 +59,11 @@ for k in $(seq 0 "$reps"); do
   ( sleep "${SG_SMAPS_AT:-20}"; cp "/proc/${wpid:-$tpid}/smaps" "$run/smaps.txt" 2>/dev/null ) &
   sample "${wpid:-$tpid}" "$cpid" "$run/rss.tsv" &
   wait "$tpid" || true
+  # A crashed quickshell leaves its crash reporter running with the machine lock open (fd 9): it would block every lane. Kill
+  # whatever still runs with this rep's runtime dir.
+  for e in /proc/[0-9]*/environ; do
+    if { tr '\0' '\n' < "$e"; } 2>/dev/null | grep -qx "XDG_RUNTIME_DIR=$rt"; then kill -9 "$(basename "$(dirname "$e")")" 2>/dev/null || true; fi
+  done
   kill "$cpid" 2>/dev/null || true
   for _ in $(seq 40); do kill -0 "$cpid" 2>/dev/null || break; sleep 0.25; done
   kill -9 "$cpid" 2>/dev/null || true
