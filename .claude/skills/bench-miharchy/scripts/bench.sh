@@ -37,8 +37,12 @@ sway_up() {
 }
 
 core_start() { # <tree> <data dir> <run dir>
-  local bin=$1/core/server/build/install/miharchy-core/bin/miharchy-core port
-  [ -x "$bin" ] || (cd "$1/core" && ./gradlew --no-daemon -q --console=plain :server:installDist)
+  local bin=$1/core/server/build/install/miharchy-core/bin/miharchy-core port src
+  # The tree's core as it is now, uncommitted changes included: a binary built from older source would be measured instead.
+  src=$(cd "$1" && { git ls-files -s -- core; git diff HEAD -- core; git ls-files -o --exclude-standard -- core | xargs -r sha1sum; } | sha1sum | cut -c1-12)
+  if [ ! -x "$bin" ] || [ "$(cat "$1/core/server/build/bench-src" 2>/dev/null)" != "$src" ]; then
+    (cd "$1/core" && ./gradlew --no-daemon -q --console=plain :server:installDist) && echo "$src" > "$1/core/server/build/bench-src"
+  fi
   # A second start keeps the port core.json names: core refuses another.
   if [ -f "$3/core.json" ]; then port=$(jq -r .url "$3/core.json" | sed 's/.*://')
   else port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'); fi
