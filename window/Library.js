@@ -233,17 +233,44 @@ function comparator(prefs) {
   return function(a, b) { return primary(a, b) || byTitle(a, b) || a.id - b.id }
 }
 
+// The manga that match the search and every active filter, in the order they came.
+function matching(manga, prefs, query) {
+  var w = words(query)
+  // The filters that are on, each with the result it wants: a filter that is off costs no work per manga.
+  var on = FILTERS.filter(function(f) { return prefs[filterKey(f)] !== "off" }).map(function(f) { return { test: f.test, want: prefs[filterKey(f)] === "include" } })
+  return manga.filter(function(m) {
+    if (w.length) {
+      var text = searchable(m)
+      for (var i = 0; i < w.length; i++) if (text.indexOf(w[i]) === -1) return false
+    }
+    for (var j = 0; j < on.length; j++) if (on[j].test(m) !== on[j].want) return false
+    return true
+  })
+}
+
 // The manga that match the search and every active filter, sorted.
 function apply(manga, prefs, query) {
-  var w = words(query)
-  return manga.filter(function(m) {
-    var text = w.length ? searchable(m) : ""
-    for (var i = 0; i < w.length; i++) if (text.indexOf(w[i]) === -1) return false
-    return FILTERS.every(function(f) {
-      var state = prefs[filterKey(f)]
-      return state === "off" || f.test(m) === (state === "include")
-    })
-  }).sort(comparator(prefs))
+  return matching(manga, prefs, query).sort(comparator(prefs))
+}
+
+// The first `count` manga of apply(), without sorting the rest: the comparator is a total order (the id breaks every
+// tie), so the best `count` are the same whatever the way they are found. The grid needs these before the rest.
+function first(manga, prefs, query, count) {
+  var before = comparator(prefs)
+  var out = []
+  if (count <= 0) return out
+  matching(manga, prefs, query).forEach(function(m) {
+    if (out.length === count && before(out[count - 1], m) < 0) return
+    var lo = 0, hi = out.length
+    while (lo < hi) {
+      var mid = (lo + hi) >> 1
+      if (before(out[mid], m) < 0) lo = mid + 1
+      else hi = mid
+    }
+    out.splice(lo, 0, m)
+    if (out.length > count) out.pop()
+  })
+  return out
 }
 
 // The panel: each filter with its state, then each sort with "asc" or
@@ -397,6 +424,7 @@ if (typeof module !== "undefined") {
     scope: scope,
     hint: hint,
     apply: apply,
+    first: first,
     rows: rows,
     toggleDisplay: toggleDisplay,
     badges: badges,

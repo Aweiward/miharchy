@@ -167,6 +167,8 @@ Scope {
       return
     }
     requestSeq++
+    heldLibrary = null
+    libraryView.head = null
     root.connection = Model.reduce(root.connection, { type: "config-missing" })
     settingsSeq++
     settingsState = Settings.reduce(settingsState, { type: "config-missing" })
@@ -286,6 +288,7 @@ Scope {
   // the next key (peek(true)). Itself again, or none, is nothing to offer.
   function lookUpNext(mangaId) {
     if (!root.config) return
+    finishLibrary()
     loadUpNext(function(reply) {
       if (!reader.open || reader.reader.mangaId !== mangaId) return
       var next = reply.state === "ok" ? root.nextInOrder(reply.data, mangaId) : null
@@ -491,6 +494,7 @@ Scope {
   // Mihon's default category: a manga the detail adds goes to the chosen
   // category, or the detail's categories picker opens to ask.
   function addedToLibrary(mangaId) {
+    finishLibrary()
     var cats = root.connection.categories
     var to = Library.defaultCategory(settingsState.values.defaultCategory, cats)
     if (to === -1 && mangaDetail.open && mangaDetail.detail.mangaId === mangaId) mangaDetail.run("manga.categories")
@@ -502,20 +506,64 @@ Scope {
     })
   }
 
+  // The first reply shows the library's first rows at once (libraryView.firstRows) and holds the whole list
+  // back until the frame with them is out: the sort, the categories and the rows' model of 2000 manga take longer
+  // than the grid's first screen does.
+  property var heldLibrary: null
+  property bool headSynced: false
+  // What the status bar says: the library's reply came back ok as soon as its first rows show.
+  readonly property string linkState: heldLibrary !== null ? "ok" : connection.state
+
+  function finishLibrary() {
+    if (heldLibrary === null) return
+    wholeTimer.stop()
+    var whole = heldLibrary
+    heldLibrary = null
+    headSynced = false
+    root.connection = whole
+    libraryView.head = null
+  }
+
+  // A window that is not shown draws no frame.
+  Timer {
+    id: wholeTimer
+    interval: 150
+    onTriggered: root.finishLibrary()
+  }
+
+  Connections {
+    target: keyRoot.Window.window
+    enabled: root.heldLibrary !== null
+    // afterAnimating: the frame that syncs the first rows; frameSwapped: it is on screen.
+    function onAfterAnimating() { root.headSynced = true }
+    function onFrameSwapped() { if (root.headSynced) root.finishLibrary() }
+  }
+
   // Only the latest library request may update root.connection.
   function fetchLibrary(cfg) {
+    finishLibrary()
     var ccfg = cfg || root.config
     if (!ccfg) return
     var cseq = ++requestSeq
     root.connection = Model.reduce(root.connection, { type: "request" })
     Session.send(ccfg, Model.libraryPayload(), function(reply) {
-      if (cseq === root.requestSeq) root.connection = Model.reduce(root.connection, { type: "response", reply: reply, config: ccfg })
+      if (cseq !== root.requestSeq) return
+      var whole = Model.reduce(root.connection, { type: "response", reply: reply, config: ccfg })
+      var head = root.connection.manga.length === 0 ? libraryView.firstRows(whole) : null
+      if (head === null) {
+        root.connection = whole
+        return
+      }
+      root.heldLibrary = whole
+      libraryView.head = head
+      wholeTimer.restart()
     })
   }
 
   // The one key path: the window and the palette field both land here.
   // Returns whether a command took the key.
   function handleKey(event) {
+    finishLibrary()
     var id = Commands.dispatch({ palette: paletteOpen, view: overlay.scope, editing: overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers))
     // Every key, even one no command takes, clears the Library's note; all
     // but x and X also disarm and clear its error (Library.reduce "key").
@@ -540,6 +588,7 @@ Scope {
   }
 
   function run(id) {
+    finishLibrary()
     if (id.indexOf("view.") === 0) {
       closeOverlays()
       view = id.slice(5)
@@ -852,6 +901,7 @@ Scope {
           categoriesHint: categoriesView.hint
           queue: downloadsView.queue.items
           onKey: function(event) { event.accepted = root.handleKey(event) }
+          onWholeWanted: root.finishLibrary()
           onEditEnded: keyRoot.forceActiveFocus()
           onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
           onDownloads: function(reply) { downloadsView.apply(reply) }
@@ -1091,8 +1141,8 @@ Scope {
           // The modes on follow, in the accent color, as Mihon's banners.
           // Styled for that color; the states and Settings.modes are constant text.
           textFormat: Text.StyledText
-          text: [({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.connection.state]].concat(Settings.modes(root.settingsState.values).map(function(m) { return "<font color='" + theme.accent + "'>" + m + "</font>" })).join("&nbsp;&nbsp;&nbsp;")
-          readonly property string barState: root.connection.state
+          text: [({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.linkState]].concat(Settings.modes(root.settingsState.values).map(function(m) { return "<font color='" + theme.accent + "'>" + m + "</font>" })).join("&nbsp;&nbsp;&nbsp;")
+          readonly property string barState: root.linkState
           color: barState === "ok" || barState === "loading" ? theme.muted : theme.urgent
           font.family: theme.fontFamily
           font.pixelSize: theme.fontSmall
