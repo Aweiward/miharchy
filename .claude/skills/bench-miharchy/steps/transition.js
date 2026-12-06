@@ -15,16 +15,16 @@
             var frames = [], keys = 1
             var p = reader.preloaded
             var ready = p && p.id === next.chapters[1] && p.page !== "" && reader.scans[p.page] !== undefined ? 1 : 0
-            t = Date.now()
+            t = B.now()
             key(" ")
             B.until(function() {
-              frames.push(Date.now())
+              frames.push(B.now())
               keyRoot.Window.window.update()
               // An Always show setting puts the transition page first: one more Space reads on.
               if (reader.reader.transition && keys === 1) { keys = 2; key(" ") }
               return on(next.chapters[1]) && B.pageShown(reader.reader.page)
             }, 15000, function(at) {
-              var ms = at === null ? -1 : Date.now() - t, longest = Math.max.apply(null, B.intervals(frames).concat([0]))
+              var ms = at === null ? -1 : B.now() - t, longest = Math.max.apply(null, B.intervals(frames).concat([0]))
               B.later(2000, function() {
                 var ahead = reader.preloaded && reader.preloaded.id === next.chapters[2] && reader.preloaded.page !== "" ? 1 : 0
                 B.result("transition", { ms: ms, keys: keys, longestFrame: longest, ready: ready, ahead: ahead })

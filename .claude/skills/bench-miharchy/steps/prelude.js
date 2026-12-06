@@ -2,11 +2,15 @@
   // which Qt emits on the GUI thread before it syncs that frame to the render thread, so a frame
   // whose test passes carries the change. Presentation adds up to one refresh on top.
   var B = { frames: [], waiters: [], ids: JSON.parse(Quickshell.env("BENCH_IDS") || "{}"), t0: Number(Quickshell.env("BENCH_T0") || 0), hooked: false }
+  // Durations read CLOCK_MONOTONIC with microsecond digits (clock/, a C++ module), the same clock for every reader path.
+  // Phase marks stay on Date.now(): collect.py lines them up with rss.tsv. t0m is the launch on the monotonic clock.
+  B.now = function() { return Clock.now() }
+  B.t0m = B.now() - (Date.now() - B.t0)
   B.hook = function() {
     if (B.hooked) return
     B.hooked = true
     keyRoot.Window.window.afterAnimating.connect(function() {
-      var t = Date.now()
+      var t = B.now()
       if (B.recording) B.frames.push(t)
       var w = B.waiters
       B.waiters = []
@@ -19,7 +23,7 @@
   }
   // Waiters run at frames; a still window draws none, so the deadline asks for a frame of its own.
   B.until = function(test, ms, cb) {
-    B.waiters.push({ test: test, deadline: Date.now() + ms, cb: cb })
+    B.waiters.push({ test: test, deadline: B.now() + ms, cb: cb })
     keyRoot.Window.window.update()
     B.later(ms + 1, function() { keyRoot.Window.window.update() })
   }
@@ -64,7 +68,7 @@
   B.result = function(name, value) { log("BENCH " + name, value) }
   B.open = function(which, cb) {
     var target = B.ids[which]
-    var t = Date.now()
+    var t = B.now()
     root.openOn({ mangaId: target.manga, chapterId: target.chapter }, false)
     B.until(function() { return reader.open && B.pageShown(0) }, 30000, function(at) { cb(at === null ? null : at - t) })
   }
@@ -72,6 +76,6 @@
   B.settle = function(cb) {
     B.until(function() { return !!root.config && root.view === "library" && libraryView.manga && libraryView.manga.length > 0 }, 30000, function() {
       var grid = B.libraryGrid()
-      B.until(function() { var c = B.coverImages(grid); return c.length > 0 && c.every(function(i) { return i.status === Image.Ready }) }, 60000, function() { B.later(1000, cb) })
+      B.until(function() { var c = B.coverImages(grid); return c.length > 0 && c.every(function(i) { return i.status === Image.Ready }) }, 60000, function() { B.later(1000 + Number(Quickshell.env("BENCH_SETTLE_MS") || 0), cb) })
     })
   }

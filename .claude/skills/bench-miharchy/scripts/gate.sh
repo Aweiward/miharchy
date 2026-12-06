@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
 # The regression gate: gate.sh <label> <tree> [reps]. Runs each scenario that .claude/perf/gates.json names, then
 # exits 1 when a result breaks a gate. A key's scenario dir reads <scenario>[-<mode>]-<size>.
+# Each run appends a row to .claude/perf/gate-runs.tsv: the code hash (window/ and core/ of <tree>, with any
+# uncommitted change), the bench hash (this skill and gates.json) and the verdict. A commit whose two hashes match a
+# passing row needs no new gate run: gate-of.sh <rev> says which row covers it. GATE_SKIP_RUN=1 judges and records the
+# runs <label> already holds for <tree>, made by bench.sh with this bench.
 set -uo pipefail
-here=$(cd "$(dirname "$0")" && pwd); label=$1; tree=$2; reps=${3:-5}
-gates=$(cd "$here/../../.." && pwd)/perf/gates.json
-for dir in $(jq -r 'keys[] | split(".")[0]' "$gates" | sort -u); do
+here=$(cd "$(dirname "$0")" && pwd); label=$1; tree=$(cd "$2" && pwd); reps=${3:-5}
+repo=$(cd "$here/../../../.." && pwd); gates=$repo/.claude/perf/gates.json
+[ -n "${GATE_SKIP_RUN:-}" ] || for dir in $(jq -r 'keys[] | split(".")[0]' "$gates" | sort -u); do
   size=${dir##*-}; rest=${dir%-*}
   case $rest in library-scroll) scen=$rest; mode= ;; *-*) scen=${rest%%-*}; mode=${rest#*-} ;; *) scen=$rest; mode= ;; esac
   "$here/bench.sh" run "$label" "$tree" "$scen" "$size" "$reps" $mode || echo "FAILED: $dir"
 done
-python3 "$here/summarize.py" "$label" --gate "$gates"
+python3 "$here/summarize.py" "$label" --gate "$gates" 2> "${TMPDIR:-/tmp}/gate-$label.err"; verdict=$?
+cat "${TMPDIR:-/tmp}/gate-$label.err" >&2
+row=$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s' "$(date -u +%FT%TZ)" "$label" "$(git -C "$tree" rev-parse --short HEAD)" \
+  "$("$here/gate-of.sh" --code "$tree")" "$("$here/gate-of.sh" --bench "$repo")" "$([ $verdict = 0 ] && echo pass || echo fail)" \
+  "$(grep -c 'GATE FAILED' "${TMPDIR:-/tmp}/gate-$label.err") failed")
+[ -f "$repo/.claude/perf/gate-runs.tsv" ] || printf 'ts\tlabel\trev\tcode\tbench\tverdict\tfailures\n' > "$repo/.claude/perf/gate-runs.tsv"
+echo "$row" >> "$repo/.claude/perf/gate-runs.tsv"
+exit $verdict

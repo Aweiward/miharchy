@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Medians and ranges of each label's bench runs, side by side.
   summarize.py <label> [<label> ...] [--gate gates.json]
-Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenario dir>.<metric>" to
-{"max": n} or {"min": n}, on the reps' median, or on their worst with "of": "worst"; a gate the after label
-(or the only label) breaks exits 1."""
+Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenario dir>.<metric>" to a rule
+{"max": n} or {"min": n}, on the reps' median, or on their worst with "of": "worst", or to a list of rules. A gate the
+after label (or the only label) breaks exits 1. So does a run whose core waited 50 ms or more on one fsync: a flush
+inside a run can land in a measured window, so that run measures the disk, not the change."""
 import json, os, statistics, sys
 
 BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
@@ -46,6 +47,7 @@ def load(label):
                     continue
                 d = flat(r["bench"])
                 d.update(flat(r.get("rss") or {}, "rss."))
+                d.update(flat(r.get("fsync") or {}, "fsync."))
                 d["_errors"] = len(r.get("errors") or [])
                 d["_rev"] = r.get("rev")
                 reps.append(d)
@@ -65,8 +67,8 @@ def fmt(a):
     if a["n"] == 0:
         return a["text"]
     m = a["median"]
-    s = f"{m:.0f}" if abs(m) >= 10 or m == int(m) else f"{m:.1f}"
-    return s if a["min"] == a["max"] else f"{s} ({a['min']:.0f}–{a['max']:.0f})"
+    n = lambda x: f"{x:.0f}" if abs(x) >= 10 or x == int(x) else f"{x:.2f}"
+    return n(m) if a["min"] == a["max"] else f"{n(m)} ({n(a['min'])}–{n(a['max'])})"
 
 
 def main():
@@ -88,19 +90,25 @@ def main():
         n = [len(d.get(s, [])) for d in data]
         errs = [sum(r["_errors"] for r in d.get(s, [])) for d in data]
         print(f"| {s} | runs (errors) | " + " | ".join(f"{a} ({b})" for a, b in zip(n, errs)) + " |")
+        print(f"| {s} | fsync max ms (worst rep) | " + " | ".join(fmt(agg(d.get(s, []), "fsync.max")) for d in data) + " |")
     if gate:
         failed = []
         last = data[-1]
-        for key, rule in json.load(open(gate)).items():
+        for key, rules in json.load(open(gate)).items():
             scen, metric = key.split(".", 1)
             a = agg(last.get(scen, []), metric)
-            worst = rule.get("of") == "worst"
-            if a["n"] == 0:
-                failed.append(f"{key}: no data")
-            elif "max" in rule and a["max" if worst else "median"] > rule["max"]:
-                failed.append(f"{key}: {a['max' if worst else 'median']} > {rule['max']}")
-            elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
-                failed.append(f"{key}: {a['min' if worst else 'median']} < {rule['min']}")
+            for rule in rules if isinstance(rules, list) else [rules]:
+                worst = rule.get("of") == "worst"
+                if a["n"] == 0:
+                    failed.append(f"{key}: no data")
+                elif "max" in rule and a["max" if worst else "median"] > rule["max"]:
+                    failed.append(f"{key}: {'worst' if worst else 'median'} {a['max' if worst else 'median']} > {rule['max']}")
+                elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
+                    failed.append(f"{key}: {'worst' if worst else 'median'} {a['min' if worst else 'median']} < {rule['min']}")
+        for scen, reps in last.items():
+            slow = [r.get("fsync.max", 0) for r in reps if r.get("fsync.max", 0) >= 50]
+            if slow:
+                failed.append(f"{scen}: harness: core waited {max(slow):.0f} ms on one fsync in {len(slow)} rep(s)")
         for f in failed:
             print("GATE FAILED", f, file=sys.stderr)
         sys.exit(1 if failed else 0)

@@ -8,7 +8,7 @@
         var st = root.settingsState
         root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { cropBordersPaged: false, autoLevels: false }) })
       }
-      var target = B.ids[mode.replace(/-plain$/, "")], t = Date.now(), seen = {}
+      var target = B.ids[mode.replace(/-plain$/, "")], t = B.now(), seen = {}
       var page0 = function() { return B.all(reader, function(i) { return i.url !== undefined && i.status !== undefined && B.pageOf(i) === 0 })[0] }
       var stages = [
         ["readerOpen", function() { return reader.open }],
@@ -20,7 +20,7 @@
       ]
       root.openOn({ mangaId: target.manga, chapterId: target.chapter }, false)
       B.until(function() {
-        stages.forEach(function(s) { if (!(s[0] in seen) && s[1]()) seen[s[0]] = Date.now() - t })
+        stages.forEach(function(s) { if (!(s[0] in seen) && s[1]()) seen[s[0]] = B.now() - t })
         // A stage with no visual change schedules no frame: ask for every frame while tracing.
         keyRoot.Window.window.update()
         return "shown" in seen

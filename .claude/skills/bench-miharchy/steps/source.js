@@ -5,12 +5,12 @@
     B.hook()
     var src = B.ids.src, chapter = src.chapters[Number(Quickshell.env("BENCH_REP") || 0) % src.chapters.length]
     B.settle(function() {
-      var t = Date.now()
+      var t = B.now()
       root.openOn({ mangaId: src.manga, chapterId: chapter }, false)
       B.until(function() { return reader.open && B.pageShown(0) }, 60000, function(at) {
         var open = at === null ? -1 : at - t, lat = []
         var turn = function(n, gap) { return function(next) {
-          var k = Date.now(); key(" ")
+          var k = B.now(); key(" ")
           B.until(function() { return B.pageShown(n) }, 30000, function(a) { lat.push(a === null ? -1 : a - k); B.later(gap, next) })
         } }
         var steps = [function(next) { B.later(1000, next) }]
@@ -20,7 +20,7 @@
           var pages = reader.reader ? reader.reader.pages.length : 0
           reader.close()
           B.later(1000, function() {
-            var t2 = Date.now()
+            var t2 = B.now()
             root.openOn({ mangaId: src.manga, chapterId: chapter }, false)
             B.until(function() { return reader.open && reader.reader.state === "ok" && B.pageShown(reader.reader.page) }, 60000, function(at2) {
               B.result("source", { chapter: chapter, open: open, reopen: at2 === null ? -1 : at2 - t2, pages: pages, reading: lat.slice(0, 6), burst: lat.slice(6),

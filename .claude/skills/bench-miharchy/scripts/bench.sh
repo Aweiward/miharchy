@@ -3,9 +3,13 @@
 # against a scratch miharchy-core holding the bench library. Never the user's core, display or home.
 #   bench.sh sway                         start the headless sway (idempotent); prints its socket
 #   bench.sh fixture <size>               build the bench library snapshot of <size> manga
+#   bench.sh grid <size> <tree>           lib-<size>w: lib-<size> with <tree>'s core given time to make every grid cover
 #   bench.sh run <label> <tree> <scenario> <size> <reps> [mode]
 #                                         run a scenario <reps> times (plus one warm-up) with <tree>'s window/ and core/
 # Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
+# Each run holds $BENCH/.lock, so two runs never share the machine: wrap builds and test suites in
+#   flock ~/.cache/miharchy-bench/.lock <command>
+# A label is written once: a scenario already in results/<label>/ is refused, so a rerun never replaces a run.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 skill=$(dirname "$here")
@@ -14,6 +18,10 @@ BENCH=${MIHARCHY_BENCH_DIR:-$HOME/.cache/miharchy-bench}
 TMPROOT=${TMPDIR:-/tmp}/miharchy-bench
 SWAY=$TMPROOT/sway
 mkdir -p "$BENCH" "$TMPROOT"
+shim=$BENCH/lib/fsyncshim.so
+[ "$shim" -nt "$here/fsyncshim.c" ] || { mkdir -p "$BENCH/lib"; cc -shared -fPIC -O2 -o "$shim" "$here/fsyncshim.c" -ldl; }
+clock=$BENCH/clock-build/qml
+[ "$clock/MiharchyBench/libmiharchybench.so" -nt "$skill/clock/clock.h" ] || { cmake -S "$skill/clock" -B "$BENCH/clock-build" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$BENCH/clock-build" > /dev/null; }
 
 sway_up() {
   local sock; sock=$(ls "$SWAY"/rt/sway-ipc.* 2>/dev/null | head -1 || true)
@@ -36,7 +44,9 @@ core_start() { # <tree> <data dir> <run dir>
   else port=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'); fi
   case $port in 4590|4591) echo "picked a real port" >&2; exit 1;; esac
   echo "$port" > "$3/port"
-  ( cd /tmp && MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null )
+  # Every fsync core makes lands in fsync.tsv with its duration; BENCH_CORE_ENV adds e.g. a slow save (FSYNC_DELAY_MS).
+  # shellcheck disable=SC2086
+  ( cd /tmp && env LD_PRELOAD="$shim" FSYNC_LOG="$3/fsync.tsv" ${BENCH_CORE_ENV:-} MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null )
   for _ in $(seq 240); do
     if ss -ltn | grep -q ":$port "; then ss -ltnp | grep ":$port " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 > "$3/pid"; return; fi
     sleep 0.25
@@ -77,6 +87,7 @@ sample() { # <window pid> <runtime dir> <core pid> <out>
 case ${1:-} in
   sway) sway_up ;;
   fixture)
+    exec 9> "$BENCH/.lock"; flock 9
     size=$2; out=$BENCH/fixtures/lib-$size
     [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
     tree=$(cd "$skill/../../.." && pwd); tmp=$BENCH/fixtures/.build-$size
@@ -97,39 +108,73 @@ case ${1:-} in
     core_stop "$tmp"
     mv "$tmp/data" "$tmp/snapshot"; mkdir -p "$out"; mv "$tmp/snapshot" "$out/data"; mv "$tmp/ids.json" "$out/"; rm -rf "$tmp"
     echo "fixture ready: $out ($(jq -c . "$out/ids.json"))" ;;
+  grid)
+    exec 9> "$BENCH/.lock"; flock 9
+    size=$2; tree=$(cd "$3" && pwd); from=$BENCH/fixtures/lib-$size; out=$BENCH/fixtures/lib-${size}w
+    [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
+    tmp=$BENCH/fixtures/.build-${size}w; rm -rf "$tmp"; mkdir -p "$tmp"
+    # The same database as lib-<size>, so Updates shows the same rows on both (the fixture's clock ages them).
+    cp -RP --preserve=mode,timestamps --reflink=always "$from/data" "$tmp/data"
+    core_start "$tree" "$tmp/data" "$tmp"
+    n=0; while :; do sleep 15; m=$(find "$tmp/data/covers" -name '*-w512' | wc -l); [ "$m" -gt 0 ] && [ "$m" = "$n" ] && break; n=$m; done
+    core_stop "$tmp"
+    mkdir -p "$out"; mv "$tmp/data" "$out/data"; cp "$from/ids.json" "$out/"; rm -rf "$tmp"
+    echo "fixture ready: $out ($n grid covers)" ;;
   run)
     label=$2; tree=$(cd "$3" && pwd); scenario=$4; size=$5; reps=$6; mode=${7:-}
     fix=$BENCH/fixtures/lib-$size; [ -f "$fix/ids.json" ] || { echo "run: bench.sh fixture $size first" >&2; exit 1; }
+    exec 9> "$BENCH/.lock"; flock 9
+    results=$BENCH/results/$label/$scenario${mode:+-$mode}-$size
+    if compgen -G "$results/*.json" > /dev/null; then echo "run: $results holds runs already; pick a new label" >&2; exit 1; fi
     display=$(sway_up)
-    results=$BENCH/results/$label/$scenario${mode:+-$mode}-$size; mkdir -p "$results"
+    mkdir -p "$results"
     app=$BENCH/app/$label; home=$BENCH/home/$label; mkdir -p "$home"
     steps=$TMPROOT/$label-$scenario.js
     { echo "(function() {"; cat "$skill/steps/prelude.js" "$skill/steps/$scenario.js"; echo "})()"; } > "$steps"
     rm -rf "$app"; mkdir -p "$app"; cp -r "$tree/window" "$app/"
     python3 "$verify/patch-window.py" "$app/window" "$steps" "$results"
+    python3 - "$app/window/shell.qml" <<'PY'
+import sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("import QtTest\n", "import QtTest\nimport MiharchyBench\n", 1))
+PY
     for k in $(seq 0 "$reps"); do
       run=$BENCH/runs/$label/$scenario${mode:+-$mode}-$size-$k; rt=$TMPROOT/rt-$label-$k
-      rm -rf "$run" "$rt"; mkdir -p "$run/core/data"; install -d -m 700 "$rt"
-      cp -al "$fix/data/covers" "$fix/data/downloads" "$run/core/data/"
-      for f in "$fix/data"/*; do case ${f##*/} in covers|downloads) ;; *) cp -a "$f" "$run/core/data/";; esac; done
-      # Commit the copy's thousands of new links now: else core's first fsync pays for them, which no user's library does.
-      sync -f "$run/core/data"
-      core_start "$tree" "$run/core/data" "$run/core"
+      data=$BENCH/data/$label/$scenario${mode:+-$mode}-$size-$k
+      rm -rf "$rt" "$data"; mkdir -p "$run/core" "$(dirname "$data")"; install -d -m 700 "$rt"
+      # A fresh copy per run: reflinked, so it costs no space, with one link per file as in a user's library (-P, not -a,
+      # which keeps the fixture's own hard links). The old copy hard-linked the fixture, and each inode gathered a link
+      # per run until core's first fsync paid seconds to log them (decisions.tsv 17:38:51Z).
+      c0=$(date +%s%3N)
+      if [ "${BENCH_COPY:-}" = legacy ]; then
+        # The copy before ca7f193, kept only to show the flush it caused: covers and downloads hard-linked, no sync.
+        mkdir -p "$data"; cp -al "$fix/data/covers" "$fix/data/downloads" "$data/"
+        for f in "$fix/data"/*; do case ${f##*/} in covers|downloads) ;; *) cp -a "$f" "$data/";; esac; done
+      else
+        cp -RP --preserve=mode,timestamps --reflink=always "$fix/data" "$data"
+        if [ -n "$(find "$data" -type f -links +1 -print -quit)" ]; then echo "run: the copy holds a hard link" >&2; exit 1; fi
+        # Warm, as the old shared inodes were: a reflinked file has its own page cache, so read it once.
+        find "$data" -type f -print0 | xargs -0 cat > /dev/null
+        # Commit the copy before core starts, so no fsync of core's pays for it.
+        sync -f "$data"
+      fi
+      echo "{\"copyMs\": $(( $(date +%s%3N) - c0 ))}" > "$run/copy.json"
+      core_start "${BENCH_CORE_TREE:-$tree}" "$data" "$run/core"
       # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
       t0=$(date +%s%3N)
       # shellcheck disable=SC2086
-      env HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland MIHARCHY_CORE_CONFIG="$run/core/core.json" \
-        BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
+      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland MIHARCHY_CORE_CONFIG="$run/core/core.json" \
+        QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
         timeout 300 quickshell -p "$app/window" > "$run/window.log" 2>&1 &
       tpid=$!
       for _ in $(seq 100); do wpid=$(pgrep -P "$tpid" quickshell || true); [ -n "$wpid" ] && break; sleep 0.02; done
       sample "${wpid:-$tpid}" "$rt" "$(cat "$run/core/pid")" "$run/rss.tsv" &
       wait "$tpid" || true
       core_stop "$run/core"
+      find "$data/covers" -name '*-w*' -type f 2>/dev/null | wc -l > "$run/gridfiles"
       python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
       echo "$label $scenario${mode:+ $mode} $size rep $k: $(jq -c '.bench | with_entries(.value |= (if type == "object" then del(.raw) else . end))' "$results/$k.json")"
       rm -rf "$rt"
+      [ -n "${BENCH_KEEP:-}" ] || rm -rf "$data"
     done ;;
   *) sed -n 2,9p "$0"; exit 1 ;;
 esac

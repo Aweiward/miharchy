@@ -39,8 +39,25 @@ by_phase = {}
 for i, p in enumerate(phases):
     end = phases[i + 1]["at"] if i + 1 < len(phases) else float("inf")
     by_phase[p["name"]] = summary([s for s in samples if p["at"] <= s["ms"] < end])
+# Every fsync core made, from fsyncshim.so: a slow one inside a run means a flush the timings may have paid for.
+fsyncs = []
+if os.path.exists(os.path.join(run, "core", "fsync.tsv")):
+    for line in open(os.path.join(run, "core", "fsync.tsv")):
+        f = line.rstrip("\n").split("\t")
+        if len(f) == 4:
+            fsyncs.append((float(f[0]), float(f[1]), f[3]))
+slowest = max(fsyncs, key=lambda x: x[1], default=None)
+fsync = {"n": len(fsyncs), "max": slowest[1] if slowest else 0, "maxPath": os.path.basename(slowest[2]) if slowest else None,
+         "slow": sum(1 for x in fsyncs if x[1] >= 50), "total": round(sum(x[1] for x in fsyncs), 3)}
+extra = {}
+for name in ("copy.json", "gridfiles"):
+    path = os.path.join(run, name)
+    if os.path.exists(path):
+        extra.update(json.load(open(path)) if name.endswith(".json") else {"gridFiles": int(open(path).read().strip() or 0)})
 rev = subprocess.run(["git", "-C", tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
+core_tree = os.environ.get("BENCH_CORE_TREE") or tree
+core_rev = subprocess.run(["git", "-C", core_tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 dirty = bool(subprocess.run(["git", "-C", tree, "status", "--porcelain", "--", "window", "core"], capture_output=True, text=True).stdout.strip())
-print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "scenario": scenario, "mode": mode, "size": int(size) if size.isdigit() else size, "rep": int(rep),
-                  "load": open("/proc/loadavg").read().split()[:3], "bench": bench, "errors": errors,
+print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "coreRev": core_rev, "scenario": scenario, "mode": mode, "size": int(size) if size.isdigit() else size, "rep": int(rep),
+                  "load": open("/proc/loadavg").read().split()[:3], "bench": bench, "errors": errors, "fsync": fsync, "run": extra,
                   "rss": {"all": summary(samples), "phases": by_phase}}))

@@ -7,10 +7,10 @@
   // page shows, and the turn's longest frame interval goes in jank.
   var turn = function(n, gap, out, jank) {
     return function(next) {
-      var t = Date.now(), frames = [], shownAt = -1
+      var t = B.now(), frames = [], shownAt = -1
       key(" ")
       B.until(function() {
-        var now = Date.now()
+        var now = B.now()
         frames.push(now)
         keyRoot.Window.window.update()
         if (shownAt < 0 && B.pageShown(n)) shownAt = now
