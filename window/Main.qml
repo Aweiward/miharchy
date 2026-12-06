@@ -522,6 +522,9 @@ Scope {
     headSynced = false
     root.connection = whole
     libraryView.head = null
+    // Two builds of the rows leave a heap on which library-scroll's p99 is 0.2 ms higher (9.7 against 9.5 in four
+    // pairs); a collection once the whole list is in brings it back.
+    Qt.callLater(gc)
   }
 
   // A window that is not shown draws no frame.
