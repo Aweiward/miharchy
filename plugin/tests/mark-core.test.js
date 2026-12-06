@@ -86,20 +86,23 @@ test("on core a new chapter after the first poll notifies, and a failure shows t
   assert.equal(Mark.notice(down, "/c/core.json").title, "miharchy-core is not running");
 });
 
-test("on core Up next comes from core with Downloaded only, and every row opens on core", () => {
+test("on core Up next is core's list under the Downloaded only setting, and every row opens on core", () => {
+  const entry = { mangaId: 7, chapterId: 1, tier: 3, title: "Maid to Skate", chapter: "Ch.1", page: 0, pages: 0, unread: 1, update: sec(3) };
+  let downloadedOnly = "true";
   const routes = {
-    "library.list": ok(LIB),
-    "chapter.list": ok({ chapters: [chapter(1, 3)] }),
-    "meta.get": (body) => ok({ metas: body.keys.includes("miharchy.downloadedOnly") ? [{ scope: "global", owner: 0, key: "miharchy.downloadedOnly", value: "true" }] : [] })
+    "upNext.list": (body) => ok({ entries: body.downloadedOnly ? [] : [entry] }),
+    "meta.get": (body) => ok({ metas: body.keys.includes("miharchy.downloadedOnly") ? [{ scope: "global", owner: 0, key: "miharchy.downloadedOnly", value: downloadedOnly }] : [] })
   };
   const core = fakeCore(routes);
   let reply;
-  Mark.loadUpNext(core.send, now, (r) => { reply = r; });
-  assert.ok(core.sent.every((p) => p.route), "core routes only");
+  Mark.loadUpNext(core.send, (r) => { reply = r; });
+  assert.deepEqual(core.sent.map((p) => p.route), ["meta.get", "upNext.list"], "core routes only, one request for the list");
   assert.deepEqual(core.sent[0].body.keys, ["miharchy.downloadedOnly"]);
-  assert.deepEqual(Mark.upNext(reply, now), [], "Downloaded only hides a chapter not downloaded");
-  routes["meta.get"] = ok({ metas: [] });
-  Mark.loadUpNext(core.send, now, (r) => { reply = r; });
+  assert.deepEqual(core.sent[1].body, { downloadedOnly: true });
+  assert.deepEqual(Mark.upNext(reply, now), [], "Downloaded only: core has none on disk");
+  downloadedOnly = "false";
+  Mark.loadUpNext(core.send, (r) => { reply = r; });
+  assert.deepEqual(core.sent[3].body, { downloadedOnly: false });
   const up = Mark.upNext(reply, now);
   assert.deepEqual(up.map((e) => e.open), [["peek-open", "7", "1", "core"]]);
   const mark = poll(ROUTES([chapter(1, 3)])).mark;

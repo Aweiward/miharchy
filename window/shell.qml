@@ -245,7 +245,7 @@ ShellRoot {
 
   function loadUpNext(done) {
     var cfg = root.config
-    UpNext.load(function(payload, d) { Session.send(cfg, payload, d) }, root.downloadedOnly, Date.now(), done)
+    UpNext.load(function(payload, d) { Session.send(cfg, payload, d) }, root.downloadedOnly, done)
   }
 
   // A chapter in the reader, as Updates opens one.

@@ -55,7 +55,7 @@ Item {
   function openUpNext() {
     var cfg = config
     if (!cfg) return
-    UpNext.load(function(payload, done) { Session.send(cfg, payload, done) }, false, Date.now(), function(reply) {
+    UpNext.load(function(payload, done) { Session.send(cfg, payload, done) }, false, function(reply) {
       if (reply.state !== "ok") return
       view.openFor(NextChapters.upNextSet(reply.data))
     })

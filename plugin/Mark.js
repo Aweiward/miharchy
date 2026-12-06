@@ -191,10 +191,10 @@ var UP_NEXT_LIMIT = 3
 var DOWNLOADED_ONLY_KEY = "miharchy.downloadedOnly"
 
 // Up next's reply, UpNext.load's, under the Downloaded only meta.
-function loadUpNext(send, now, done) {
+function loadUpNext(send, done) {
   send({ route: "meta.get", body: { scope: "global", keys: [DOWNLOADED_ONLY_KEY] } }, function(meta) {
     if (meta.state !== "ok") return done(meta)
-    UpNext.load(send, meta.data.metas.some(function(m) { return m.key === DOWNLOADED_ONLY_KEY && m.value === "true" }), now, done)
+    UpNext.load(send, meta.data.metas.some(function(m) { return m.key === DOWNLOADED_ONLY_KEY && m.value === "true" }), done)
   })
 }
 
