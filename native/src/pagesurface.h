@@ -9,15 +9,30 @@
 #include <QVector>
 #include <atomic>
 #include <functional>
+#include <memory>
 
 class QNetworkAccessManager;
 class QRhiTexture;
+class QQuickWindow;
+class PageSurface;
 struct Root;
 
 // What a decode needs to know about the screen. Copied under a lock: jobs read it after the fetch, not at the request.
 struct Want { double w = 0, h = 0, dpr = 1, strip = 0; bool webtoon = false; };
 
-// A page's bytes from core, on the IO thread: done(status, bytes, natural size from X-Image-Size).
+// Which Qt the module was built against and which Qt runs it. The loader compares the two before it creates a
+// PageSurface: the surface records QRhi calls, and QRhi has no binary compatibility promise across Qt versions.
+class NativeInfo : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    Q_PROPERTY(QString builtQt READ builtQt CONSTANT)
+    Q_PROPERTY(QString runtimeQt READ runtimeQt CONSTANT)
+public:
+    QString builtQt() const;
+    QString runtimeQt() const;
+};
+
+// A page's bytes from core, on the IO thread: done(HTTP status or 0 with no reply, bytes, natural size from X-Image-Size).
 class Fetcher : public QObject {
     Q_OBJECT
 public:
@@ -42,17 +57,35 @@ struct Tile {
     qint64 bytes() const { return qint64(texW) * texH * 4; }
 };
 
-// A page slot. Gui-thread state; the render side only sees tile ids and images.
+// A page slot. GUI-thread state; the render side only sees tile ids and images.
 struct Slot {
     enum State { Idle, Fetching, Decoding, Ready, Failed };
     State state = Idle;
     int epoch = 0;           // bumps on every start and drop: a late result with an old epoch is discarded
-    QSize natural;           // the file's own size, once known
-    QSize decoded;           // size of the image after the DCT scale
-    double scaleKey = 0;     // the want this decode answered, to find a stale one
+    // natural and jpeg survive a drop: with them the planner prices the page at its real decoded size
+    QSize natural;           // the file's own size: X-Image-Size when the bytes land, then the decoder's
+    bool jpeg = true;        // turbojpeg decodes it (DCT scale steps); false: the drawn-width rule
+    QSize decoded;
+    QString error;           // Failed: why
+    // The running fetch, decode and slab cuts: false once the slot is dropped or restarted, and the workers skip them.
+    // Without it a fast reader's dropped pages queue up whole files and strips behind the pool.
+    std::shared_ptr<std::atomic<bool>> live;
     QImage src;              // webtoon: the whole decoded strip, while the page is near the view
     QVector<Tile> tiles;
     qint64 bytes() const { qint64 b = src.isNull() ? 0 : src.sizeInBytes(); for (const Tile &t : tiles) if (t.handed || t.building) b += t.bytes(); return b; }
+};
+
+// What the item and the render thread share. Held by both, so it outlives either: the render thread can be inside
+// beforeRendering while the GUI thread destroys the item.
+struct RenderSide {
+    QMutex mu;
+    PageSurface *owner = nullptr;      // under mu; null once the item is gone
+    QSet<quint64> up;                  // under mu: tiles whose upload is recorded; its root's ids leave when that root dies
+    std::atomic<bool> waiting{false};  // a page is awaited: an upload asks the item for a frame
+    // render thread only: textures made at sync, uploaded in that frame's beforeRendering; its root's ids leave when that root dies
+    struct Commit { quint64 id; QImage img; QRhiTexture *tex; };
+    QVector<Commit> commit;
+    void beforeRendering(QQuickWindow *w);
 };
 
 // Draws a chapter through the scene graph: fetch (QNAM, IO thread) -> decode (turbojpeg at display scale, worker
@@ -87,9 +120,15 @@ public:
     Q_INVOKABLE void prev() { goTo(m_current - 1); }
     Q_INVOKABLE void goTo(int page);
     Q_INVOKABLE void scrollBy(qreal dy) { setScrollY(m_scrollY + dy); }
-    // webtoon: whether any part of the view has no uploaded page pixels (the contract's blank sample)
-    Q_INVOKABLE bool blank() const;
-    // bytes held: decoded strips, tiles, and how many tiles are on the GPU
+    Q_INVOKABLE void retry(int page);                 // a failed page fetches again
+    Q_INVOKABLE QString pageError(int page) const;    // why the page failed, or empty
+
+    // The bench contract, asked at each QQuickWindow::afterAnimating (GUI thread, before that frame's sync).
+    // Page n's part in view has uploaded textures, and this frame's sync shows them. False for a failed page.
+    Q_INVOKABLE bool pageShown(int n) const;
+    // Tiles in view with no uploaded pixels; a page in view with no tiles yet (loading or failed) counts one.
+    Q_INVOKABLE int blankInView() const;
+    // decodes and fetches since open, bytes of decoded pixels held, textures handed to the render side
     Q_INVOKABLE QVariantMap stats() const;
 signals:
     void pageChanged();
@@ -97,16 +136,12 @@ signals:
     void scrollYChanged();
     void contentHeightChanged();
     void stripWidthChanged();
-    void shown(int page, double tMs);       // GUI thread, at the afterAnimating whose sync carries the page
-    void presented(int page, double tMs);   // the frameSwapped after that sync
+    void pageFailed(int page, const QString &reason);
 protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
     void geometryChange(const QRectF &n, const QRectF &o) override;
     void itemChange(ItemChange c, const ItemChangeData &d) override;
-    void releaseResources() override;
 private:
-    friend struct Root;
-    // gui thread
     void plan();
     void planPaged();
     void planStrip();
@@ -114,19 +149,18 @@ private:
     void startSlot(int i, bool urgent);
     void dropSlot(int i);
     void dropTiles(Slot &s);
-    void decoded(int i, int epoch, const QImage &img, QSize natural, bool ok);
+    void cancel(Slot &s);
+    void fail(int i, const QString &reason);
+    void sized(int i, int epoch, QSize natural);
+    void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err);
     void tileBuilt(int i, int epoch, int tile, const QImage &img);
     void buildTiles(int i, const QVector<int> &which);
-    void afterAnimating();
+    void texturesLost();
     Want want() const;
     void refreshWant();
     bool tileUp(const Tile &t) const;
-    bool pageUp(int i) const;
-    double scaleKeyFor(const Slot &s) const;
+    bool inView(int i) const;
     qreal pageH(int i) const;
-    // render thread
-    void beforeRendering();
-    void swapped();
 
     int m_chapter = 0, m_pages = 0, m_current = 0, m_epochSeq = 0;
     bool m_open = false, m_webtoon = false;
@@ -135,12 +169,8 @@ private:
     QVector<qreal> m_tops;
     quint64 m_nextId = 1;
     qint64 m_budget = 32ll << 20;
-    // the first page's timeline, ms from open(): fetched, decoded (worker), decoded (here), texture made at sync, uploaded, shown
-    double m_t[9] = {0, 0, 0, 0, 0, 0, 0, 0, 0};
-    int m_firstPage = -1;
-    std::atomic<bool> m_waiting{false};               // a page is awaited: the render thread asks for a frame when it uploads
-    int m_pendingShown = -1, m_presentFor = -1;     // gui: awaiting shown; shown, awaiting the sync that carries it
     int m_dispPage = -1;                            // paged: the page the node shows now
+    int m_fetches = 0, m_decodes = 0;               // since open
     mutable QMutex m_wantMu;
     Want m_want;
 
@@ -148,20 +178,10 @@ private:
     struct Create { quint64 id; QImage img; int y0, rows, pad; };
     QVector<Create> m_create;
     QVector<quint64> m_drop;
-    // render -> gui
-    mutable QMutex m_upMu;
-    QSet<quint64> m_up;
-    // render only
-    struct Commit { quint64 id; QImage img; QRhiTexture *tex; };
-    QVector<Commit> m_commit;
-    Root *m_root = nullptr;
-    int m_armedPage = -1;                           // render: the frameSwapped after this sync reports presented(page)
-
-    // where the time goes, for the report: sums in microseconds
-    std::atomic<qint64> m_fetchUs{0}, m_fetchN{0}, m_decUs{0}, m_decN{0}, m_upUs{0}, m_upN{0}, m_upMaxUs{0}, m_syncMaxUs{0};
+    std::shared_ptr<RenderSide> m_render;
 
     QThread m_io;
     Fetcher *m_fetch = nullptr;
     QThreadPool m_pool;
-    QMetaObject::Connection m_cAnim, m_cBefore, m_cSwap;
+    QMetaObject::Connection m_cBefore;
 };
