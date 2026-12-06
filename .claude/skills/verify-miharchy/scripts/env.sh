@@ -20,9 +20,10 @@ token() {
 
 # Runs "$@" with the environment a verify run gives the window: the run's own
 # home (the sync helper and its baselines), runtime dir (server images and
-# Quickshell's IPC, list and logs), server and offscreen platform.
+# Quickshell's IPC, list and logs), server and offscreen platform. Qt's compiled-QML
+# cache is the run's own dir, so a run never writes into ~/.cache/quickshell.
 window_env() {
   mkdir -p "$RUN/home"
   install -d -m 700 "$RUN/runtime"
-  HOME=$RUN/home XDG_RUNTIME_DIR=$RUN/runtime JAVA_OPTS=-Duser.home=$RUN/home MIHARCHY_SERVER_JSON=$SERVER_JSON MIHARCHY_SERVER_ROOT=$SERVER_DIR MIHARCHY_SERVER_TMPDIR=$SERVER_DIR/tmp MIHARCHY_CORE_CONFIG=$RUN/core/core.json QT_QPA_PLATFORM=offscreen "$@"
+  HOME=$RUN/home XDG_RUNTIME_DIR=$RUN/runtime JAVA_OPTS=-Duser.home=$RUN/home MIHARCHY_SERVER_JSON=$SERVER_JSON MIHARCHY_SERVER_ROOT=$SERVER_DIR MIHARCHY_SERVER_TMPDIR=$SERVER_DIR/tmp MIHARCHY_CORE_CONFIG=$RUN/core/core.json QT_QPA_PLATFORM=offscreen QML_DISK_CACHE_PATH=$RUN/qmlcache "$@"
 }
