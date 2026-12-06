@@ -149,6 +149,8 @@ FloatingWindow {
 
   // One turn: the key now, then the next step after gapMs. A page the key never shows (the key moved on first) counts as
   // skipped. The next turn's timer exists before the key does: the driver's own work stays out of key -> shown.
+  // The key is a plain number (32 is Space), as a real key event carries it: the handler's first Qt.Key_* lookup, about
+  // 0.8 ms once per process, stays inside key -> shown, where a user's first key pays it.
   function turn(key, page, gapMs, next) {
     var t = Qt.createQmlObject("import QtQuick; Timer {}", win)
     t.interval = gapMs
@@ -171,7 +173,7 @@ FloatingWindow {
     var steps = []
     var add = function(from, to, gapMs, phase) {
       steps.push(function(next) { mark(phase); next() })
-      for (var p = from; p <= to; p++) (function(p) { steps.push(function(next) { rec[phase].push(p); turn(Qt.Key_Space, p, gapMs, next) }) })(p)
+      for (var p = from; p <= to; p++) (function(p) { steps.push(function(next) { rec[phase].push(p); turn(32, p, gapMs, next) }) })(p)
     }
     steps.push(function(next) { mark("settle"); later(1500, next) })
     add(1, 30, 400, "paced")
@@ -193,7 +195,7 @@ FloatingWindow {
   function runCold() {
     var gaps = [1500, 1500, 400, 400, 3000, 400, 1500, 50, 50, 50, 1500, 5000, 400, 1500, 1500]
     var steps = [function(next) { mark("settle"); later(1500, next) }]
-    for (var i = 0; i < gaps.length; i++) (function(i) { steps.push(function(next) { turn(Qt.Key_Space, i + 1, gaps[i], next) }) })(i)
+    for (var i = 0; i < gaps.length; i++) (function(i) { steps.push(function(next) { turn(32, i + 1, gaps[i], next) }) })(i)
     seq(steps, function() {
       var rows = []
       for (var i = 0; i < gaps.length; i++) { var r = pending[i + 1]; rows.push({ page: i + 1, idleBefore: i ? gaps[i - 1] : 1500, handled: r.back - r.key, shown: r.shown !== undefined ? r.shown - r.key : null }) }
