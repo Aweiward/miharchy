@@ -7,6 +7,10 @@
 #   bench.sh slices <size>                lib-<size>s: lib-<size>w plus a webtoon chapter of 690x1600 slices (strip, mode slices)
 #   bench.sh run <label> <tree> <scenario> <size> <reps> [mode]
 #                                         run a scenario <reps> times (plus one warm-up) with <tree>'s window/ and core/
+#                                         (and shell/, the Quickshell root, of a tree that has one)
+# Qt's compiled-QML cache is the label's own dir (BENCH_QML_CACHE, default $TMPROOT/qmlcache/<label>), never
+# ~/.cache/quickshell. It fills during rep 0, so reps 1.. start warm; BENCH_CACHE=empty empties it before every rep,
+# so each rep is a first launch.
 # Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
 # Each run holds $BENCH/.lock, so two runs never share the machine: wrap builds and test suites in
 #   flock ~/.cache/miharchy-bench/.lock <command>
@@ -153,13 +157,18 @@ case ${1:-} in
     steps=$TMPROOT/$label-$scenario.js
     { echo "(function() {"; cat "$skill/steps/prelude.js" "$skill/steps/$scenario.js"; echo "})()"; } > "$steps"
     rm -rf "$app"; mkdir -p "$app"; cp -r "$tree/window" "$app/"
+    # A tree before the thin root runs `-p window`, with the window's root file shell.qml.
+    qsroot=$app/window; main=$app/window/shell.qml
+    if [ -d "$tree/shell" ]; then cp -r "$tree/shell" "$app/"; qsroot=$app/shell; main=$app/window/Main.qml; fi
+    qmlcache=${BENCH_QML_CACHE:-$TMPROOT/qmlcache/$label}
     python3 "$verify/patch-window.py" "$app/window" "$steps" "$results"
-    python3 - "$app/window/shell.qml" <<'PY'
+    python3 - "$main" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("import QtTest\n", "import QtTest\nimport MiharchyBench\n", 1))
 PY
     for k in $(seq 0 "$reps"); do
       run=$BENCH/runs/$label/$scenario${mode:+-$mode}-$size-$k; rt=$TMPROOT/rt-$label-$k
       data=$BENCH/data/$label/$scenario${mode:+-$mode}-$size-$k
+      [ "${BENCH_CACHE:-}" = empty ] && rm -rf "$qmlcache"
       rm -rf "$rt" "$data"; mkdir -p "$run/core" "$(dirname "$data")"; install -d -m 700 "$rt"
       # A fresh copy per run: reflinked, so it costs no space, with one link per file as in a user's library (-P, not -a,
       # which keeps the fixture's own hard links). The old copy hard-linked the fixture, and each inode gathered a link
@@ -183,9 +192,9 @@ PY
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
       t0=$(date +%s%3N)
       # shellcheck disable=SC2086
-      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland MIHARCHY_CORE_CONFIG="$run/core/core.json" \
+      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
         QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
-        timeout 300 quickshell -p "$app/window" > "$run/window.log" 2>&1 9>&- &
+        timeout 300 quickshell -p "$qsroot" > "$run/window.log" 2>&1 9>&- &
       tpid=$!
       for _ in $(seq 100); do wpid=$(pgrep -P "$tpid" quickshell || true); [ -n "$wpid" ] && break; sleep 0.02; done
       sample "${wpid:-$tpid}" "$rt" "$(cat "$run/core/pid")" "$run/rss.tsv" &
