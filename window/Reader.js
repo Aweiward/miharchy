@@ -671,6 +671,21 @@ function slots(r) {
   return out
 }
 
+// What the native page surface (MIHARCHY_NATIVE_PAGES) draws in place of the
+// pager's images: { chapter, count, page }, or null where it cannot draw what
+// the pager shows, and the images do. So far: one whole page left to right,
+// fit to screen, no zoom. It fetches /api/page/<chapter>/<n> from core itself,
+// so every page must be that URL on config's core. Crop borders and Auto
+// levels do not apply to it yet.
+function nativePage(r, config, layout, fitMode, zoom) {
+  if (!r || r.state !== "ok" || r.mode !== "paged-ltr" || fitMode !== "screen" || zoom !== 1 || layout.dual || layout.split || !config) return null
+  var m = /\/api\/page\/(\d+)\/0$/.exec(r.pages[0])
+  if (!m) return null
+  var base = config.url + "/api/page/" + m[1] + "/"
+  for (var i = 0; i < r.pages.length; i++) if (r.pages[i] !== base + i) return null
+  return { chapter: Number(m[1]), count: r.pages.length, page: r.page }
+}
+
 // Quitting the window waits for the saves and deletes in flight: a process
 // that exits first can drop the request. event: "write" | "wrote" | "quit".
 var EXIT = { quitting: false, writes: 0 }
@@ -753,6 +768,7 @@ if (typeof module !== "undefined") {
     panelRows: panelRows,
     slotOf: slotOf,
     slots: slots,
+    nativePage: nativePage,
     EXIT: EXIT,
     exit: exit,
     canQuit: canQuit,

@@ -100,6 +100,50 @@ Rectangle {
   readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual].join() : ""
   onPlaceKeyChanged: if (shown) Qt.callLater(pager.place)
 
+  // The native page surface (MIHARCHY_NATIVE_PAGES=1 and the MiharchyNative
+  // module on QML_IMPORT_PATH), or null: the pager's images then draw every
+  // page. Where it draws (Reader.nativePage), the images hold nothing.
+  property var pageSurface: null
+  readonly property var nativePage: pageSurface ? Reader.nativePage(reader, config, layout, pageFit, zoom) : null
+  // The chapter the surface has open: { chapter, count }, or null.
+  property var nativeOpen: null
+  // At once, inside the key's handler: the surface starts the page this frame.
+  onNativePageChanged: {
+    var n = nativePage
+    if (!n) {
+      if (nativeOpen) pageSurface.close()
+      nativeOpen = null
+    } else if (nativeOpen && nativeOpen.chapter === n.chapter && nativeOpen.count === n.count) {
+      pageSurface.goTo(n.page)
+    } else {
+      nativeOpen = { chapter: n.chapter, count: n.count }
+      pageSurface.open(n.chapter, n.count, false, n.page)
+    }
+  }
+
+  // The module records the Qt it was built against: it records QRhi calls,
+  // which have no compatibility promise, so another Qt keeps the images. A
+  // missing module throws here, never at startup.
+  function loadSurface() {
+    try {
+      var info = Qt.createQmlObject("import MiharchyNative\nNativeInfo {}", view, "NativeInfo")
+      var built = info.builtQt, running = info.runtimeQt
+      info.destroy()
+      if (built !== running) {
+        console.warn("miharchy: native pages off: built for Qt " + built + ", running " + running)
+        return
+      }
+      pageSurface = Qt.createQmlObject("import QtQuick\nimport MiharchyNative\nPageSurface { anchors.fill: parent }", nativeHolder, "PageSurface")
+    } catch (e) {
+      console.warn("miharchy: native pages off: " + e)
+      return
+    }
+    if (config) pageSurface.setCore(config.url, config.secret)
+    console.log("miharchy: native pages on")
+  }
+
+  Component.onCompleted: if (Quickshell.env("MIHARCHY_NATIVE_PAGES") === "1") loadSurface()
+
   function sized(url, w, h) {
     var s = pageSizes[url]
     if (!url || w <= 0 || h <= 0 || (s && Math.abs(s.width - w) < 2 && Math.abs(s.height - h) < 2)) return
@@ -198,6 +242,7 @@ Rectangle {
     pagesSeq++
     reader = null
     layoutStrip()
+    if (pageSurface && config) pageSurface.setCore(config.url, config.secret)
   }
 
   function send(payload, done) {
@@ -308,7 +353,7 @@ Rectangle {
     id: aheadPage
     visible: false
     config: view.config
-    url: view.preloaded.page
+    url: view.nativePage ? "" : view.preloaded.page
     hold: true
     readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
     onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
@@ -768,7 +813,7 @@ Rectangle {
         id: slot
         required property int index
         Component.onCompleted: view.slotImages[index] = image
-        readonly property var held: view.shown ? Reader.slots(view.reader)[index] : null
+        readonly property var held: view.shown && !view.nativePage ? Reader.slots(view.reader)[index] : null
         readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
         // A page out of view decodes at the size it would show alone.
         readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
@@ -816,6 +861,13 @@ Rectangle {
         }
       }
     }
+  }
+
+  // Over the pager, under every other part of the reader.
+  Item {
+    id: nativeHolder
+    anchors.fill: parent
+    visible: view.nativePage !== null
   }
 
   // One vertical strip, as wide as the webtoon width setting. A ListView creates
