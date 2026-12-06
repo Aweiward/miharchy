@@ -4,7 +4,9 @@ import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import javax.imageio.IIOImage
 import javax.imageio.ImageIO
+import javax.imageio.ImageWriteParam
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -61,5 +63,63 @@ class ThumbnailTest {
     fun aCoverNoWiderOrUnreadableIsLeftAsItIs() {
         assertNull(thumbnail(image(200, 300, "png"), 256))
         assertNull(thumbnail(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3), 256))
+    }
+
+    private fun progressiveJpeg(w: Int, h: Int): ByteArray {
+        val img = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+        img.createGraphics().apply { color = Color(200, 40, 40); fillRect(0, 0, w, h / 2); dispose() }
+        val writer = ImageIO.getImageWritersByFormatName("jpeg").next()
+        val out = ByteArrayOutputStream()
+        ImageIO.createImageOutputStream(out).use { stream ->
+            writer.output = stream
+            val param = writer.defaultWriteParam.apply { progressiveMode = ImageWriteParam.MODE_DEFAULT }
+            writer.write(null, IIOImage(img, null, null), param)
+            writer.dispose()
+        }
+        return out.toByteArray()
+    }
+
+    @Test
+    fun aJpegCoverIsDecodedByTurbojpegAndKeepsItsShape() {
+        val before = turboJpegDecodes.get()
+        val bytes = thumbnail(image(2880, 4096, "jpeg"), 512)!!
+        assertEquals(before + 1, turboJpegDecodes.get(), "libturbojpeg decoded the cover")
+        assertEquals(listOf<Byte>(0xFF.toByte(), 0xD8.toByte()), bytes.take(2), "the thumbnail is a JPEG")
+        val out = ImageIO.read(ByteArrayInputStream(bytes))
+        assertEquals(512 to 728, out.width to out.height)
+        val top = Color(out.getRGB(256, 80)); val bottom = Color(out.getRGB(256, 650))
+        assertTrue(top.red > 180 && top.green < 60 && bottom.red < 20, "$top, $bottom")
+    }
+
+    @Test
+    fun aProgressiveJpegShrinksToo() {
+        val before = turboJpegDecodes.get()
+        val out = ImageIO.read(ByteArrayInputStream(thumbnail(progressiveJpeg(1500, 2000), 256)!!))
+        assertEquals(256 to 341, out.width to out.height)
+        assertEquals(before + 1, turboJpegDecodes.get())
+    }
+
+    @Test
+    fun aJpegNoWiderThanTheWidthIsLeftAsItIs() {
+        assertNull(thumbnail(image(256, 400, "jpeg"), 256))
+        assertNull(thumbnail(image(200, 300, "jpeg"), 256))
+    }
+
+    @Test
+    fun aTransparentPngIsStillAPng() {
+        val img = BufferedImage(1000, 1500, BufferedImage.TYPE_INT_ARGB)
+        val bytes = thumbnail(ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray(), 256)!!
+        assertEquals(listOf<Byte>(0x89.toByte(), 0x50, 0x4E, 0x47), bytes.take(4))
+    }
+
+    @Test
+    fun aCorruptJpegBodyNeverThrows() {
+        val whole = image(2000, 2800, "jpeg")
+        val garbage = byteArrayOf(0xFF.toByte(), 0xD8.toByte()) + ByteArray(500) { (it * 7).toByte() }
+        // Truncated, header only, or garbage after FF D8: a null or a thumbnail, never an exception.
+        for (bytes in listOf(whole.copyOf(whole.size / 3), whole.copyOf(40), garbage, byteArrayOf(0xFF.toByte(), 0xD8.toByte()))) {
+            thumbnail(bytes, 256)?.let { assertEquals(256, ImageIO.read(ByteArrayInputStream(it)).width) }
+        }
+        assertNull(thumbnail(garbage, 256))
     }
 }

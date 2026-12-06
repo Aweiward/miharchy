@@ -2,8 +2,21 @@ package miharchy.core
 
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
+import java.awt.image.DataBufferByte
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.lang.foreign.Arena
+import java.lang.foreign.FunctionDescriptor
+import java.lang.foreign.Linker
+import java.lang.foreign.MemoryLayout
+import java.lang.foreign.MemorySegment
+import java.lang.foreign.SymbolLookup
+import java.lang.foreign.ValueLayout.ADDRESS
+import java.lang.foreign.ValueLayout.JAVA_BYTE
+import java.lang.foreign.ValueLayout.JAVA_INT
+import java.lang.foreign.ValueLayout.JAVA_LONG
+import java.lang.invoke.MethodHandle
+import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
 import javax.imageio.ImageWriteParam
@@ -31,6 +44,74 @@ fun imageSize(bytes: ByteArray): Pair<Int, Int>? = try {
     null
 }
 
+/** How many JPEG covers libturbojpeg decoded; a test reads it to see the fast path ran. */
+internal val turboJpegDecodes = AtomicLong()
+
+/** libturbojpeg's tj3 calls by name, and its DCT scaling factors as num to denom; null when the library or a symbol is missing. */
+private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by lazy {
+    try {
+        val lib = SymbolLookup.libraryLookup("libturbojpeg.so.0", Arena.global())
+        val sig = mapOf(
+            "tj3Init" to FunctionDescriptor.of(ADDRESS, JAVA_INT),
+            "tj3DecompressHeader" to FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG),
+            "tj3Get" to FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT),
+            "tj3GetScalingFactors" to FunctionDescriptor.of(ADDRESS, ADDRESS),
+            "tj3SetScalingFactor" to FunctionDescriptor.of(JAVA_INT, ADDRESS, MemoryLayout.structLayout(JAVA_INT, JAVA_INT)),
+            "tj3Decompress8" to FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_INT, JAVA_INT),
+            "tj3Destroy" to FunctionDescriptor.ofVoid(ADDRESS),
+        )
+        val calls = sig.mapValues { (name, fd) -> Linker.nativeLinker().downcallHandle(lib.find(name).get(), fd) }
+        val count = Arena.global().allocate(JAVA_INT)
+        val list = (calls.getValue("tj3GetScalingFactors").invoke(count) as MemorySegment).reinterpret(count.get(JAVA_INT, 0) * 8L)
+        calls to (0 until count.get(JAVA_INT, 0)).map { list.get(JAVA_INT, it * 8L) to list.get(JAVA_INT, it * 8L + 4) }
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+}
+
+/**
+ * A JPEG decoded by libturbojpeg straight to the smallest DCT scale still [width] wide, or null on any trouble
+ * (no library, not a JPEG it likes, CMYK, a tj3 error): the caller then falls back to ImageIO. Each call makes
+ * its own tjhandle, which is not thread-safe, and the covers shrink on a thread pool; init is microseconds.
+ */
+private fun turboDecode(bytes: ByteArray, width: Int): BufferedImage? {
+    val (tj, scales) = turbo ?: return null
+    return try {
+        Arena.ofConfined().use { arena ->
+            val handle = tj.getValue("tj3Init").invoke(1) as MemorySegment // TJINIT_DECOMPRESS
+            if (handle.address() == 0L) return null
+            try {
+                val jpeg = arena.allocate(bytes.size.toLong())
+                MemorySegment.copy(bytes, 0, jpeg, JAVA_BYTE, 0, bytes.size)
+                if (tj.getValue("tj3DecompressHeader").invoke(handle, jpeg, bytes.size.toLong()) as Int != 0) return null
+                val full = tj.getValue("tj3Get").invoke(handle, 5) as Int // TJPARAM_JPEGWIDTH
+                val tall = tj.getValue("tj3Get").invoke(handle, 6) as Int // TJPARAM_JPEGHEIGHT
+                val cmykOrYcck = (tj.getValue("tj3Get").invoke(handle, 8) as Int).let { it == 3 || it == 4 } // TJPARAM_COLORSPACE: TJCS_CMYK, TJCS_YCCK
+                if (cmykOrYcck || full <= width) return null
+                val (num, denom) = scales.filter { (n, d) -> (full * n + d - 1) / d >= width }.minBy { (n, d) -> n.toDouble() / d }
+                val factor = arena.allocate(8).apply { set(JAVA_INT, 0, num); set(JAVA_INT, 4, denom) }
+                if (tj.getValue("tj3SetScalingFactor").invoke(handle, factor) as Int != 0) return null
+                val w = (full * num + denom - 1) / denom
+                val h = (tall * num + denom - 1) / denom
+                val pixels = arena.allocate(Math.multiplyExact(Math.multiplyExact(w, h), 3).toLong())
+                if (tj.getValue("tj3Decompress8").invoke(handle, jpeg, bytes.size.toLong(), pixels, 0, 1) as Int != 0) return null // pitch 0, TJPF_BGR
+                val img = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
+                MemorySegment.copy(pixels, JAVA_BYTE, 0, (img.raster.dataBuffer as DataBufferByte).data, 0, w * h * 3)
+                turboJpegDecodes.incrementAndGet()
+                img
+            } finally {
+                tj.getValue("tj3Destroy").invoke(handle)
+            }
+        }
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+}
+
 fun thumbWidth(asked: Int) = ((maxOf(asked, THUMB_GRID) + THUMB_STEP - 1) / THUMB_STEP * THUMB_STEP).coerceAtMost(THUMB_MAX)
 
 /**
@@ -39,7 +120,8 @@ fun thumbWidth(asked: Int) = ((maxOf(asked, THUMB_GRID) + THUMB_STEP - 1) / THUM
  * bilinearly: a 2880x4096 cover takes milliseconds, not a full decode.
  */
 fun thumbnail(bytes: ByteArray, width: Int): ByteArray? {
-    val source = try {
+    val isJpeg = bytes.size > 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
+    val source = (if (isJpeg) turboDecode(bytes, width) else null) ?: try {
         ImageIO.createImageInputStream(ByteArrayInputStream(bytes))?.use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
