@@ -446,3 +446,22 @@ test("notesMarkdown keeps Markdown but loads no image, no raw HTML and no link",
   assert.equal(n("Wow! 10:30"), "Wow! 10:30");
   assert.equal(n(""), "");
 });
+
+test("a time's day is its local date, over days the clock changes and zones off the hour", () => {
+  const naive = (t) => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const zone = process.env.TZ;
+  try {
+    for (const [tz, from, to] of [["America/New_York", Date.UTC(2026, 2, 7), Date.UTC(2026, 2, 10)], ["America/New_York", Date.UTC(2026, 10, 1), Date.UTC(2026, 10, 3)], ["Asia/Kolkata", Date.UTC(2026, 5, 1), Date.UTC(2026, 5, 3)], ["Pacific/Auckland", Date.UTC(2026, 8, 26), Date.UTC(2026, 8, 29)]]) {
+      process.env.TZ = tz;
+      const fresh = require("./load")("Browse.js");
+      const times = [];
+      for (let t = from; t < to; t += 7 * 60000) times.push(t);
+      // A shuffled order too: the days a list met first must not decide a later time's.
+      const order = times.map((t, i) => [(i * 7919) % times.length, t]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+      for (const t of [...times, ...order]) assert.equal(fresh.day(t), naive(t), tz + " " + new Date(t).toISOString());
+    }
+    assert.equal(require("./load")("Browse.js").day(0), "", "no time, no day");
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
