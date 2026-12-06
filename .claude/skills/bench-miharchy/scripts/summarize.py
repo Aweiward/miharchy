@@ -9,7 +9,7 @@ import json, os, statistics, sys
 
 BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
 SHOWN = {
-    "coldstart": ["coldstart.rows", "coldstart.covers"],
+    "coldstart": ["coldstart.firstFrame", "coldstart.rows", "coldstart.rowsAtDriver", "coldstart.covers"],
     "library-scroll": ["libraryScroll.interval.p50", "libraryScroll.interval.p99", "libraryScroll.dropped", "libraryScroll.frames", "libraryScroll.blankSamples", "libraryScroll.readyAtEnd", "rss.all.rss.max"],
     "paged": ["open.ms", "turns.paced.p50", "turns.paced.p99", "turns.paced.max", "turns.pacedSlow", "turns.burst.p99", "turns.burstSlow", "turns.sweep.p99", "turns.sweepSlow", "turns.failed", "turns.jank.paced.p99", "turns.jank.pacedJanky", "turns.jank.burstJanky", "turns.jank.sweepJanky",
               "rss.phases.sweep.rss.max", "rss.phases.sweep.rss.median", "rss.phases.sweep.vram.max", "rss.phases.sweep.pagefiles.max", "rss.phases.sweep.core.max"],

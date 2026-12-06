@@ -53,8 +53,9 @@ core_start() { # <tree> <data dir> <run dir>
   case $port in 4590|4591) echo "picked a real port" >&2; exit 1;; esac
   echo "$port" > "$3/port"
   # Every fsync core makes lands in fsync.tsv with its duration; BENCH_CORE_ENV adds e.g. a slow save (FSYNC_DELAY_MS).
+  # Core and the window close the lock (fd 9): a core or a crash reporter that outlives its run must not hold it.
   # shellcheck disable=SC2086
-  ( cd /tmp && env LD_PRELOAD="$shim" FSYNC_LOG="$3/fsync.tsv" ${BENCH_CORE_ENV:-} MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null )
+  ( cd /tmp && env LD_PRELOAD="$shim" FSYNC_LOG="$3/fsync.tsv" ${BENCH_CORE_ENV:-} MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null 9>&- )
   for _ in $(seq 240); do
     if ss -ltn | grep -q ":$port "; then ss -ltnp | grep ":$port " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 > "$3/pid"; return; fi
     sleep 0.25
@@ -174,7 +175,7 @@ PY
       # shellcheck disable=SC2086
       env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland MIHARCHY_CORE_CONFIG="$run/core/core.json" \
         QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
-        timeout 300 quickshell -p "$app/window" > "$run/window.log" 2>&1 &
+        timeout 300 quickshell -p "$app/window" > "$run/window.log" 2>&1 9>&- &
       tpid=$!
       for _ in $(seq 100); do wpid=$(pgrep -P "$tpid" quickshell || true); [ -n "$wpid" ] && break; sleep 0.02; done
       sample "${wpid:-$tpid}" "$rt" "$(cat "$run/core/pid")" "$run/rss.tsv" &

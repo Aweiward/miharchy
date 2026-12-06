@@ -24,7 +24,7 @@ Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`
 
 | scenario | measures |
 |---|---|
-| coldstart | launch to library rows, and to every cover in view Ready |
+| coldstart | launch to the first frame, to the first frame with library rows, and to every cover in view Ready; frames watched from the first event-loop turn after the window is built |
 | library-scroll | grid scrolled 3000 px/s for 10 s: frame intervals, dropped frames (10 ms or more), blank covers at 10 Hz |
 | paged (mode ltr, rtl, vertical) | open to page 0; key to page shown for 30 paced, 20 burst and 149 sweep turns; each turn's longest frame interval |
 | strip | webtoon open; strip scrolled 2500 px/s for 10 s |
