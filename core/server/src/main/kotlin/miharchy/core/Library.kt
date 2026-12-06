@@ -35,6 +35,7 @@ class Library(private val db: Database, private val extensions: Extensions) {
         "meta.set" to { input -> buildJsonObject { put("metas", JsonArray(setMetas(input))) } },
         "meta.delete" to { input -> buildJsonObject { put("deleted", deleteMetas(input)) } },
         "history.list" to { input -> history(input) },
+        "upNext.list" to { input -> upNext(input) },
     )
 
     // The last list, the change count it was built at, and its sources: SQLite counts every row a statement changes on
@@ -88,6 +89,17 @@ class Library(private val db: Database, private val extensions: Extensions) {
                 put("mangas", JsonArray(rows.mapIndexed { i, m -> JsonObject(m + ("categories" to cats[ids[i]]!!) + ("meta" to metas[ids[i]]!!)) }))
             }.also { listed = Triple(changes, sources, it) }
         }
+    }
+
+    /**
+     * Up next (GLOSSARY.md) over the whole library in one reply, `{ downloadedOnly? }` -> `{ entries }`, as `upNextEntries` ranks it.
+     * It reads on its own connection, so a save never waits for it.
+     */
+    private suspend fun upNext(input: JsonObject): JsonObject {
+        val downloadedOnly = input["downloadedOnly"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "downloadedOnly is true or false.") } ?: false
+        val installed = extensions.sources().mapTo(HashSet()) { it["id"]!!.jsonPrimitive.content }
+        val now = System.currentTimeMillis()
+        return buildJsonObject { put("entries", JsonArray(db.read { c -> upNextEntries(c, installed, downloadedOnly, now) })) }
     }
 
     /**
