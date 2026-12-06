@@ -73,6 +73,36 @@ request. The product no longer depends on it: section 2 takes page reads off the
 makes the flush: 2602fdd on the dosed fixture with the new copy: paced p99 (the slowest of 30 turns) 1.7 to 4.3 ms over 5
 reps, slowest core fsync 7.6 ms (`p2-proof-260`). On the old copy the same tree stalled turn 4 in 6 of 9 runs, by 147 to 1,236 ms.
 
+### The benchmark checklist, gate by gate
+
+Every gate runs 6 reps. Rep 0 is a warm-up and is dropped. Each rep is a fresh window, a fresh core and a fresh
+reflinked copy. Every gate now bounds its median and its worst rep (`0a7d567`). The worst bound is the larger of the
+median bound and 1.25 x the worst rep seen, rounded to 2 significant figures (`exp/worstbounds.py`). Failure counts are
+gates too: `turns.failed`, `blankSamples`, `updates.rows`, `upnext.entries`, `transition.ready`, `slowsave fetches.n`.
+They prove that the work happened. Every run also fails on a core fsync of 50 ms or more.
+
+Values below: median (min to max) of 5 reps, from `exp/gatestats.py gates.json p2-e327 p2-gate-2f10b59`. "Measured" means a
+run in this trail or in 03 traced the limiter. "Inferred" means the number fits it, but no trace isolates it.
+
+| gate | e327a78 | perf/phase2 | what limits it |
+|---|---|---|---|
+| cold start rows, 2000w / 5000w ms | 794 (790-809) / 1099 (1096-1114) | 800 (791-810) / 1106 (1093-1116) | Measured (03): Quickshell compiles 68 QML and JS files per launch, and the first paint waits for the library list. Rows grow 305 ms from 2,000 to 5,000 manga. |
+| cold start covers, 2000w / 5000w ms | 1024 (1016-1036) / 1329 (1316-1341) | 1026 (1022-1041) / 1328 (1320-1336) | Measured (03): each cover goes XHR, then a tmpfs file, then an Image decode. |
+| library scroll frame p99, 2000w / 5000w ms | 9.5 (9.2-9.7) / 10.5 (9.9-10.5) | 9.4 (9.2-9.7) / 10.2 (10.0-10.5) | Measured (03): delegates and cover decodes on the GUI thread, at 6.1 ms a frame. Blank samples: 0 in every rep. |
+| library scroll window RSS, 2000w / 5000w MB | 431 / 578 | 434 / 579 | Inferred: Qt and Quickshell take 140 MB empty; decoded covers take the rest. |
+| chapter open, ltr / webtoon ms | 127 (90-156) / 89 (86-95) | 125 (75-144) / 91 (90-104) | Measured per rep: the ltr spread is the page-0 border scan, 20 to 87 ms on a cold scanner worker. |
+| paced turn p99, ltr / rtl / vertical ms | 2.4 / 2.3 / 1.8 | 1.8 / 2.4 / 2.3 | Measured (03): the stack's floor. Quickshell alone shows 3 ms. Worst turn of 15 runs: 3.4 ms. |
+| turn jank p99, ltr / rtl / vertical ms | 13.1 / 13.4 / 13.3 | 14.1 / 13.4 / 14.0 | Inferred: two refreshes at 166 Hz are 12 ms, so a turn misses one frame. |
+| paged sweep window RSS MB | 382 | 383 | Measured (03): six decoded slots at DPR 2, over Qt's 140 MB. |
+| strip open ms / scroll frame p99 ms | 79 / 6.09 | 80 / 6.07 | The scroll is at the display's floor: p50 is the 6.02 ms refresh. Blank samples: 0. |
+| chapter transition ms | 66 (49-78) | 53 (49-70) | Inferred: the next chapter's page list, then its first page. |
+| Updates at 2,000, ms | 748 (744-753) | 751 (746-756) | Measured (03): one core call. |
+| page fetch during a 4 s save, p99 / max ms | 3998 / 3998 | 5.9 / 8.3 | Section 2: e327 waits for the save; phase2 reads on its own connection. |
+| Up next, ms | not gated (9,675 on the old window) | 155 (153-160), `p2-s5u-after2` | Measured by the lane: one grouped count per group of chapter choices, 130 ms warm. |
+
+The paced turn rows show spreads of 32% to 102%. These are spreads of a 2 ms number: 1.7 to 3.4 ms in absolute terms,
+against a 16 ms bound. The chapter open ltr spread (55%) is the border scan above.
+
 ## 2. Pages never wait on the database (decision 5)
 
 Arena of two lanes from `e327a78`, judged by a different model (Opus) on a rubric, and measured.
@@ -106,3 +136,31 @@ at any point". It cannot tell FULL from NORMAL: a process kill loses no committe
 Changed after the judge: lane A also read the chapter open's saved page from the read connection. A chapter reopened
 during a slow save would then resume at the page before it. The open's read state went back to the database thread,
 so it still waits for a save in flight, as on `e327a78`. A test holds that (red on the read connection, green after).
+
+## 5. The rest of the list
+
+### Up next ranked in core (`8d0b5a1`, `9a02cd5`, `ac52c6a`)
+
+Up next now ranks in core, on route `upNext.list`. The window sends one request, in place of 16 `chapter.list` batches
+and a ranking in JavaScript.
+
+| upnext, 2000w, 5 reps | before (`p2-s5u-before`) | after (`p2-s5u-after2`) |
+|---|---|---|
+| ranking call ms, median / worst | 9,675 / 9,723 | 155 / 160 |
+| entries | 606 | 606 |
+| next-chapters menu ms | 9,697 / 9,772 | 139 / 141 |
+| peek ms (the list, then the reader opens) | 9,634 / 9,679 | 207 / 211 |
+
+1. The gate bounds the ranking call: 200 ms, median and worst. The peek adds the reader opening after the list, so it
+   is reported, not gated.
+2. What limits it: SQLite counts the chapters of 2,000 manga, one grouped query per group of manga with the same chapter
+   choices, 130 ms warm. Reading the 316,000 chapter rows one by one through JDBC took 250 to 400 ms.
+3. Correctness: `UpNextTest` holds the window's ranking cases, and a golden file of 30 random libraries that the old
+   window ranked. Core matches all 94 golden entries. The cases cover history, History clears, hidden manga, uninstalled
+   sources, Downloaded only and excluded scanlators.
+4. One change in order: on the bench fixture, the first entry moved from manga 1988 to 219. The fixture has no history,
+   so every started manga ties. The old window sorted with QML's `Array.sort`, which is not stable (measured: 600 items
+   in 3 keys came back out of input order). Core breaks ties by the library's order.
+5. Suites: core 135 to 150 tests, window 810 to 799. The window's ranking tests moved to core.
+6. Up next reads on the read connection, so a save never waits for it. During a save in flight, the list can miss that
+   save. The chapter that peek opens still reads its saved page on the database thread.
