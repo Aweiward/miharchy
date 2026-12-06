@@ -7,10 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -40,6 +39,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.ResultSet
+import java.util.concurrent.Executors
 
 /** An image route's reply. */
 class Image(val bytes: ByteArray, val contentType: String)
@@ -472,18 +472,18 @@ class Browse(
         return Image(bytes, sniff(bytes))
     }
 
-    // A decode holds a whole cover outside the heap: a grid asking for hundreds at once took core past 1 GB.
-    private val shrinking = Semaphore(2)
+    // A decode holds a whole cover outside the heap: a grid asking for hundreds at once took core past 1 GB. Two threads of
+    // their own, not two permits on the IO pool: glibc keeps the buffers a thread freed in that thread's own malloc arena,
+    // so decodes spread over the pool's 64 threads left every arena holding its share.
+    private val shrinking = Executors.newFixedThreadPool(2) { Thread(it, "shrink").apply { isDaemon = true } }.asCoroutineDispatcher()
 
-    private suspend fun shrink(original: ByteArray, file: Path, width: Int): ByteArray? = shrinking.withPermit {
-        withContext(Dispatchers.IO) {
-            if (Files.exists(file)) return@withContext Files.readAllBytes(file)
-            val bytes = thumbnail(original, width) ?: return@withContext null
-            val part = Files.createTempFile(covers, "thumb-", ".part")
-            Files.write(part, bytes)
-            Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            bytes
-        }
+    private suspend fun shrink(original: ByteArray, file: Path, width: Int): ByteArray? = withContext(shrinking) {
+        if (Files.exists(file)) return@withContext Files.readAllBytes(file)
+        val bytes = thumbnail(original, width) ?: return@withContext null
+        val part = Files.createTempFile(covers, "thumb-", ".part")
+        Files.write(part, bytes)
+        Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        bytes
     }
 
     /**
