@@ -23,15 +23,34 @@ private val SORTS = setOf("source", "number", "uploadDate")
 /**
  * A manga's chapter choices, as the window's `Library.chapterPrefs` read them: its own meta over the global one over
  * the default, a value outside the choices counting as unset. [downloaded] is forced to `include` by Downloaded only.
+ * Equal choices are one group, so the chapters of a library that keeps the defaults are read in one query.
  */
-private class ChapterPrefs(private val global: Map<String, String>, private val own: Map<String, String>?, downloadedOnly: Boolean) {
-    private fun pick(key: String, choices: Set<String>?, default: String): String =
-        (own?.get(PREFIX + key) ?: global[PREFIX + key])?.takeIf { choices == null || it in choices } ?: default
-    val unread = pick("chapterFilterUnread", TRI_STATE, "off")
-    val downloaded = if (downloadedOnly) "include" else pick("chapterFilterDownloaded", TRI_STATE, "off")
-    val bookmarked = pick("chapterFilterBookmarked", TRI_STATE, "off")
-    val sort = pick("chapterSort", SORTS, "source")
-    val excluded: Set<String> = excluded(pick("excludedScanlators", null, "[]"))
+private data class ChapterPrefs(val unread: String, val downloaded: String, val bookmarked: String, val sort: String, val excluded: Set<String>) {
+    /** The chapters a manga of this group shows: its filters, and no excluded scanlator, which the query binds as `?2`. */
+    val shown: String = buildList {
+        add("1")
+        filter(unread, "user_read = 0", "user_read = 1")?.let(::add)
+        filter(downloaded, "download_path IS NOT NULL", "download_path IS NULL")?.let(::add)
+        filter(bookmarked, "user_bookmark = 1", "user_bookmark = 0")?.let(::add)
+        if (excluded.isNotEmpty()) add("coalesce(remote_scanlator, '') NOT IN (SELECT value FROM json_each(?2))")
+    }.joinToString(" AND ")
+
+    /** Reading order, the next chapter first; a higher sourceOrder is newer (Rows.kt), so remote_order descending. */
+    val reading: String = when (sort) {
+        "number" -> "remote_chapter_number, remote_order DESC"
+        "uploadDate" -> "coalesce(remote_date_upload, 0), remote_order DESC"
+        else -> "remote_order DESC"
+    }
+
+    private fun filter(state: String, include: String, exclude: String) = when (state) { "include" -> include; "exclude" -> exclude; else -> null }
+}
+
+private fun chapterPrefs(global: Map<String, String>, own: Map<String, String>?, downloadedOnly: Boolean): ChapterPrefs {
+    fun pick(key: String, choices: Set<String>?, default: String) = (own?.get(PREFIX + key) ?: global[PREFIX + key])?.takeIf { choices == null || it in choices } ?: default
+    return ChapterPrefs(
+        pick("chapterFilterUnread", TRI_STATE, "off"), if (downloadedOnly) "include" else pick("chapterFilterDownloaded", TRI_STATE, "off"),
+        pick("chapterFilterBookmarked", TRI_STATE, "off"), pick("chapterSort", SORTS, "source"), excluded(pick("excludedScanlators", null, "[]")),
+    )
 }
 
 /** The names of a JSON list, as `Chapters.excluded` reads it: anything else is no names. */
@@ -41,33 +60,19 @@ private fun excluded(json: String): Set<String> = if (json == "[]") emptySet() e
     emptySet()
 }
 
-private fun keeps(state: String, test: Boolean) = state == "off" || test == (state == "include")
-
 /** JavaScript's `Number(text) || 0`. */
 private fun number(text: String?): Double = text?.trim()?.toDoubleOrNull()?.takeIf { !it.isNaN() } ?: 0.0
 
-/**
- * A manga's pass over its chapters. The next chapter is the first unread one in reading order; in both sort directions
- * that is the one with the lowest [bestValue] (the chosen sort's), then the lowest [bestOrder] (source order).
- */
-private class Scan(val id: Long, val joined: Long) {
-    var lastReadMs = 0L
-    var anyRead = false
-    var unread = 0
-    var update = 0L
-    var best = 0L
-    var bestPage = 0
-    var bestValue = 0.0
-    var bestOrder = 0
-}
-
-/** A manga that made Up next, before its next chapter's name and page count are read. [library] breaks ties in the manga's order. */
-private class Ranked(val tier: Int, val at: Long, val library: Int, val title: String, val scan: Scan)
+/** A manga that made Up next. [library] breaks ties in the manga's order. */
+private class Ranked(val tier: Int, val at: Long, val library: Int, val entry: JsonObject)
 
 /**
  * Up next for the library, as the window ranked it: each entry is `{ mangaId, chapterId, tier (1 partly read, 2 close
  * to caught up, 3 a fresh update), title, chapter, page, pages, unread, update }`, tier by tier, the latest first in
  * each, equal ones in the Library's order. [installed] holds the source ids of the manga that may show. [nowMs] is the clock.
+ *
+ * The chapters are counted by SQLite, a group of manga with the same choices at a time: reading 300,000 chapter rows
+ * through JDBC costs more than the whole call may. Only a manga that can still make it has its next chapter read.
  */
 fun upNextEntries(c: Connection, installed: Set<String>, downloadedOnly: Boolean, nowMs: Long): List<JsonObject> {
     val keys = listOf("chapterFilterUnread", "chapterFilterDownloaded", "chapterFilterBookmarked", "chapterSort", "excludedScanlators")
@@ -82,78 +87,57 @@ fun upNextEntries(c: Connection, installed: Set<String>, downloadedOnly: Boolean
         }
     }
     val cleared = number(global[CLEARED_KEY])
-    // The library in its order, with the manga whose source is installed.
-    val order = HashMap<Long, Int>()
+    // The library in its order, the manga whose source is installed, and the group of each by its chapter choices.
+    val library = HashMap<Long, Int>()
     val titles = HashMap<Long, String>()
     val joined = HashMap<Long, Long>()
+    val groups = LinkedHashMap<ChapterPrefs, MutableList<Long>>()
     c.query("SELECT id, remote_title, source_id, user_favorite_at FROM manga WHERE user_favorite_at IS NOT NULL ORDER BY remote_title COLLATE NOCASE, id") { r ->
         if (r.getLong(3).toString() in installed) {
-            order[r.getLong(1)] = order.size; titles[r.getLong(1)] = r.getString(2); joined[r.getLong(1)] = r.getLong(4) / 1000
+            val id = r.getLong(1)
+            library[id] = library.size; titles[id] = r.getString(2); joined[id] = r.getLong(4) / 1000
+            groups.getOrPut(chapterPrefs(global, own[id], downloadedOnly)) { ArrayList() } += id
         }
     }
+    val lastRead = HashMap<Long, Long>()
+    c.query("SELECT manga_id, max(read_at) FROM history GROUP BY manga_id") { r -> lastRead[r.getLong(1)] = r.getLong(2) / 1000 }
     val freshSince = nowMs / 1000.0 - FRESH_DAYS * 86400
     val ranked = ArrayList<Ranked>()
-    fun finish(s: Scan?) {
-        if (s == null || s.unread == 0) return
-        val prefs = own[s.id]
-        val lastRead = s.lastReadMs / 1000
-        // A manga hidden on History counts as never read, as on History.
-        val hidden = lastRead > 0 && lastRead <= maxOf(cleared, number(prefs?.get(HIDDEN_KEY)))
-        val started = !hidden && (lastRead > 0 || s.anyRead)
-        val tier = if (started && s.bestPage > 0) 0 else if (started && s.unread <= CLOSE_UNREAD) 1 else if (s.update > freshSince) 2 else return
-        ranked += Ranked(tier, if (tier == 2) s.update else lastRead, order.getValue(s.id), titles.getValue(s.id), s)
-    }
-    // One pass over the library's chapters, a manga at a time. A higher sourceOrder is newer (Rows.kt), so -remote_order stands for it.
-    c.prepareStatement(
-        """SELECT ch.manga_id, ch.id, ch.remote_order, ch.remote_chapter_number, ch.remote_date_upload, ch.remote_scanlator,
-                  ch.user_read, ch.user_bookmark, ch.user_last_page_read, ch.state_date_fetch, ch.download_path IS NOT NULL, h.read_at
-           FROM chapter ch LEFT JOIN history h ON h.chapter_id = ch.id
-           WHERE ch.manga_id IN (SELECT id FROM manga WHERE user_favorite_at IS NOT NULL) ORDER BY ch.manga_id""",
-    ).use { statement ->
-        statement.executeQuery().use { r ->
-            var scan: Scan? = null
-            lateinit var prefs: ChapterPrefs
-            var skip = false
-            while (r.next()) {
-                val manga = r.getLong(1)
-                if (scan == null || scan.id != manga) {
-                    if (!skip) finish(scan)
-                    val joinedAt = joined[manga]
-                    skip = joinedAt == null
-                    scan = Scan(manga, joinedAt ?: 0)
-                    if (!skip) prefs = ChapterPrefs(global, own[manga], downloadedOnly)
-                }
-                if (skip) continue
-                scan.lastReadMs = maxOf(scan.lastReadMs, r.getLong(12))
-                val read = r.getInt(7) == 1
-                if (prefs.excluded.isNotEmpty() && (r.getString(6) ?: "") in prefs.excluded) continue
-                if (!keeps(prefs.unread, !read) || !keeps(prefs.downloaded, r.getInt(11) == 1) || !keeps(prefs.bookmarked, r.getInt(8) == 1)) continue
-                if (read) { scan.anyRead = true; continue }
-                scan.unread++
-                val fetched = r.getLong(10) / 1000
-                if (fetched > scan.joined) scan.update = maxOf(scan.update, fetched)
-                val rank = -r.getInt(3)
-                val value = when (prefs.sort) { "number" -> r.getDouble(4); "uploadDate" -> r.getLong(5).toDouble(); else -> rank.toDouble() }
-                if (scan.unread == 1 || value < scan.bestValue || (value == scan.bestValue && rank < scan.bestOrder)) {
-                    scan.best = r.getLong(2); scan.bestPage = r.getInt(9); scan.bestValue = value; scan.bestOrder = rank
-                }
-            }
-            if (!skip) finish(scan)
+    for ((prefs, ids) in groups) {
+        val args = listOfNotNull(idList(ids), if (prefs.excluded.isEmpty()) null else textList(prefs.excluded))
+        // The manga that can still make Up next, with what its tier needs besides its next chapter.
+        class Count(val unread: Int, val update: Long, val started: Boolean)
+        val counts = LinkedHashMap<Long, Count>()
+        c.query(
+            """SELECT manga_id, sum(user_read = 1), sum(user_read = 0), coalesce(max(CASE WHEN user_read = 0 THEN state_date_fetch END), 0), sum(user_read = 0 AND user_last_page_read > 0)
+               FROM chapter WHERE manga_id IN (SELECT value FROM json_each(?1)) AND ${prefs.shown} GROUP BY manga_id""",
+            *args.toTypedArray(),
+        ) { r ->
+            val id = r.getLong(1)
+            val unread = r.getInt(3)
+            // The newest unread chapter fetched after the manga joined the library; none is no update.
+            val update = (r.getLong(4) / 1000).takeIf { it > joined.getValue(id) } ?: 0L
+            val read = lastRead[id] ?: 0
+            // A manga hidden on History counts as never read, as on History.
+            val hidden = read > 0 && read <= maxOf(cleared, number(own[id]?.get(HIDDEN_KEY)))
+            val started = !hidden && (read > 0 || r.getInt(2) > 0)
+            if (unread > 0 && (started && (unread <= CLOSE_UNREAD || r.getInt(5) > 0) || update > freshSince)) counts[id] = Count(unread, update, started)
+        }
+        if (counts.isEmpty()) continue
+        c.query(
+            """SELECT ch.manga_id, ch.id, ch.user_last_page_read, ch.remote_name, ch.page_count FROM chapter ch WHERE ch.id IN
+                 (SELECT (SELECT id FROM chapter WHERE manga_id = m.value AND user_read = 0 AND ${prefs.shown} ORDER BY ${prefs.reading} LIMIT 1) FROM json_each(?1) m)""",
+            *listOfNotNull(idList(counts.keys), args.getOrNull(1)).toTypedArray(),
+        ) { r ->
+            val id = r.getLong(1)
+            val n = counts.getValue(id)
+            val page = r.getInt(3)
+            val tier = if (n.started && page > 0) 0 else if (n.started && n.unread <= CLOSE_UNREAD) 1 else if (n.update > freshSince) 2 else return@query
+            ranked += Ranked(tier, if (tier == 2) n.update else lastRead[id] ?: 0, library.getValue(id), buildJsonObject {
+                put("mangaId", id); put("chapterId", r.getLong(2)); put("tier", tier + 1); put("title", titles.getValue(id)); put("chapter", r.getString(4))
+                put("page", page); put("pages", maxOf(0, r.getInt(5))); put("unread", n.unread); put("update", n.update)
+            })
         }
     }
-    return entries(c, ranked)
-}
-
-/** Tier by tier, the latest first in each: [ranked] is in no order yet. The names and page counts of the winners are read last. */
-private fun entries(c: Connection, ranked: List<Ranked>): List<JsonObject> {
-    val sorted = ranked.sortedWith(compareBy<Ranked> { it.tier }.thenByDescending { it.at }.thenBy { it.library })
-    val chapters = HashMap<Long, Pair<String, Int>>()
-    c.query("SELECT id, remote_name, page_count FROM chapter WHERE ${among("id")}", idList(sorted.map { it.scan.best })) { r -> chapters[r.getLong(1)] = r.getString(2) to r.getInt(3) }
-    return sorted.map { r ->
-        val (name, pages) = chapters.getValue(r.scan.best)
-        buildJsonObject {
-            put("mangaId", r.scan.id); put("chapterId", r.scan.best); put("tier", r.tier + 1); put("title", r.title); put("chapter", name)
-            put("page", r.scan.bestPage); put("pages", maxOf(0, pages)); put("unread", r.scan.unread); put("update", r.scan.update)
-        }
-    }
+    return ranked.sortedWith(compareBy<Ranked> { it.tier }.thenByDescending { it.at }.thenBy { it.library }).map { it.entry }
 }
