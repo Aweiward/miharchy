@@ -12,6 +12,8 @@
 # ~/.cache/quickshell. It fills during rep 0, so reps 1.. start warm; BENCH_CACHE=empty empties it before every rep,
 # so each rep is a first launch.
 # Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
+# BENCH_NATIVE=1: the window draws pages with the native page surface (MIHARCHY_NATIVE_PAGES=1), built from <tree>'s
+# native/ into $TMPROOT/native-<source hash>. Every run of a label has the flag on, or every run has it off.
 # Each run holds $BENCH/.lock, so two runs never share the machine: wrap builds and test suites in
 #   flock ~/.cache/miharchy-bench/.lock <command>
 # A label is written once: a scenario already in results/<label>/ is refused, so a rerun never replaces a run.
@@ -155,6 +157,19 @@ case ${1:-} in
     if compgen -G "$results/*.json" > /dev/null; then echo "run: $results holds runs already; pick a new label" >&2; exit 1; fi
     # No window: a client fetches pages while a save is stuck in fsync. It runs under this lock (fd 9 stays open).
     if [ "$scenario" = slowsave ]; then core_build "$tree"; exec python3 "$here/slowsave.py" "$tree" "$label" "$size" "$reps"; fi
+    native=$([ "${BENCH_NATIVE:-}" = 1 ] && echo true || echo false)
+    if compgen -G "$BENCH/results/$label/*/*.json" > /dev/null && [ "$(jq -r '.native // false' "$BENCH/results/$label"/*/*.json | sort -u)" != "$native" ]; then
+      echo "run: $label holds runs with the other BENCH_NATIVE; pick a new label" >&2; exit 1
+    fi
+    nativeqml=
+    if [ "$native" = true ]; then
+      [ -f "$tree/native/CMakeLists.txt" ] || { echo "run: BENCH_NATIVE=1 but $tree has no native/" >&2; exit 1; }
+      nsrc=$(cd "$tree/native" && find . -path ./demo -prune -o -type f -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-12)
+      nb=$TMPROOT/native-$nsrc
+      [ -f "$nb/qml/MiharchyNative/libMiharchyNative.so" ] || { cmake -S "$tree/native" -B "$nb" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$nb" > /dev/null; } \
+        || { echo "run: native/ did not build; see cmake --build $nb" >&2; exit 1; }
+      nativeqml=:$nb/qml
+    fi
     display=$(sway_up)
     mkdir -p "$results"
     app=$BENCH/app/$label; home=$BENCH/home/$label; mkdir -p "$home"
@@ -198,14 +213,14 @@ PY
       t0=$(date +%s%3N)
       # shellcheck disable=SC2086
       env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
-        QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
+        QML_IMPORT_PATH="$clock$nativeqml" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${nativeqml:+MIHARCHY_NATIVE_PAGES=1} ${BENCH_ENV:-} \
         timeout 300 quickshell -p "$qsroot" > "$run/window.log" 2>&1 9>&- &
       tpid=$!
       sample "$tpid" "$rt" "$cpid" "$run/rss.tsv" &
       wait "$tpid" || true
       core_stop "$run/core"
       find "$data/covers" -name '*-w*' -type f 2>/dev/null | wc -l > "$run/gridfiles"
-      python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
+      BENCH_NATIVE=$native python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
       echo "$label $scenario${mode:+ $mode} $size rep $k: $(jq -c '.bench | with_entries(.value |= (if type == "object" then del(.raw) else . end))' "$results/$k.json")"
       rm -rf "$rt"
       [ -n "${BENCH_KEEP:-}" ] || rm -rf "$data"

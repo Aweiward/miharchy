@@ -11,7 +11,7 @@ BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharc
 SHOWN = {
     "coldstart": ["coldstart.firstFrame", "coldstart.rows", "coldstart.whole", "coldstart.rowsAtDriver", "coldstart.covers"],
     "library-scroll": ["libraryScroll.interval.p50", "libraryScroll.interval.p99", "libraryScroll.dropped", "libraryScroll.frames", "libraryScroll.blankSamples", "libraryScroll.readyAtEnd", "rss.all.rss.max"],
-    "paged": ["open.ms", "turns.paced.p50", "turns.paced.p99", "turns.paced.max", "turns.pacedSlow", "turns.burst.p99", "turns.burstSlow", "turns.sweep.p99", "turns.sweepSlow", "turns.failed", "turns.jank.paced.p99", "turns.jank.pacedJanky", "turns.jank.burstJanky", "turns.jank.sweepJanky",
+    "paged": ["open.ms", "open.surface", "turns.surface", "turns.native.decodes", "turns.native.fetches", "turns.paced.p50", "turns.paced.p99", "turns.paced.max", "turns.pacedSlow", "turns.burst.p99", "turns.burstSlow", "turns.sweep.p99", "turns.sweepSlow", "turns.failed", "turns.jank.paced.p99", "turns.jank.pacedJanky", "turns.jank.burstJanky", "turns.jank.sweepJanky",
               "rss.phases.sweep.rss.max", "rss.phases.sweep.rss.median", "rss.phases.sweep.vram.max", "rss.phases.sweep.pagefiles.max", "rss.phases.sweep.core.max"],
     "strip": ["open.ms", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
     "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown"],
@@ -19,6 +19,7 @@ SHOWN = {
     "updates": ["updates.ms", "updates.state", "updates.rows"],
     "slowsave": ["slowsave.idle.p99", "slowsave.idle.max", "slowsave.save.saveMs", "slowsave.save.fetches.n", "slowsave.save.fetches.p99", "slowsave.save.fetches.max",
                  "slowsave.checkpoint.saveMs", "slowsave.checkpoint.fetches.n", "slowsave.checkpoint.fetches.p99", "slowsave.checkpoint.fetches.max"],
+    "diag": ["diag.surface", "diag.handled.p50", "diag.handled.p90", "diag.handled.max", "diag.frame.p50", "diag.shown.p50", "diag.shown.max"],
     "transition": ["transition.ms", "transition.longestFrame", "transition.keys", "transition.ready", "transition.ahead"],
 }
 
@@ -52,6 +53,7 @@ def load(label):
                 d.update(flat(r.get("fsync") or {}, "fsync."))
                 d["_errors"] = len(r.get("errors") or [])
                 d["_rev"] = r.get("rev")
+                d["_native"] = r.get("native") is True
                 reps.append(d)
         runs[scen] = reps
     return runs
@@ -108,6 +110,10 @@ def main():
                 elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
                     failed.append(f"{key}: {'worst' if worst else 'median'} {a['min' if worst else 'median']} < {rule['min']}")
         for scen, reps in last.items():
+            # BENCH_NATIVE: a paged run the surface did not draw timed the page Images instead.
+            missed = [r for r in reps if r["_native"] and scen.startswith("paged-") and not (r.get("open.surface") == 1 and r.get("turns.surface") == 1)]
+            if missed:
+                failed.append(f"{scen}: native pages on, but the surface did not draw in {len(missed)} rep(s)")
             slow = [r.get("fsync.max", 0) for r in reps if r.get("fsync.max", 0) >= 50]
             if slow:
                 failed.append(f"{scen}: harness: core waited {max(slow):.0f} ms on one fsync in {len(slow)} rep(s)")

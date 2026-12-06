@@ -59,7 +59,7 @@ for name in ("copy.json", "gridfiles"):
 rev = subprocess.run(["git", "-C", tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 core_tree = os.environ.get("BENCH_CORE_TREE") or tree
 core_rev = subprocess.run(["git", "-C", core_tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-dirty = bool(subprocess.run(["git", "-C", tree, "status", "--porcelain", "--", "window", "core"], capture_output=True, text=True).stdout.strip())
-print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "coreRev": core_rev, "scenario": scenario, "mode": mode, "size": int(size) if size.isdigit() else size, "rep": int(rep),
+dirty = bool(subprocess.run(["git", "-C", tree, "status", "--porcelain", "--", "window", "core", "native"], capture_output=True, text=True).stdout.strip())
+print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "coreRev": core_rev, "scenario": scenario, "mode": mode, "native": os.environ.get("BENCH_NATIVE") == "true", "size": int(size) if size.isdigit() else size, "rep": int(rep),
                   "load": open("/proc/loadavg").read().split()[:3], "bench": bench, "errors": errors, "fsync": fsync, "run": extra,
                   "rss": {"all": summary(samples), "phases": by_phase}}))

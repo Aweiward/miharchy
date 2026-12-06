@@ -31,7 +31,7 @@
         root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { cropBordersPaged: false, autoLevels: false }) })
       }
       B.open(mode, function(openMs) {
-        B.result("open", { mode: mode, ms: openMs })
+        B.result("open", { mode: mode, ms: openMs, surface: B.surface() ? 1 : 0 })
         var paced = [], burst = [], sweep = [], jank = { paced: [], burst: [], sweep: [] }, steps = [phase("settle"), function(next) { B.later(1500, next) }, phase("paced")]
         for (var p = 1; p <= 30; p++) steps.push(turn(p, 400, paced, jank.paced))
         steps.push(phase("burst"))
@@ -43,7 +43,9 @@
           var slow = function(xs) { return xs.filter(function(x) { return x < 0 || x > 16 }).length }
           var janky = function(xs) { return xs.filter(function(x) { return x >= 10 }).length }
           B.result("turns", { mode: mode, paced: B.stats(paced), pacedSlow: slow(paced), burst: B.stats(burst), burstSlow: slow(burst), sweep: B.stats(sweep), sweepSlow: slow(sweep), failed: paced.concat(burst, sweep).filter(function(x) { return x < 0 }).length,
-            jank: { paced: B.stats(jank.paced), pacedJanky: janky(jank.paced), burst: B.stats(jank.burst), burstJanky: janky(jank.burst), sweep: B.stats(jank.sweep), sweepJanky: janky(jank.sweep) }, raw: { paced: paced, burst: burst, jankPaced: jank.paced } })
+            jank: { paced: B.stats(jank.paced), pacedJanky: janky(jank.paced), burst: B.stats(jank.burst), burstJanky: janky(jank.burst), sweep: B.stats(jank.sweep), sweepJanky: janky(jank.sweep) }, raw: { paced: paced, burst: burst, jankPaced: jank.paced },
+            // The native page surface (BENCH_NATIVE) still drew at the end: its decodes and fetches since open.
+            surface: B.surface() ? 1 : 0, native: B.surface() ? B.surface().stats() : null })
           // After the timing: every page's scan decision, to diff one scan path against another.
           var r3 = function(b) { return b ? [b.x, b.y, b.width, b.height].map(function(v) { return Math.round(v * 1000) / 1000 }) : null }
           var boxes = {}
