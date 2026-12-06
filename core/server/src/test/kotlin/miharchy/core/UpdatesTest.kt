@@ -217,4 +217,24 @@ class UpdatesTest {
             }
         }
     }
+
+    /** update.list reads through the reader connection: a chapter marked read by the route that does it shows in the next reply. */
+    @Test
+    fun theUpdateListSeesAChapterMarkedRead() = runBlocking {
+        val work = Files.createTempDirectory("update-list-write")
+        Database(work.resolve("core.db")).use { db ->
+            val a = manga(db, "A", read = 0, unread = 1)
+            val chapter = db.run { c ->
+                c.update("UPDATE chapter SET remote_date_upload = 1700000300000, state_date_fetch = 1700000500100 WHERE manga_id = ?", a)
+                c.query("SELECT id FROM chapter WHERE manga_id = ?", a) { it.getLong(1) }.single()
+            }
+            val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")))
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                suspend fun isRead() = u.routes.call("update.list", buildJsonObject { put("since", 1_650_000_000_000L) })["chapters"]!!.jsonArray.single().jsonObject["isRead"]!!.jsonPrimitive.content
+                assertEquals("false", isRead())
+                library.routes.call("chapter.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(chapter)))); put("isRead", true) })
+                assertEquals("true", isRead())
+            }
+        }
+    }
 }
