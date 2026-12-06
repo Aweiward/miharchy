@@ -44,6 +44,22 @@ fun imageSize(bytes: ByteArray): Pair<Int, Int>? = try {
     null
 }
 
+/**
+ * glibc raises its mmap threshold to the size of each big block freed (up to 32 MB) and keeps blocks below it, freed, in the
+ * arena of the thread that made them. Decoding covers of up to 10 MB then leaves each arena holding what it freed. A threshold
+ * set by mallopt stays put, so every decode buffer of 256 KB or more is its own mmap and goes back to the system when freed.
+ */
+fun pinMallocThresholds() {
+    try {
+        val linker = Linker.nativeLinker()
+        val mallopt = linker.downcallHandle(linker.defaultLookup().find("mallopt").get(), FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT))
+        mallopt.invoke(-3, 256 * 1024) // M_MMAP_THRESHOLD
+        mallopt.invoke(-1, 128 * 1024) // M_TRIM_THRESHOLD: its default, which the dynamic threshold may already have doubled
+    } catch (e: Exception) {
+    } catch (e: LinkageError) {
+    }
+}
+
 /** How many JPEG covers libturbojpeg decoded; a test reads it to see the fast path ran. */
 internal val turboJpegDecodes = AtomicLong()
 
