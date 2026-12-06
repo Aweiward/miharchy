@@ -57,6 +57,16 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aPngAndAJpegCoverComeOutAtTheGridWidth() {
+        for (format in listOf("png", "jpeg")) {
+            val out = ImageIO.read(ByteArrayInputStream(thumbnail(image(1400, 1900, format), THUMB_GRID)!!))
+            assertEquals(THUMB_GRID to 695, out.width to out.height, format)
+            val top = Color(out.getRGB(256, 80)); val bottom = Color(out.getRGB(256, 600))
+            assertTrue(top.red > 180 && top.green < 60 && bottom.red < 20, "$format: $top, $bottom")
+        }
+    }
+
+    @Test
     fun aTransparentCoverStaysTransparent() {
         val img = BufferedImage(1000, 1500, BufferedImage.TYPE_INT_ARGB)
         val bytes = ByteArrayOutputStream().also { ImageIO.write(img, "png", it) }.toByteArray()
