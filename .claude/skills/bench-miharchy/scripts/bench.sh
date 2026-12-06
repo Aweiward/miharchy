@@ -83,14 +83,18 @@ api() { # <run dir> <route> <json>
 }
 
 # One sample every 200 ms: ms, window RSS kB, window PSS kB, window VRAM kB, page files bytes, core RSS kB.
-sample() { # <window pid> <runtime dir> <core pid> <out>
+sample() { # <timeout pid> <runtime dir> <core pid> <out>
   # A read of a vanishing fd or file fails now and then: a sample takes 0 for it, not the sampler's exit.
   set +e +o pipefail
+  # The window is timeout's one child, read from the kernel each turn: a pgrep loop in the caller once found no window
+  # for a whole run, and the sampler then started after the run had ended.
   while kill -0 "$1" 2>/dev/null; do
-    local rss pss vram imgs crss
-    rss=$(awk '/^Rss:/{print $2}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0)
-    pss=$(awk '/^Pss:/{print $2}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0)
-    vram=$(cat /proc/"$1"/fdinfo/* 2>/dev/null | awk '/^drm-memory-vram:/{print $2; exit}')
+    local w rss pss vram imgs crss
+    w=$(cat "/proc/$1/task/$1/children" 2>/dev/null); w=${w%% *}
+    [ -n "$w" ] || { sleep 0.01; continue; }
+    rss=$(awk '/^Rss:/{print $2}' "/proc/$w/smaps_rollup" 2>/dev/null || echo 0)
+    pss=$(awk '/^Pss:/{print $2}' "/proc/$w/smaps_rollup" 2>/dev/null || echo 0)
+    vram=$(cat /proc/"$w"/fdinfo/* 2>/dev/null | awk '/^drm-memory-vram:/{print $2; exit}')
     imgs=$(du -sb "$2/miharchy/images" 2>/dev/null | cut -f1)
     crss=$(awk '/^VmRSS:/{print $2}' "/proc/$3/status" 2>/dev/null || echo 0)
     echo "$(date +%s%3N) $rss $pss ${vram:-0} ${imgs:-0} $crss"
@@ -190,14 +194,14 @@ PY
       core_start "${BENCH_CORE_TREE:-$tree}" "$data" "$run/core"
       # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
+      cpid=$(cat "$run/core/pid")
       t0=$(date +%s%3N)
       # shellcheck disable=SC2086
       env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
         QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
         timeout 300 quickshell -p "$qsroot" > "$run/window.log" 2>&1 9>&- &
       tpid=$!
-      for _ in $(seq 100); do wpid=$(pgrep -P "$tpid" quickshell || true); [ -n "$wpid" ] && break; sleep 0.02; done
-      sample "${wpid:-$tpid}" "$rt" "$(cat "$run/core/pid")" "$run/rss.tsv" &
+      sample "$tpid" "$rt" "$cpid" "$run/rss.tsv" &
       wait "$tpid" || true
       core_stop "$run/core"
       find "$data/covers" -name '*-w*' -type f 2>/dev/null | wc -l > "$run/gridfiles"

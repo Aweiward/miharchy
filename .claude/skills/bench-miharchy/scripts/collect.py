@@ -23,6 +23,8 @@ if os.path.exists(os.path.join(run, "rss.tsv")):
         f = line.split()
         if len(f) == 6:
             samples.append(dict(zip(cols, map(int, f))))
+if not samples:
+    errors.append("no memory samples: the sampler never saw the window")
 
 
 def summary(rows):
