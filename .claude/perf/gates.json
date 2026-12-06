@@ -278,5 +278,18 @@
   "slowsave-2000w.slowsave.checkpoint.fetches.max": {
     "max": 50,
     "of": "worst"
+  },
+  "upnext-2000w.upnext.ms": [
+    {
+      "max": 200
+    },
+    {
+      "max": 200,
+      "of": "worst"
+    }
+  ],
+  "upnext-2000w.upnext.entries": {
+    "min": 1,
+    "of": "worst"
   }
 }
