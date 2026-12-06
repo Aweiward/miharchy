@@ -2,7 +2,7 @@
 .import "Downloads.js" as Downloads
 
 // The window's state model: which view shows, and where the server
-// connection stands. Pure, so tests/model.test.js pins it; shell.qml owns
+// connection stands. Pure, so tests/model.test.js pins it; Main.qml owns
 // the I/O and feeds results back through reduce().
 
 var VIEWS = [

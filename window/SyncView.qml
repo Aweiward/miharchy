@@ -5,7 +5,7 @@ import "Sync.js" as Sync
 import "Session.js" as Session
 
 // Sync now: runs the sync on miharchy-core and shows its result in a panel over the
-// window. Sync.js decides; shell.qml forwards every "sync." command to
+// window. Sync.js decides; Main.qml forwards every "sync." command to
 // run(). Closing the panel leaves a running sync to finish.
 Rectangle {
   id: view

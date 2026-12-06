@@ -10,9 +10,9 @@ import "Downloads.js" as Downloads
 import "Prefs.js" as Prefs
 
 // The Updates view: updates through the user's filters, grouped by fetch
-// day, and the library update run. It talks to the server itself; Updates.js decides. shell.qml
+// day, and the library update run. It talks to the server itself; Updates.js decides. Main.qml
 // forwards every "updates." command to run() and starts the reader on read.
-// Read state goes through shell.qml's markChapters() (mark), downloads
+// Read state goes through Main.qml's markChapters() (mark), downloads
 // through the queue (downloads), as on a manga.
 Item {
   id: view
@@ -20,7 +20,7 @@ Item {
   required property Theme theme
   property var config: null
   property string configPath: ""
-  // Set by shell.qml; config is miharchy-core's.
+  // Set by Main.qml; config is miharchy-core's.
   // The view shows, so it loads and follows the library update live.
   property bool active: false
   property var updates: Updates.initial()
@@ -32,7 +32,7 @@ Item {
   // Chapter ids; actions take these, or the cursor's update with none.
   property var selected: []
   // x asked once; the next x deletes the downloads, as Mihon's
-  // UpdatesDeleteConfirmationDialog. shell.qml disarms it on any other key.
+  // UpdatesDeleteConfirmationDialog. Main.qml disarms it on any other key.
   property bool armed: false
   // The download queue's items, for each update's marker.
   property var queue: []
@@ -143,7 +143,7 @@ Item {
     if (row) openChapter(row.mangaId, row.id)
   }
 
-  // Also the mark's way in: shell.qml calls it for the launcher's
+  // Also the mark's way in: Main.qml calls it for the launcher's
   // open-chapter, and for a peek, which Catch-up counts.
   function openChapter(mangaId, chapterId, peek) {
     if (!config) return

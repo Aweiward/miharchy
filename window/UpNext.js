@@ -2,7 +2,7 @@
 
 // Up next (GLOSSARY.md): the library manga a peek offers, each with its
 // next chapter, in tiers. Core works it out from read state each time
-// (route upNext.list, ADR 0010); nothing is stored. shell.qml peek() runs
+// (route upNext.list, ADR 0010); nothing is stored. Main.qml peek() runs
 // load() and opens the head of the list, or for the next key after().
 
 // Up next on core. send(payload, done) is Session.send on core's config;

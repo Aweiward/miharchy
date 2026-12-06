@@ -13,7 +13,7 @@ import "Migrate.js" as Migrate
 // every library manga of one source, or the library check's selection.
 // A batch searches each manga's same-named and pinned sources in order,
 // or with neither the one target picked for all; then each match. It
-// talks to the server itself; Migrate.js decides. shell.qml forwards every
+// talks to the server itself; Migrate.js decides. Main.qml forwards every
 // "migrate." command to run().
 Rectangle {
   id: view

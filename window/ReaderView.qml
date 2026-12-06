@@ -16,7 +16,7 @@ import "Scan.js" as Scan
 import "Settings.js" as Settings
 
 // The reader over the whole window. It fetches pages and saves the read
-// state itself; Reader.js decides. shell.qml forwards every "reader."
+// state itself; Reader.js decides. Main.qml forwards every "reader."
 // command to run().
 Rectangle {
   id: view
@@ -58,7 +58,7 @@ Rectangle {
   // What the last o or y did, until the next reader command.
   property string note: ""
   // On a Catch-up stop: the chapters it counted, and what n opens, which
-  // shell.qml looks up: { target, title }, null for none, undefined until
+  // Main.qml looks up: { target, title }, null for none, undefined until
   // known.
   readonly property int caughtUp: reader ? Reader.caughtUp(reader) : 0
   property var upNext
@@ -180,10 +180,10 @@ Rectangle {
   signal deleted()
   signal key(var event)
   signal editEnded()
-  // z, + and - change a Settings row; shell.qml saves it.
+  // z, + and - change a Settings row; Main.qml saves it.
   signal setting(var row, var value)
   signal caughtUpOn(int mangaId)
-  // n on a Catch-up stop: shell.qml runs the next key, peek(true).
+  // n on a Catch-up stop: Main.qml runs the next key, peek(true).
   signal nextManga()
 
   visible: open
@@ -318,7 +318,7 @@ Rectangle {
   // Once per chapter opened: a retry or a page fetch again queues nothing
   // new. The queue shows any failure; the reader says nothing.
   property int aheadFor: -1
-  // The Downloads view shows the other server's queue (shell.qml): this
+  // The Downloads view shows the other server's queue (Main.qml): this
   // chapter's server queues and deletes nothing.
   property bool downloadsOff: false
   function downloadAhead() {
@@ -501,7 +501,7 @@ Rectangle {
   }
 
   // The manga's reading mode saves to its meta; every other row is a
-  // Settings row, which shell.qml saves.
+  // Settings row, which Main.qml saves.
   function choose() {
     var p = panelRows[panelCursor]
     if (p.manga) run("reader.mode")

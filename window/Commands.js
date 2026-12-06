@@ -1,6 +1,6 @@
 .pragma library
 
-// The window's command table and its pure key dispatcher. shell.qml calls
+// The window's command table and its pure key dispatcher. Main.qml calls
 // dispatch() from its one key handler and runs the returned command id;
 // the palette lists the same table, so a command has one definition.
 
@@ -126,7 +126,7 @@ var commands = [
   // q too: in the reader, q never quits the window.
   { id: "reader.settingsClose", title: "Close reader settings", keys: ["Esc", "Backspace", "s", "q"], view: "reader-settings", hidden: true },
   { id: "history.reload", title: "Reload history", keys: ["r"], view: "history", hidden: true },
-  // With no search, shell.qml quits, as Esc does elsewhere.
+  // With no search, Main.qml quits, as Esc does elsewhere.
   { id: "history.clearSearch", title: "Clear the search", keys: ["Esc"], view: "history", hidden: true },
   // c as in card; c closes it again, as F closes the Library's options.
   { id: "readingCard.open", title: "Reading card", keys: ["c"], view: "history", hidden: true },

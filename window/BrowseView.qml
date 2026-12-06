@@ -11,7 +11,7 @@ import "Widgets.js" as Widgets
 // The Browse view past its extensions: the source list, a source's manga
 // and a search across every source, and a source's filters or settings
 // over them. It talks to the server itself; Browse.js, GlobalSearch.js and
-// Widgets.js decide. shell.qml forwards every "browse.", "sources.",
+// Widgets.js decide. Main.qml forwards every "browse.", "sources.",
 // "source.", "global." and "panel." command to run(), reads scope,
 // shows ExtensionsView while screen is "extensions", and opens a manga's
 // detail on openManga.

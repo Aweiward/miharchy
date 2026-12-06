@@ -2,7 +2,7 @@
 .import "Capped.js" as Capped
 
 // The one folder the window writes its runtime files into (server images,
-// the reading card, Setup's QR code): $XDG_RUNTIME_DIR/miharchy. shell.qml
+// the reading card, Setup's QR code): $XDG_RUNTIME_DIR/miharchy. Main.qml
 // checks it once at start, as plugin/Mark.js and window/miharchy do: made
 // 0700, and the user's own real directory, not a symlink planted there.
 // With no XDG_RUNTIME_DIR, or a failed check, it is "" and each feature

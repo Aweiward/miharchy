@@ -2,7 +2,7 @@
 .import "Prefs.js" as Prefs
 
 // The Settings view's rows and state. Pure, so tests/settings.test.js pins
-// it; shell.qml sends the payloads built here and feeds replies back.
+// it; Main.qml sends the payloads built here and feeds replies back.
 //
 // A row: { key, label, type: "bool" | "choice" | "text" | "folder" | "category", default, store }.
 //   store "server": a setting of miharchy-core named key (settings.get/settings.set).

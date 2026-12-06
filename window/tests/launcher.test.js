@@ -6,14 +6,14 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
 const launcher = path.join(__dirname, "..", "miharchy");
-const dir = path.dirname(fs.realpathSync(launcher));
+const dir = path.join(path.dirname(path.dirname(fs.realpathSync(launcher))), "shell");
 
 // Fake quickshell and hyprctl log every call; the env vars below script their replies.
 const STUBS = {
   quickshell: `#!/bin/sh
 echo "quickshell $* | MIHARCHY_OPEN_CHAPTER=$MIHARCHY_OPEN_CHAPTER\${STUB_VIEW:+ view=$MIHARCHY_OPEN_VIEW peek=$MIHARCHY_PEEK}" >> "$STUB_LOG"
 case "$1" in
-  -n) touch "$STUB_LOG.started" ;;
+  -n) touch "$STUB_LOG.started"; echo "$QML_DISK_CACHE_PATH" > "$STUB_LOG.cache" ;;
   list) if [ -e "$STUB_LOG.started" ] && [ -n "$STUB_LIST_AFTER" ]; then printf '%s\\n' "$STUB_LIST_AFTER"; else printf '%s\\n' "$STUB_LIST"; fi ;;
   ipc) exit "$STUB_IPC_RC" ;;
 esac`,
@@ -49,6 +49,7 @@ function run(args, env, prepare) {
   });
   const calls = fs.readFileSync(log, "utf8").trim().split("\n");
   calls.runtime = runtime;
+  calls.cache = fs.existsSync(log + ".cache") ? fs.readFileSync(log + ".cache", "utf8").trim() : null;
   return calls;
 }
 
@@ -60,6 +61,22 @@ test("with no window running, a launch starts one and focuses nothing", () => {
   const calls = run([]);
   assert.deepEqual(launches(calls), ["quickshell -n -p " + dir + " | MIHARCHY_OPEN_CHAPTER="]);
   assert.deepEqual(dispatches(calls), []);
+});
+
+test("a launch and a peek start give Qt's compiled-QML cache a private folder in the runtime dir", () => {
+  for (const args of [[], ["peek"]]) {
+    const calls = run(args, { STUB_LIST_AFTER: RUNNING });
+    assert.equal(calls.cache, path.join(calls.runtime, "miharchy", "qmlcache"), args.join(" "));
+    assert.equal(fs.statSync(path.join(calls.runtime, "miharchy")).mode & 0o777, 0o700);
+  }
+});
+
+test("a launch with a symlink planted at the runtime folder still starts, with no cache path set and nothing made through the link", () => {
+  const target = fs.mkdtempSync(path.join(os.tmpdir(), "miharchy-planted-"));
+  const calls = run([], {}, (rt) => fs.symlinkSync(target, path.join(rt, "miharchy")));
+  assert.equal(launches(calls).length, 1);
+  assert.equal(calls.cache, "");
+  assert.deepEqual(fs.readdirSync(target), []);
 });
 
 test("with a window running, a launch focuses that window by its instance pid, not by title", () => {

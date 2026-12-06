@@ -17,7 +17,7 @@ import "NextChapters.js" as NextChapters
 // in its place, and the sort, filter and display panel or the change
 // categories panel over it. The view owns its state (Library.initial()),
 // its prefs and its lists, and sends its own changes to the server.
-// shell.qml passes the library in, forwards the "library." commands and
+// Main.qml passes the library in, forwards the "library." commands and
 // categories.back to run(), and handles read, openManga, downloadMenu,
 // check, quit, mark, downloads and edited.
 Item {
@@ -25,7 +25,7 @@ Item {
 
   required property Theme theme
   property var config: null
-  // Set by shell.qml: config and connection are miharchy-core's.
+  // Set by Main.qml: config and connection are miharchy-core's.
   property string configPath: ""
   // Model.reduce()'s connection: the library manga and categories.
   property var connection: Model.initial()
@@ -87,11 +87,11 @@ Item {
 
   signal key(var event)
   signal editEnded()
-  // R and U: shell.qml's one mark path, which Updates shares.
+  // R and U: Main.qml's one mark path, which Updates shares.
   signal mark(var chapters, string action, var mangaIds)
   // A download route's reply, which carries the queue.
   signal downloads(var reply)
-  // A change reached the server: shell.qml fetches the library again.
+  // A change reached the server: Main.qml fetches the library again.
   signal edited()
   // Space: the reader opens on chapterId, not as a peek.
   signal read(var manga, var chapters, int chapterId)
@@ -99,7 +99,7 @@ Item {
   signal openManga(int mangaId)
   // d: the next chapters menu opens on NextChapters.librarySet().
   signal downloadMenu(var set)
-  // u: a check for new chapters of categories (null for all); shell.qml
+  // u: a check for new chapters of categories (null for all); Main.qml
   // calls done(started) with whether it began, a bool.
   signal check(var categories, var done)
   // Esc with no selection and no search.
@@ -199,7 +199,7 @@ Item {
     reduce({ type: "error", message: message })
   }
 
-  // Every key, from shell.qml's key path, before its command runs.
+  // Every key, from Main.qml's key path, before its command runs.
   function keyed(id) {
     reduce({ type: "key", id: id })
   }
@@ -251,7 +251,7 @@ Item {
   }
 
   // The "library." commands and categories.back; false for the rest,
-  // library.reload among them, which shell.qml runs.
+  // library.reload among them, which Main.qml runs.
   function run(id) {
     switch (id) {
       case "library.left":

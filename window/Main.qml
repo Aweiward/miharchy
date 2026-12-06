@@ -22,15 +22,15 @@ import "UpNext.js" as UpNext
 import "Overlays.js" as Overlays
 
 // The Miharchy window, run as its own Quickshell process (ADR 0003):
-// `quickshell -p window`. Decisions live in Model.js and Commands.js; this
-// file wires them to the server, the theme and the views.
-ShellRoot {
+// `quickshell -p shell`, which loads this file from outside its own root
+// (shell/shell.qml): Qt caches the compiled QML of a file loaded this way,
+// not of one under the root. Decisions live in Model.js and Commands.js;
+// this file wires them to the server, the theme and the views.
+Scope {
   id: root
 
-  // Quickshell would reload the window in place when its files change. An
-  // update writes them one at a time, so a reload can catch half of it, and
-  // it drops the reader without the quit path's save. Q restarts instead.
-  settings.watchFiles: false
+  // This folder as a path: no file:// and no trailing slash.
+  readonly property string windowDir: decodeURIComponent(Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, ""))
 
   // Suwayomi's server.json: Setup's move reads a Suwayomi install from it.
   readonly property string suwayomiConfigPath: Quickshell.env("MIHARCHY_SERVER_JSON") || Quickshell.env("HOME") + "/.config/miharchy/server.json"
@@ -81,7 +81,7 @@ ShellRoot {
 
   Process {
     id: codeCheck
-    command: Restart.fingerprintCommand(Quickshell.shellDir)
+    command: Restart.fingerprintCommand(root.windowDir)
     stdout: StdioCollector {
       onStreamFinished: root.code = Restart.check(root.code, text)
     }
@@ -753,7 +753,7 @@ ShellRoot {
         // path's saves.
         if (restarting) break
         restarting = true
-        Quickshell.execDetached(Restart.relaunchCommand(Quickshell.processId, Quickshell.shellPath("miharchy")))
+        Quickshell.execDetached(Restart.relaunchCommand(Quickshell.processId, root.windowDir + "/miharchy"))
         reader.quit()
         break
     }
@@ -971,6 +971,7 @@ ShellRoot {
           suwayomiConfigPath: root.suwayomiConfigPath
           coreConfigPath: root.configPath
           home: Quickshell.env("HOME")
+          windowDir: root.windowDir
           onKey: function(event) { event.accepted = root.handleKey(event) }
           offers: Setup.offersOnStart({ MIHARCHY_PEEK: Quickshell.env("MIHARCHY_PEEK"), MIHARCHY_OPEN_CHAPTER: Quickshell.env("MIHARCHY_OPEN_CHAPTER"), MIHARCHY_OPEN_VIEW: Quickshell.env("MIHARCHY_OPEN_VIEW") })
           onNeeded: if (root.view === "library") root.view = "setup"

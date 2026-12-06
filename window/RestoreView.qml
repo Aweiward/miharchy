@@ -6,7 +6,7 @@ import "Restore.js" as Restore
 import "Session.js" as Session
 
 // Restore a backup: a panel over the window, the same shape as the sync
-// result. Restore.js decides; shell.qml forwards every "restore." command
+// result. Restore.js decides; Main.qml forwards every "restore." command
 // to run(). Closing the panel leaves a running restore to finish.
 Rectangle {
   id: view
