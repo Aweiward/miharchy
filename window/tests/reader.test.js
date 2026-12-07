@@ -848,19 +848,33 @@ test("the preloaded page is the one the turn into the next chapter opens on", ()
   assert.equal(R.preloadedPage(r, ok({ pages: [], chapter: { id: 13 } }), config), "", "no pages, nothing to hold");
 });
 
-test("the native surface draws one whole ltr page at fit screen from core's page URLs, and nothing else", () => {
+test("the native surface draws a chapter of core's page URLs in every paged mode, and no strip or other page", () => {
   const core = (id, n) => ok({ pages: Array.from({ length: n }, (_, i) => "/api/page/" + id + "/" + i), chapter: { id, isRead: false, lastPageRead: 0 } });
   const r = Object.assign({}, R.reduce(R.open(5, chapters, 12, "paged-ltr"), { type: "pages", reply: core(12, 10), config }), { page: 3 });
-  const flat = { dual: false, split: false };
-  const at = (o) => R.nativePage(Object.assign({}, r, o), config, flat, "screen", 1);
-  assert.deepEqual(at({}), { chapter: 12, count: 10, page: 3 });
-  assert.equal(at({ mode: "paged-rtl" }), null, "only left to right so far");
+  const at = (o) => R.nativeChapter(Object.assign({}, r, o), config);
+  assert.deepEqual(at({}), { chapter: 12, count: 10 });
+  assert.deepEqual([at({ mode: "paged-rtl" }), at({ mode: "paged-vertical" })], [{ chapter: 12, count: 10 }, { chapter: 12, count: 10 }]);
+  assert.equal(at({}), at({ page: 7 }), "a turn keeps the same object: no URL compared again");
+  assert.equal(at({ mode: "webtoon" }), null, "the strip stays with the images");
   assert.equal(at({ state: "loading" }), null, "nothing before the pages are in");
-  assert.equal(R.nativePage(r, config, flat, "width", 1), null, "fit width stays with the images");
-  assert.equal(R.nativePage(r, config, flat, "screen", 1.25), null, "a zoom stays with the images");
-  assert.equal(R.nativePage(r, config, { dual: true, split: false }, "screen", 1), null, "spreads stay with the images");
-  assert.equal(R.nativePage(r, config, { dual: false, split: true }, "screen", 1), null, "split pages stay with the images");
-  assert.equal(R.nativePage(r, { url: "http://127.0.0.1:9" }, flat, "screen", 1), null, "pages on another core");
+  assert.equal(R.nativeChapter(r, { url: "http://127.0.0.1:9" }), null, "pages on another core");
   assert.equal(at({ pages: r.pages.slice(0, 9).concat(["https://example.org/p.jpg"]) }), null, "a page that is not core's");
-  assert.equal(R.nativePage(loaded(12, 10, {}, "paged-ltr"), config, flat, "screen", 1), null, "pages under another path");
+  assert.equal(R.nativeChapter(loaded(12, 10, {}, "paged-ltr"), config), null, "pages under another path");
+});
+
+test("a spread item names the part of its page it shows, once the page's size is known", () => {
+  const r = loaded(12, 4, {}, "paged-ltr");
+  const it = (layout) => R.spread(r, layout, "screen", square, 1).items[0];
+  assert.deepEqual(it({ sizes: sized(r, []), crops: scanned(r, tenth) }).part, tenth, "the crop box");
+  assert.equal(it({ sizes: sized(r, []), crops: null }).part, null, "the whole page");
+  assert.equal(it({ sizes: {}, crops: scanned(r, tenth) }).part, null, "a size not known yet lays the whole page out");
+  const split = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 1 });
+  assert.deepEqual(R.spread(split, { dual: false, split: true, sizes: sized(split, [2]) }, "screen", square, 1).items[0].part, { x: 0.5, y: 0, width: 0.5, height: 1 }, "a split half");
+});
+
+test("a page the native surface could not load is named in the problem text while it is laid out", () => {
+  const items = [{ page: 3 }, { page: 4 }];
+  assert.equal(R.nativeProblem({}, items), "");
+  assert.equal(R.nativeProblem({ 4: "HTTP 500" }, items), "Page 5 did not load: HTTP 500. r tries again");
+  assert.equal(R.nativeProblem({ 9: "HTTP 500" }, items), "", "a page not shown says nothing");
 });

@@ -339,8 +339,9 @@ function alone(r, page, layout, fitMode, view, zoom) {
 // What the pager shows and where. sizes as in layout; fitMode, view and
 // zoom as fit() takes them, each page of a spread fitted into half the
 // view. -> { width, height: the content, at least the view; pagesWidth,
-// pagesHeight: the pages' own; items: [{ page, x, y, levels: levelsAt() }
-// and place()'s fields] }. A split page shows one half (a clip). In right to left the
+// pagesHeight: the pages' own; items: [{ page, x, y, levels: levelsAt(),
+// part: region() when the page's size is known, else null, and place()'s
+// fields] }. A split page shows one half (a clip). In right to left the
 // first page sits on the right, and the right half reads first, as in
 // Mihon.
 function spread(r, layout, fitMode, view, zoom) {
@@ -351,7 +352,10 @@ function spread(r, layout, fitMode, view, zoom) {
   var items = []
   for (var i = 0; i < n; i++) {
     var half = split ? ((r.half === 0) === rtl ? 1 : 0) : undefined
-    var it = place(sizeOf(r, r.page + i, layout), region(r, r.page + i, layout, half), fitMode, box, zoom)
+    var size = sizeOf(r, r.page + i, layout)
+    var part = region(r, r.page + i, layout, half)
+    var it = place(size, part, fitMode, box, zoom)
+    it.part = size.width > 0 && size.height > 0 ? part : null
     it.page = r.page + i
     it.levels = levelsAt(r, r.page + i, layout, half)
     items.push(it)
@@ -671,19 +675,28 @@ function slots(r) {
   return out
 }
 
-// What the native page surface (MIHARCHY_NATIVE_PAGES) draws in place of the
-// pager's images: { chapter, count, page }, or null where it cannot draw what
-// the pager shows, and the images do. So far: one whole page left to right,
-// fit to screen, no zoom. It fetches /api/page/<chapter>/<n> from core itself,
-// so every page must be that URL on config's core. Crop borders and Auto
-// levels do not apply to it yet.
-function nativePage(r, config, layout, fitMode, zoom) {
-  if (!r || r.state !== "ok" || r.mode !== "paged-ltr" || fitMode !== "screen" || zoom !== 1 || layout.dual || layout.split || !config) return null
+// The chapter the native page surface (MIHARCHY_NATIVE_PAGES) draws in
+// place of the pager's images, in every paged mode: { chapter, count }, or
+// null where the images draw. It fetches /api/page/<chapter>/<n> from core
+// itself, so every page must be that URL on config's core. The same object
+// while the pages and the core stay: a turn compares no URLs.
+var nativeSeen = { pages: null, config: null, chapter: null }
+function nativeChapter(r, config) {
+  if (!r || r.state !== "ok" || strip(r.mode) || !config) return null
+  if (r.pages === nativeSeen.pages && config === nativeSeen.config) return nativeSeen.chapter
   var m = /\/api\/page\/(\d+)\/0$/.exec(r.pages[0])
-  if (!m) return null
-  var base = config.url + "/api/page/" + m[1] + "/"
-  for (var i = 0; i < r.pages.length; i++) if (r.pages[i] !== base + i) return null
-  return { chapter: Number(m[1]), count: r.pages.length, page: r.page }
+  var chapter = m ? { chapter: Number(m[1]), count: r.pages.length } : null
+  var base = m ? config.url + "/api/page/" + m[1] + "/" : ""
+  for (var i = 0; chapter && i < r.pages.length; i++) if (r.pages[i] !== base + i) chapter = null
+  nativeSeen = { pages: r.pages, config: config, chapter: chapter }
+  return chapter
+}
+
+// The first page laid out (items: spread()'s) that the native surface could
+// not load, as the reader says it, or "". failed: why, by page.
+function nativeProblem(failed, items) {
+  for (var i = 0; i < items.length; i++) if (items[i].page in failed) return "Page " + (items[i].page + 1) + " did not load: " + failed[items[i].page] + ". r tries again"
+  return ""
 }
 
 // Quitting the window waits for the saves and deletes in flight: a process
@@ -768,7 +781,8 @@ if (typeof module !== "undefined") {
     panelRows: panelRows,
     slotOf: slotOf,
     slots: slots,
-    nativePage: nativePage,
+    nativeChapter: nativeChapter,
+    nativeProblem: nativeProblem,
     EXIT: EXIT,
     exit: exit,
     canQuit: canQuit,
