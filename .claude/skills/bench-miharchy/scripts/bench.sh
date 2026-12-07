@@ -30,8 +30,10 @@ SWAY=$TMPROOT/sway
 mkdir -p "$BENCH" "$TMPROOT"
 shim=$BENCH/lib/fsyncshim.so
 [ "$shim" -nt "$here/fsyncshim.c" ] || { mkdir -p "$BENCH/lib"; cc -shared -fPIC -O2 -o "$shim" "$here/fsyncshim.c" -ldl; }
-clock=$BENCH/clock-build/qml
-[ "$clock/MiharchyBench/libmiharchybench.so" -nt "$skill/clock/clock.h" ] || { cmake -S "$skill/clock" -B "$BENCH/clock-build" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$BENCH/clock-build" > /dev/null; }
+# The clock plugin's build is keyed by its sources' content, so worktrees with the same sources share it (a checkout's
+# fresh mtimes no longer send cmake at a build dir configured from another worktree).
+cb=$BENCH/clock-build-$(cat "$skill/clock/CMakeLists.txt" "$skill/clock/clock.h" | sha1sum | cut -c1-12); clock=$cb/qml
+[ -f "$clock/MiharchyBench/libmiharchybench.so" ] || { cmake -S "$skill/clock" -B "$cb" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$cb" > /dev/null; }
 
 sway_up() {
   local sock; sock=$(ls "$SWAY"/rt/sway-ipc.* 2>/dev/null | head -1 || true)
