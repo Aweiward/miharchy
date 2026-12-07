@@ -102,26 +102,34 @@ Rectangle {
 
   // The native page surface (MIHARCHY_NATIVE_PAGES=1 and the MiharchyNative
   // module on QML_IMPORT_PATH), or null: the pager's images then draw every
-  // page. It sits in the pager's content, so the pager scrolls and pans it,
-  // and draws what view.shown lays out. Where it draws (Reader.nativeChapter),
-  // the images hold nothing.
+  // page. Paged, it sits in the pager's content, so the pager scrolls and
+  // pans it, and draws what view.shown lays out. In the strip it sits over
+  // the strip's pages, which hold no image: each page's delegate places it
+  // (placeStrip) and the surface follows the strip's scroll. Where it draws
+  // (Reader.nativeChapter), the images hold nothing.
   property var pageSurface: null
   readonly property var nativeChapter: pageSurface ? Reader.nativeChapter(reader, config) : null
-  // The chapter the surface has open, and the layout it was handed last.
+  // The chapter the surface has open, whether as the strip, and the layout it was handed last.
   property var nativeOpen: null
+  property bool nativeInStrip: false
   property var nativeShown: null
   onNativeChapterChanged: nativeShow()
   onShownChanged: if (pageSurface) nativeShow()
+  onInStripChanged: if (pageSurface) nativeShow()
   // At once, inside the key's handler: the surface starts the page this frame.
   function nativeShow() {
     var n = nativeChapter
-    if (n !== nativeOpen) {
+    var inS = n !== null && Reader.strip(reader.mode)
+    if (n !== nativeOpen || inS !== nativeInStrip) {
       var was = nativeOpen
       nativeOpen = n
+      nativeInStrip = inS
       nativeShown = null
       nativeFailed = ({})
-      if (n) pageSurface.open(n.chapter, n.count, false, reader.page)
-      else if (was) pageSurface.close()
+      if (n) {
+        pageSurface.parent = inS ? strip : pager.contentItem
+        pageSurface.open(n.chapter, n.count, inS, reader.page)
+      } else if (was) pageSurface.close()
     }
     if (!n || !shown || shown === nativeShown) return
     // A turn onto a page that failed fetches it again, in the surface too.
@@ -132,7 +140,14 @@ Rectangle {
   // Pages the surface could not load: why, by page. The problem text names the
   // one shown; r fetches it again.
   property var nativeFailed: ({})
-  readonly property string nativeProblem: nativeChapter && shown ? Reader.nativeProblem(nativeFailed, shown.items) : ""
+  readonly property string nativeProblem: nativeChapter ? Reader.nativeProblem(nativeFailed, nativeItems()) : ""
+  // The pages a failure is told and retried for: those laid out, or in the strip every page that failed (the
+  // surface loads only those near the view).
+  function nativeItems() {
+    if (shown) return shown.items
+    if (!nativeInStrip) return []
+    return Object.keys(nativeFailed).map(function(p) { return { page: Number(p) } })
+  }
   function nativeForget(items) {
     var hit = false
     for (var i = 0; i < items.length; i++) hit = hit || items[i].page in nativeFailed
@@ -672,8 +687,9 @@ Rectangle {
         return
       case "reader.retry":
         if (nativeProblem) {
-          shown.items.forEach(function(it) { if (it.page in view.nativeFailed) view.pageSurface.retry(it.page) })
-          nativeForget(shown.items)
+          var items = nativeItems()
+          items.forEach(function(it) { if (it.page in view.nativeFailed) view.pageSurface.retry(it.page) })
+          nativeForget(items)
           return
         }
         reader = Reader.reduce(reader, { type: "retry" })
@@ -966,7 +982,8 @@ Rectangle {
     width: Reader.stripWidth(view.webtoonWidth, parent.width)
     visible: view.inStrip
     spacing: view.reader ? Reader.stripGap(view.reader.mode) : 0
-    cacheBuffer: height
+    // The native surface fetches up to four views ahead: its pages need places that far.
+    cacheBuffer: view.nativeInStrip ? height * 4 : height
     boundsBehavior: Flickable.StopAtBounds
     onContentYChanged: view.track()
     onContentHeightChanged: if (pinToEnd) positionViewAtEnd()
@@ -975,6 +992,18 @@ Rectangle {
     delegate: ServerImage {
       id: stripPage
       required property string modelData
+      required property int index
+      // The surface's open this page was made in, while the surface draws the strip: the page holds no image then,
+      // and tells the surface where it sits.
+      property int nativeFor: -1
+      function nativePlace() { if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, y, height) }
+      onYChanged: nativePlace()
+      onHeightChanged: nativePlace()
+      Component.onCompleted: if (view.nativeInStrip) {
+        nativeFor = view.pageSurface.session
+        nativePlace()
+      }
+      Component.onDestruction: if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, 0, -1)
       // Crop borders in the strip: the left and right only.
       readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
       readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
@@ -982,7 +1011,7 @@ Rectangle {
       onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
       // With no size from core (a format its reader lacks), the first, whole decode gives it.
       onImplicitWidthChanged: if (implicitWidth > 0 && !natural && !(modelData in view.pageSizes)) view.sized(modelData, implicitWidth, implicitHeight)
-      readonly property var stretch: Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
+      readonly property var stretch: view.nativeInStrip ? null : Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
       layer.enabled: stretch !== null
       layer.effect: MultiEffect {
         contrast: stripPage.stretch ? stripPage.stretch.contrast : 0
@@ -990,10 +1019,10 @@ Rectangle {
       }
       width: strip.width
       // A page still loading takes room, so the strip never asks for every
-      // page at once.
-      height: implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
+      // page at once. Drawn by the surface: as placed from core's size and the crop.
+      height: view.nativeInStrip ? placed.height : implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
       config: view.config
-      url: modelData
+      url: view.nativeInStrip ? "" : modelData
       keepIdle: false
       hold: view.scanning && !(modelData in view.scans)
       sourceSize.width: placed.sourceWidth

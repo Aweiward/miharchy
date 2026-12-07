@@ -140,6 +140,8 @@ Scanned scanOf(QImage small, QElapsedTimer t) {
     sc.done = true;
     if (r.page.box) sc.box = QRectF(r.page.box->x, r.page.box->y, r.page.box->width, r.page.box->height);
     if (r.page.levels) sc.levels = Lv{r.page.levels->black, r.page.levels->white};
+    if (r.strip.box) sc.strip = QRectF(r.strip.box->x, r.strip.box->y, r.strip.box->width, r.strip.box->height);
+    if (r.strip.levels) sc.stripLevels = Lv{r.strip.levels->black, r.strip.levels->white};
     QVariant halves = QVariant::fromValue(nullptr), halvesLv = QVariant::fromValue(nullptr);
     if (r.halves[0]) {
         halves = QVariantList{boxV(r.halves[0]->box), boxV(r.halves[1]->box)};
@@ -153,12 +155,14 @@ Scanned scanOf(QImage small, QElapsedTimer t) {
 }
 
 // Auto levels in the pixels: Scan.effect's stretch, black to 0 and white to 255 on each colour channel, as
-// MultiEffect draws it on the QML path.
+// MultiEffect draws it on the QML path. RGBA (pages), RGB (strips) or gray.
 void bake(QImage &img, Lv l) {
     uchar lut[256];
     for (int c = 0; c < 256; ++c) lut[c] = uchar(qBound(0L, std::lround((c - l.black) * 255.0 / (l.white - l.black)), 255L));
+    const int px = img.depth() / 8, ch = qMin(px, 3);
     for (int y = 0; y < img.height(); ++y)
-        for (uchar *p = img.scanLine(y), *e = p + size_t(img.width()) * 4; p < e; p += 4) { p[0] = lut[p[0]]; p[1] = lut[p[1]]; p[2] = lut[p[2]]; }
+        for (uchar *p = img.scanLine(y), *e = p + size_t(img.width()) * px; p < e; p += px)
+            for (int c = 0; c < ch; ++c) p[c] = lut[p[c]];
 }
 
 // A JPEG at its DCT scale. *refused: turbojpeg cannot read this kind (CMYK, 12-bit); Qt's reader may.
@@ -203,7 +207,7 @@ QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *
     *jpeg = false;
     bool bad = false;
     QImage img;
-    const bool known = sc->done, scanNow = !w.webtoon && (w.crop || w.levels) && !known;
+    const bool known = sc->done, scanNow = (w.crop || w.levels) && !known;
     const auto finish = [&](QImage im) {
         *baked = w.levelsFor(page, *sc, known);
         if (baked->black >= 0) bake(im, *baked);
@@ -212,7 +216,7 @@ QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *
     if (b.size() > 2 && uchar(b[0]) == 0xFF && uchar(b[1]) == 0xD8) {
         bool refused = false;
         img = decodeJpeg(b, w, page, sc, scanNow, natural, &refused);
-        if (!img.isNull()) { *jpeg = true; return w.webtoon ? img : finish(img); }
+        if (!img.isNull()) { *jpeg = true; return finish(img); }
         bad = !refused;
     } else {
         img = decodePng(b, !w.webtoon, &bad);
@@ -228,10 +232,10 @@ QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *
     const QSize fit = hasBox(w) ? fitTo(w.drawnFor(page, img.size(), *sc, known), img.size(), false) : img.size();
     if (fit != img.size()) img = img.scaled(fit, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     const QImage::Format f = img.format();
-    if (f == QImage::Format_RGBA8888_Premultiplied || (w.webtoon && (f == QImage::Format_RGB888 || f == QImage::Format_Grayscale8)) || (!w.webtoon && f == QImage::Format_RGBA8888)) return w.webtoon ? img : finish(img);
+    if (f == QImage::Format_RGBA8888_Premultiplied || (w.webtoon && (f == QImage::Format_RGB888 || f == QImage::Format_Grayscale8)) || (!w.webtoon && f == QImage::Format_RGBA8888)) return finish(img);
     if (img.hasAlphaChannel()) img = img.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     else img = img.convertToFormat(w.webtoon ? QImage::Format_RGB888 : QImage::Format_RGBA8888);
-    return w.webtoon ? img : finish(img);
+    return finish(img);
 }
 
 QVector<int> order(int c, int n) {   // the current page, then three forward to one back
@@ -257,7 +261,11 @@ QSizeF Want::drawn(int page, QSize nat) const {
 }
 
 QSizeF Want::drawnFor(int page, QSize nat, const Scanned &sc, bool known) const {
-    if (webtoon || !crop || !sc.done || sc.box.isNull()) return drawn(page, nat);
+    if (webtoon) {   // the whole page as wide as its crop fills the strip
+        const double dw = strip * dpr / (crop && sc.done && !sc.strip.isNull() ? sc.strip.width() : 1.0);
+        return {dw, dw * nat.height() / nat.width()};
+    }
+    if (!crop || !sc.done || sc.box.isNull()) return drawn(page, nat);
     const auto it = need.constFind(page);
     if (known && it != need.cend()) return *it;
     // Reader.alone: the crop fit alone, and the whole page drawn so its crop fills that.
@@ -266,7 +274,7 @@ QSizeF Want::drawnFor(int page, QSize nat, const Scanned &sc, bool known) const 
 }
 
 Lv Want::levelsFor(int page, const Scanned &sc, bool known) const {
-    if (webtoon) return {};
+    if (webtoon) return levels && sc.done ? sc.stripLevels : Lv{};
     const auto it = lv.constFind(page);
     if (known && it != lv.cend()) return *it;
     return levels && sc.done ? sc.levels : Lv{};
@@ -390,10 +398,10 @@ Want PageSurface::want() const { QMutexLocker l(&m_wantMu); return m_want; }
 void PageSurface::refreshWant() {
     Want w;
     w.dpr = window() ? window()->effectiveDevicePixelRatio() : 1.0;
-    w.strip = m_stripW; w.webtoon = m_webtoon;
+    w.strip = stripW(); w.webtoon = m_webtoon;
     if (m_layout.isEmpty()) { w.boxW = width(); w.boxH = height(); }
     else { w.fit = m_fit; w.boxW = m_boxW; w.boxH = m_boxH; w.zoom = m_zoom; }
-    w.crop = m_crop && !m_webtoon; w.levels = m_levels && !m_webtoon;
+    w.crop = m_crop; w.levels = m_levels;
     for (const Placed &p : std::as_const(m_layout)) {
         if (p.part.width() > 0 && p.part.height() > 0) w.need.insert(p.page, QSizeF(p.rect.width() / p.part.width() * w.dpr, p.rect.height() / p.part.height() * w.dpr));
         w.lv.insert(p.page, p.levels);
@@ -404,37 +412,56 @@ void PageSurface::refreshWant() {
 
 void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
     close();
+    ++m_session;
     m_chapter = chapter; m_pages = pages; m_webtoon = webtoon;
     m_current = qBound(0, startPage, qMax(0, pages - 1));
     m_slots.resize(pages);
+    m_spots.fill(Spot{}, webtoon ? pages : 0);
     m_adopted = false;
-    if (!webtoon && m_ahead.chapter == chapter && m_ahead.page == m_current && !m_ahead.img.isNull()) {
+    if (m_ahead.chapter == chapter && m_ahead.page == m_current && m_ahead.webtoon == webtoon && !m_ahead.img.isNull()) {
         Slot &s = m_slots[m_current];
         s.natural = m_ahead.natural; s.jpeg = m_ahead.jpeg; s.scan = m_ahead.scan; s.baked = m_ahead.baked;
-        s.decoded = m_ahead.img.size(); s.state = Slot::Ready; s.epoch = ++m_epochSeq;
-        Tile t; t.id = m_nextId++; t.rows = s.decoded.height(); t.texW = s.decoded.width(); t.texH = s.decoded.height(); t.handed = true;
-        s.tiles.append(t);
-        m_create.append({t.id, m_ahead.img, 0, t.rows, 0});
+        s.epoch = ++m_epochSeq;
+        take(s, m_ahead.img);
         m_adopted = true;
     }
     if (m_ahead.chapter == chapter) preload(-1, -1);
     m_open = true; m_scrollY = 0; m_fetches = m_decodes = 0;
+    QQuickItem *flick = parentItem();
+    m_handed = webtoon && flick && flick->metaObject()->indexOfProperty("contentY") >= 0;
+    if (m_handed) {
+        m_cFollow = connect(flick, SIGNAL(contentYChanged()), this, SLOT(follow()));
+        m_scrollY = flick->property("contentY").toReal();
+    }
     m_render->waiting = true;
     refreshWant(); layout();
-    if (webtoon) { m_scrollY = m_tops.value(m_current); emit scrollYChanged(); }
+    if (webtoon && !m_handed) { m_scrollY = m_spots.value(m_current).y; emit scrollYChanged(); }
     emit openChanged(); emit pageChanged();
     plan(); update();
 }
 
 void PageSurface::close() {
     for (int i = 0; i < m_slots.size(); ++i) dropSlot(i);
-    m_slots.clear(); m_tops.clear(); m_layout.clear(); m_open = false; m_pages = 0; m_contentH = 0;
+    disconnect(m_cFollow);
+    m_slots.clear(); m_spots.clear(); m_layout.clear(); m_open = false; m_handed = false; m_pages = 0; m_contentH = 0;
     update();
+}
+
+void PageSurface::follow() {
+    if (m_handed && parentItem()) setScrollY(parentItem()->property("contentY").toReal());
+}
+
+void PageSurface::placeStrip(int session, int page, qreal y, qreal height) {
+    if (!m_open || !m_handed || session != m_session || page < 0 || page >= m_pages) return;
+    Spot &sp = m_spots[page];
+    if (sp.y == y && sp.h == height) return;
+    sp.y = y; sp.h = height;
+    plan(); update();
 }
 
 void PageSurface::goTo(int page) {
     if (!m_open || page < 0 || page >= m_pages || page == m_current) return;
-    if (m_webtoon) { setScrollY(m_tops.value(page)); return; }
+    if (m_webtoon) { if (!m_handed) setScrollY(m_spots.value(page).y); return; }
     m_current = page;
     if (!m_layout.isEmpty()) { m_layout.clear(); refreshWant(); }
     if (m_slots[page].state == Slot::Failed) m_slots[page].state = Slot::Idle;
@@ -492,15 +519,15 @@ void PageSurface::preload(int chapter, int page) {
                 w.need.clear(); w.lv.clear();   // those are this chapter's pages
                 QSize natural = nat; bool jpeg = false; QString err; Scanned sc; Lv baked;
                 const QImage img = decode(bytes, w, page, &sc, &natural, &jpeg, &baked, &err);
-                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, sc, baked); }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, w.webtoon, sc, baked); }, Qt::QueuedConnection);
             });
         });
     }, Qt::QueuedConnection);
 }
 
-void PageSurface::aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, const Scanned &sc, Lv baked) {
+void PageSurface::aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked) {
     if (epoch != m_ahead.epoch || img.isNull()) return;
-    m_ahead.img = img; m_ahead.natural = natural; m_ahead.jpeg = jpeg; m_ahead.scan = sc; m_ahead.baked = baked;
+    m_ahead.img = img; m_ahead.natural = natural; m_ahead.jpeg = jpeg; m_ahead.webtoon = webtoon; m_ahead.scan = sc; m_ahead.baked = baked;
     m_ahead.live.reset();
     emit preloaded(m_ahead.chapter, m_ahead.page, natural.width(), natural.height(), sc.qml);
 }
@@ -523,13 +550,15 @@ void PageSurface::setStripWidth(qreal w) {
 }
 
 void PageSurface::setScrollY(qreal y) {
-    y = qBound<qreal>(0, y, qMax<qreal>(0, m_contentH - height()));
-    if (qFuzzyCompare(y + 1, m_scrollY + 1)) return;
+    if (!m_handed) y = qBound<qreal>(0, y, qMax<qreal>(0, m_contentH - height()));
+    if (y == m_scrollY) return;
     m_scrollY = y; emit scrollYChanged();
     if (m_open && m_webtoon) {
-        int cur = 0;
-        while (cur + 1 < m_tops.size() && m_tops[cur + 1] <= y + height() / 2) ++cur;
-        if (cur != m_current) { m_current = cur; emit pageChanged(); }
+        if (!m_handed) {   // the reader tracks the page of a strip it lays out
+            int cur = 0;
+            while (cur + 1 < m_spots.size() && m_spots[cur + 1].y <= y + height() / 2) ++cur;
+            if (cur != m_current) { m_current = cur; emit pageChanged(); }
+        }
         plan(); update();
     }
 }
@@ -555,15 +584,28 @@ void PageSurface::itemChange(ItemChange c, const ItemChangeData &d) {
 // ---- planning (GUI thread) ----
 
 qreal PageSurface::pageH(int i) const {
+    if (m_handed) return m_spots[i].h;
     const QSize n = m_slots[i].natural;
-    return n.isValid() && n.width() > 0 ? m_stripW * n.height() / n.width() : m_stripW * 1.4;
+    const QRectF p = partOf(i);
+    return n.isValid() && n.width() > 0 ? m_stripW * n.height() * p.height() / (n.width() * p.width()) : m_stripW * 1.4;
+}
+
+QRectF PageSurface::partOf(int i) const {
+    const Scanned &sc = m_slots[i].scan;
+    return m_crop && sc.done && !sc.strip.isNull() ? sc.strip : QRectF(0, 0, 1, 1);
+}
+
+QRectF PageSurface::tileAt(int i, const Tile &t) const {
+    const Slot &s = m_slots[i];
+    const QRectF p = partOf(i);
+    const qreal f = pageH(i) / (s.decoded.height() * p.height());
+    return QRectF((width() - stripW()) / 2, m_spots[i].y + (t.y0 - p.y() * s.decoded.height()) * f, stripW(), t.rows * f);
 }
 
 void PageSurface::layout() {
-    if (!m_webtoon) return;
-    m_tops.resize(m_pages);
+    if (!m_webtoon || m_handed) return;
     qreal y = 0;
-    for (int i = 0; i < m_pages; ++i) { m_tops[i] = y; y += pageH(i); }
+    for (int i = 0; i < m_pages; ++i) { m_spots[i] = Spot{y, pageH(i)}; y += m_spots[i].h; }
     if (y != m_contentH) { m_contentH = y; emit contentHeightChanged(); }
 }
 
@@ -591,7 +633,7 @@ bool PageSurface::inView(int i) const {
         for (const Placed &p : m_layout) if (p.page == i) return true;
         return false;
     }
-    return i < m_tops.size() && m_tops[i] < m_scrollY + height() && m_tops[i] + pageH(i) > m_scrollY;
+    return i < m_spots.size() && m_spots[i].h >= 0 && m_spots[i].y < m_scrollY + height() && m_spots[i].y + m_spots[i].h > m_scrollY;
 }
 
 // The decode no longer answers the want (the DPR, the window, the fit or the zoom changed). Paged: a decode that
@@ -599,15 +641,15 @@ bool PageSurface::inView(int i) const {
 static bool stale(const Slot &s, const Want &w, int page) {
     if (s.state != Slot::Ready) return false;
     const QSize f = fitFor(w, page, s.natural, s.jpeg, s.scan), d = s.decoded;
-    if (w.webtoon) return d != f;
     if ((w.crop || w.levels) && !s.scan.done) return true;
     if (w.levelsFor(page, s.scan, true) != s.baked) return true;
+    if (w.webtoon) return d != f;
     return d.width() < f.width() - 1 || d.height() < f.height() - 1 || qint64(d.width()) * d.height() * 4 > qint64(f.width()) * f.height() * 9;
 }
 
 void PageSurface::plan() {
     if (!m_open || !window() || width() <= 0 || height() <= 0) return;
-    if (m_webtoon && m_stripW <= 0) return;
+    if (m_webtoon && stripW() <= 0) return;
     m_webtoon ? planStrip() : planPaged();
 }
 
@@ -670,8 +712,8 @@ void PageSurface::planStrip() {
     }
     for (int i = 0; i < m_pages; ++i) {
         Slot &s = m_slots[i];
-        const qreal top = m_tops[i], bot = top + pageH(i);
-        if (bot <= z0 - H || top >= z1 + H) {   // out of range with a viewport of hysteresis
+        const qreal top = m_spots[i].y, bot = top + pageH(i);
+        if (m_spots[i].h < 0 || bot <= z0 - H || top >= z1 + H) {   // no place, or out of range with a viewport of hysteresis
             if ((s.state != Slot::Idle && s.state != Slot::Failed) || !s.tiles.isEmpty() || !s.src.isNull()) dropSlot(i);
             continue;
         }
@@ -681,11 +723,11 @@ void PageSurface::planStrip() {
             if (vis || (viewReady && inflight < kMaxFetch)) { startSlot(i, vis); ++inflight; }
         }
         if (s.state != Slot::Ready) continue;
-        const qreal f = m_stripW / s.decoded.width();
         QVector<int> which;
         for (int k = 0; k < s.tiles.size(); ++k) {
             Tile &t = s.tiles[k];
-            const qreal tt = top + t.y0 * f, tb = tt + t.rows * f;
+            const QRectF at = tileAt(i, t);
+            const qreal tt = at.top(), tb = at.bottom();
             if (tb > z0 && tt < z1) { if (!t.handed && !t.building) which.append(k); }
             else if (t.handed && (tb <= z0 - H || tt >= z1 + H)) { m_drop.append(t.id); t.handed = false; t.id = 0; }
         }
@@ -769,11 +811,11 @@ void PageSurface::sized(int i, int epoch, QSize natural) {
     s.natural = natural;
     // The reader lays the page out at its real size: the layout that comes back is in place before the decode lands.
     emit pageSized(i, natural.width(), natural.height());
-    if (!m_webtoon) return;
+    if (!m_webtoon || m_handed) return;   // the reader sizes the page's delegate, and the strip moves it
     const qreal delta = pageH(i) - oldH;
     layout();
     // A page above the view that changes size would push the view: carry the scroll with it.
-    if (delta != 0 && i + 1 < m_tops.size() && m_tops[i + 1] - delta <= m_scrollY) { m_scrollY += delta; emit scrollYChanged(); }
+    if (delta != 0 && i + 1 < m_spots.size() && m_spots[i + 1].y - delta <= m_scrollY) { m_scrollY += delta; emit scrollYChanged(); }
     plan(); update();
 }
 
@@ -786,7 +828,17 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
     Slot &s = m_slots[i];
     dropTiles(s);   // a re-decode replaces the old tiles
     const bool scanned = sc.done && !s.scan.done;
-    s.jpeg = jpeg; s.decoded = img.size(); s.state = Slot::Ready; s.scan = sc; s.baked = baked;
+    s.jpeg = jpeg; s.scan = sc; s.baked = baked;
+    take(s, img);
+    // ReaderView lays the page out with its crop now, inside this call: the frame that first draws it has both.
+    if (scanned) emit pageScanned(i, sc.qml);
+    plan();
+    update();
+}
+
+// The slot holds img: a page is one texture now; a strip is cut into slabs as they near the view.
+void PageSurface::take(Slot &s, const QImage &img) {
+    s.decoded = img.size(); s.state = Slot::Ready;
     if (m_webtoon) {
         s.src = img;
         for (int y = 0; y < img.height(); y += kSlab) {
@@ -799,15 +851,11 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
         s.tiles.append(t);
         m_create.append({t.id, img, 0, t.rows, 0});
     }
-    // ReaderView lays the page out with its crop now, inside this call: the frame that first draws it has both.
-    if (scanned) emit pageScanned(i, sc.qml);
-    plan();
-    update();
 }
 
 void PageSurface::look() {
     emit lookChanged();
-    if (!m_open || m_webtoon) return;
+    if (!m_open) return;
     refreshWant(); plan(); update();
 }
 
@@ -854,10 +902,9 @@ bool PageSurface::pageShown(int n) const {
     // Paged: a page decoding again for a new size still shows its old texture.
     if (!m_webtoon) return !s.tiles.isEmpty() && tileUp(s.tiles[0]);
     if (s.state != Slot::Ready || s.tiles.isEmpty()) return false;
-    const qreal f = m_stripW / s.decoded.width(), top = m_tops[n];
     for (const Tile &t : s.tiles) {
-        const qreal tt = top + t.y0 * f, tb = tt + t.rows * f;
-        if (tb > m_scrollY && tt < m_scrollY + height() && !tileUp(t)) return false;
+        const QRectF at = tileAt(n, t);
+        if (at.bottom() > m_scrollY && at.top() < m_scrollY + height() && !tileUp(t)) return false;
     }
     return true;
 }
@@ -870,10 +917,9 @@ int PageSurface::blankInView() const {
         const Slot &s = m_slots[i];
         if (!m_webtoon) { blank += s.tiles.isEmpty() || !tileUp(s.tiles[0]); continue; }
         if (s.state != Slot::Ready || s.tiles.isEmpty()) { ++blank; continue; }
-        const qreal f = m_webtoon ? m_stripW / s.decoded.width() : 0, top = m_webtoon ? m_tops[i] : 0;
         for (const Tile &t : s.tiles) {
-            const bool vis = !m_webtoon || (top + (t.y0 + t.rows) * f > m_scrollY && top + t.y0 * f < m_scrollY + height());
-            if (vis && !tileUp(t)) ++blank;
+            const QRectF at = tileAt(i, t);
+            if (at.bottom() > m_scrollY && at.top() < m_scrollY + height() && !tileUp(t)) ++blank;
         }
     }
     return blank;
@@ -956,14 +1002,14 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         }
         if (all) m_render->waiting = false;
     } else {
-        for (int i = 0; i < m_slots.size() && i < m_tops.size(); ++i) {
+        for (int i = 0; i < m_slots.size() && i < m_spots.size(); ++i) {
             const Slot &s = m_slots[i];
-            const qreal top = m_tops[i];
             if (s.state != Slot::Ready || !inView(i)) continue;
-            const qreal f = m_stripW / s.decoded.width();
+            const QRectF p = partOf(i);
             for (const Tile &t : s.tiles) {
-                const qreal y = top + t.y0 * f - m_scrollY, h = t.rows * f;
-                if (y < height() && y + h > 0 && tileUp(t)) show.append({t.id, QRectF((width() - m_stripW) / 2, y, m_stripW, h), QRectF()});
+                const QRectF at = tileAt(i, t).translated(0, -m_scrollY);
+                if (at.top() < height() && at.bottom() > 0 && tileUp(t))
+                    show.append({t.id, at, QRectF(p.x() * t.texW, t.pad, p.width() * t.texW, t.rows)});
             }
         }
     }
