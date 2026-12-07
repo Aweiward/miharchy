@@ -163,7 +163,7 @@
       "native": true
     },
     {
-      "max": 8,
+      "max": 4,
       "of": "worst",
       "native": true
     }
@@ -203,7 +203,7 @@
       "native": true
     },
     {
-      "max": 8,
+      "max": 4,
       "of": "worst",
       "native": true
     }
@@ -243,7 +243,7 @@
       "native": true
     },
     {
-      "max": 8,
+      "max": 4,
       "of": "worst",
       "native": true
     }
@@ -483,6 +483,99 @@
     },
     {
       "max": 350,
+      "of": "worst"
+    }
+  ],
+  "paged-ltr-2000w.turns.burst.p99": [
+    {
+      "max": 2,
+      "native": true
+    },
+    {
+      "max": 5,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-ltr-2000w.turns.sweep.p99": [
+    {
+      "max": 2,
+      "native": true
+    },
+    {
+      "max": 5,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-rtl-2000w.turns.burst.p99": [
+    {
+      "max": 2,
+      "native": true
+    },
+    {
+      "max": 5,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-rtl-2000w.turns.sweep.p99": [
+    {
+      "max": 2,
+      "native": true
+    },
+    {
+      "max": 5,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-vertical-2000w.turns.burst.p99": [
+    {
+      "max": 2,
+      "native": true
+    },
+    {
+      "max": 5,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-vertical-2000w.turns.sweep.p99": [
+    {
+      "max": 2,
+      "native": true
+    },
+    {
+      "max": 5,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-ltr-2000.open.ms": [
+    {
+      "max": 201
+    },
+    {
+      "max": 221,
+      "of": "worst"
+    }
+  ],
+  "strip-2000.open.ms": [
+    {
+      "max": 85
+    },
+    {
+      "max": 126,
+      "of": "worst"
+    }
+  ],
+  "paged-ltr-2000.rss.all.core.max": [
+    {
+      "max": 520000
+    },
+    {
+      "max": 540000,
       "of": "worst"
     }
   ]
