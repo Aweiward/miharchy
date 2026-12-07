@@ -675,7 +675,7 @@ function slots(r) {
   return out
 }
 
-// The chapter the native page surface (MIHARCHY_NATIVE_PAGES) draws in
+// The chapter the native page surface (ReaderView.pageSurface) draws in
 // place of the pager's or the strip's images, in every mode: { chapter, count }, or
 // null where the images draw. It fetches /api/page/<chapter>/<n> from core
 // itself, so every page must be that URL on config's core. The same object

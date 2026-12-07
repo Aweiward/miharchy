@@ -13,6 +13,7 @@
 # Quickshell's root is shell/, beside window/: Qt caches the compiled QML only
 # of code outside the root (shell/shell.qml).
 qs="$(dirname "$(dirname "$(readlink -f "$0")")")/shell"
+. "$(dirname "$(readlink -f "$0")")/native.sh"
 
 # $1 is made 0700 if missing, and must be the user's own real directory.
 private_dir() {
@@ -28,6 +29,13 @@ private_dir() {
 qml_cache() {
   [ -n "$XDG_RUNTIME_DIR" ] && private_dir "$XDG_RUNTIME_DIR/miharchy" || return 0
   export QML_DISK_CACHE_PATH="$XDG_RUNTIME_DIR/miharchy/qmlcache"
+}
+
+# What a new window starts with: the QML cache, and the native page surface
+# where Setup built it (native.sh).
+window_env() {
+  qml_cache
+  native_pages "$HOME/.local/share/miharchy/native/qml"
 }
 
 # Every Quickshell window has class org.quickshell, so the pid of this config's
@@ -93,7 +101,7 @@ if [ "$1" = peek ] || [ "$1" = peek-next ] || [ "$1" = peek-open ]; then
   [ "$1" = peek-next ] && peek=next
   [ "$1" = peek-open ] && peek="$2 $3"
   [ "$1" = peek-open ] && [ "$4" = core ] && peek="$2 $3 core"
-  qml_cache
+  window_env
   MIHARCHY_PEEK=$peek setsid -f quickshell -n -p "$qs" >/dev/null 2>&1
   i=0
   until address; do
@@ -129,5 +137,5 @@ elif [ "$1" = open-updates ]; then
   shift
 fi
 focus && exit 0
-qml_cache
+window_env
 exec quickshell -n -p "$qs" "$@"

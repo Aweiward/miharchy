@@ -100,9 +100,9 @@ Rectangle {
   readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual].join() : ""
   onPlaceKeyChanged: if (shown) Qt.callLater(pager.place)
 
-  // The native page surface (MIHARCHY_NATIVE_PAGES=1 and the MiharchyNative
-  // module on QML_IMPORT_PATH), or null: the pager's images then draw every
-  // page. Paged, it sits in the pager's content, so the pager scrolls and
+  // The native page surface (the MiharchyNative module, which Setup builds
+  // and window/native.sh puts on QML_IMPORT_PATH), or null: the pager's
+  // images then draw every page, as MIHARCHY_NATIVE_PAGES=0 asks. Paged, it sits in the pager's content, so the pager scrolls and
   // pans it, and draws what view.shown lays out. In the strip it sits over
   // the strip's pages, which hold no image: each page's delegate places it
   // (placeStrip) and the surface follows the strip's scroll. Where it draws
@@ -204,7 +204,7 @@ Rectangle {
     console.log("miharchy: native pages on")
   }
 
-  Component.onCompleted: if (Quickshell.env("MIHARCHY_NATIVE_PAGES") === "1") loadSurface()
+  Component.onCompleted: if (Quickshell.env("MIHARCHY_NATIVE_PAGES") !== "0") loadSurface()
 
   function sized(url, w, h) {
     var s = pageSizes[url]
