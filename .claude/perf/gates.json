@@ -468,6 +468,21 @@
       "native": true
     }
   ],
+  "strip-slices-41500-2000s.stripScroll.blankFrames": {
+    "max": 0,
+    "of": "worst",
+    "native": true
+  },
+  "strip-slices-41500-2000s.stripScroll.blankSamples": {
+    "max": 0,
+    "of": "worst",
+    "native": true
+  },
+  "strip-slices-41500-2000s.stripScroll.scrollFetches": {
+    "min": 30,
+    "of": "worst",
+    "native": true
+  },
   "coldstart-2000w.coldstart.firstFrame": [
     {
       "max": 320
