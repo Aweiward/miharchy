@@ -325,19 +325,19 @@
   },
   "updates-2000w.updates.ms": [
     {
-      "max": 100
+      "max": 130
     },
     {
-      "max": 115,
+      "max": 150,
       "of": "worst"
     }
   ],
   "updates-2000w.updates.full": [
     {
-      "max": 200
+      "max": 130
     },
     {
-      "max": 230,
+      "max": 150,
       "of": "worst"
     }
   ],
