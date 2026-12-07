@@ -45,7 +45,7 @@ Rectangle {
   // The settings panel (s) and its cursor.
   property bool panelOpen: false
   property int panelCursor: 0
-  readonly property var panelRows: reader ? Reader.panelRows(reader, values) : []
+  readonly property var panelRows: reader && panelOpen ? Reader.panelRows(reader, values) : []
   // No default route, checked as each chapter loads: the transition page
   // then warns of a chapter not downloaded.
   property bool offline: false
