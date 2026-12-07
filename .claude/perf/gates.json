@@ -226,14 +226,36 @@
   },
   "updates-2000w.updates.ms": [
     {
-      "max": 1500
+      "max": 100
     },
     {
-      "max": 1500,
+      "max": 115,
+      "of": "worst"
+    }
+  ],
+  "updates-2000w.updates.full": [
+    {
+      "max": 200
+    },
+    {
+      "max": 230,
       "of": "worst"
     }
   ],
   "updates-2000w.updates.rows": {
+    "min": 1,
+    "of": "worst"
+  },
+  "updates-226.updates.ms": [
+    {
+      "max": 163
+    },
+    {
+      "max": 163,
+      "of": "worst"
+    }
+  ],
+  "updates-226.updates.rows": {
     "min": 1,
     "of": "worst"
   },
