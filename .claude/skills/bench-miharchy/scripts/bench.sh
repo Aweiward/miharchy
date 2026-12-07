@@ -10,7 +10,8 @@
 #                                         (and shell/, the Quickshell root, of a tree that has one)
 # Qt's compiled-QML cache is the label's own dir (BENCH_QML_CACHE, default $TMPROOT/qmlcache/<label>), never
 # ~/.cache/quickshell. It fills during rep 0, so reps 1.. start warm; BENCH_CACHE=empty empties it before every rep,
-# so each rep is a first launch.
+# so each rep is a first launch. The window's other caches (Qt's pipeline cache, Mesa's shaders, fontconfig) live under
+# the label's home and stay warm in both modes, as a user's are shared with their desktop shell.
 # Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
 # Each run holds $BENCH/.lock, so two runs never share the machine: wrap builds and test suites in
 #   flock ~/.cache/miharchy-bench/.lock <command>
@@ -197,7 +198,7 @@ PY
       cpid=$(cat "$run/core/pid")
       t0=$(date +%s%3N)
       # shellcheck disable=SC2086
-      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
+      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_CACHE_HOME="$home/.cache" XDG_STATE_HOME="$home/.local/state" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
         QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
         timeout 300 quickshell -p "$qsroot" > "$run/window.log" 2>&1 9>&- &
       tpid=$!
