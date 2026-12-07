@@ -356,17 +356,24 @@ void RenderSide::beforeRendering(QQuickWindow *w) {
     auto *rhi = static_cast<QRhi *>(ri->getResource(w, QSGRendererInterface::RhiResource));
     auto *sc = static_cast<QRhiSwapChain *>(ri->getResource(w, QSGRendererInterface::RhiSwapchainResource));
     QRhiCommandBuffer *cb = sc ? sc->currentFrameCommandBuffer() : nullptr;   // CommandListResource is the native list, null on OpenGL
-    if (rhi && cb) {
-        QRhiResourceUpdateBatch *u = rhi->nextResourceUpdateBatch();
-        for (const Commit &c : std::as_const(commit))
-            if (c.tex) u->uploadTexture(c.tex, QRhiTextureUploadDescription({QRhiTextureUploadEntry(0, 0, QRhiTextureSubresourceUploadDescription(c.img))}));
-        cb->resourceUpdate(u);
+    // A tile is up only once its upload is recorded. Without a command buffer, a texture of ours keeps its commit for
+    // the next frame; a commit with no texture is the software path's, which Qt made and uploads itself.
+    QRhiResourceUpdateBatch *u = rhi && cb ? rhi->nextResourceUpdateBatch() : nullptr;
+    QVector<quint64> ids;
+    QVector<Commit> kept;
+    for (const Commit &c : std::as_const(commit)) {
+        if (c.tex && !u) { kept.append(c); continue; }
+        if (c.tex) u->uploadTexture(c.tex, QRhiTextureUploadDescription({QRhiTextureUploadEntry(0, 0, QRhiTextureSubresourceUploadDescription(c.img))}));
+        ids.append(c.id);
     }
+    if (u) cb->resourceUpdate(u);
+    commit = kept;
     QMutexLocker l(&mu);
-    for (const Commit &c : std::as_const(commit)) up.insert(c.id);
-    commit.clear();
-    // The page that is waited for may be showable now. Nothing else needs a frame here: the upload itself rode one.
-    if (owner && waiting.load()) QMetaObject::invokeMethod(owner, [o = owner] { o->update(); }, Qt::QueuedConnection);
+    for (quint64 id : std::as_const(ids)) up.insert(id);
+    if (!owner) return;
+    // A kept commit needs a frame to upload in. The page that is waited for may be showable now. Nothing else needs a
+    // frame here: the upload itself rode one.
+    if (!kept.isEmpty() || (!ids.isEmpty() && waiting.load())) QMetaObject::invokeMethod(owner, [o = owner] { o->update(); }, Qt::QueuedConnection);
 }
 
 // ---- PageSurface ----
