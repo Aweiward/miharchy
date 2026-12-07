@@ -68,6 +68,16 @@ fun pinMallocThresholds() {
 /** How many JPEG covers libturbojpeg decoded; a test reads it to see the fast path ran. */
 internal val turboJpegDecodes = AtomicLong()
 
+/**
+ * The most native memory one scaled turbojpeg decode may take (w*h*3). The largest cover the bench fixtures hold is 2880x4096,
+ * 35 MB undownscaled; 64 MiB is nearly twice that. A cover over it, by what its header claims, decodes through ImageIO, which
+ * subsamples on the heap, instead: the header comes from a source's server, and native memory sits outside -Xmx.
+ */
+private const val TURBO_MAX_BYTES = 64L shl 20
+
+/** How many JPEG covers turbojpeg refused for claiming a decode over [TURBO_MAX_BYTES]; a test reads it to see the cap held. */
+internal val turboJpegRefusals = AtomicLong()
+
 /** libturbojpeg's tj3 calls by name, and its DCT scaling factors as num to denom; null when the library or a symbol is missing. */
 private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by lazy {
     try {
@@ -94,7 +104,7 @@ private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by laz
 
 /**
  * A JPEG file decoded by libturbojpeg straight to the smallest DCT scale still [width] wide, or null on any trouble
- * (no library, not a JPEG it likes, CMYK, a tj3 error): the caller then falls back to ImageIO. The file is read into
+ * (no library, not a JPEG it likes, CMYK, a tj3 error, a decode over [TURBO_MAX_BYTES]): the caller then falls back to ImageIO. The file is read into
  * native memory, not onto the heap. Each call makes its own tjhandle, which is not thread-safe, and the covers shrink
  * on threads of their own; init is microseconds.
  */
@@ -123,7 +133,8 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
                 if (tj.getValue("tj3SetScalingFactor").invoke(handle, factor) as Int != 0) return null
                 val w = (full * num + denom - 1) / denom
                 val h = (tall * num + denom - 1) / denom
-                val pixels = arena.allocate(Math.multiplyExact(Math.multiplyExact(w, h), 3).toLong())
+                if (w.toLong() * h * 3 > TURBO_MAX_BYTES) { turboJpegRefusals.incrementAndGet(); return null }
+                val pixels = arena.allocate(w.toLong() * h * 3)
                 if (tj.getValue("tj3Decompress8").invoke(handle, jpeg, length, pixels, 0, 1) as Int != 0) return null // pitch 0, TJPF_BGR
                 val img = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
                 MemorySegment.copy(pixels, JAVA_BYTE, 0, (img.raster.dataBuffer as DataBufferByte).data, 0, w * h * 3)
