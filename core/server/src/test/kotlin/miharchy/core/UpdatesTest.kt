@@ -223,6 +223,26 @@ class UpdatesTest {
         }
     }
 
+    /** The chapters are read in ranges of manga ids at once: they join in the order one query gives them, with a range or two empty. */
+    @Test
+    fun theUpdateListJoinsItsRangesInOrder() = runBlocking {
+        val work = Files.createTempDirectory("update-list-ranges")
+        Database(work.resolve("core.db")).use { db ->
+            val mangas = (0 until 11).map { manga(db, "M$it", read = 0, unread = 3) }
+            db.run { c ->
+                c.update("UPDATE chapter SET remote_date_upload = 1700000300000, state_date_fetch = 1700000500100")
+                c.update("UPDATE manga SET user_favorite_at = NULL WHERE id IN (?, ?)", mangas[3], mangas[4])
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                val got = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.map { it.jsonObject }
+                val want = db.run { c -> chapterRows(c, "${among("ch.manga_id")} AND ch.remote_date_upload > ?", idList(mangas - setOf(mangas[3], mangas[4])), 1_650_000_000_000L) }
+                assertEquals(27, got.size)
+                assertEquals(want.map { it["id"] }, got.map { it["id"] })
+                assertEquals(want.map { it["sourceOrder"] }, got.map { it["sourceOrder"] })
+            }
+        }
+    }
+
     /** SQLite writes the chapters' JSON: a name or a scanlator with quotes, control characters, DEL, line separators or emoji reads back as it was stored. */
     @Test
     fun theUpdateListKeepsOddNamesAndScanlators() = runBlocking {
