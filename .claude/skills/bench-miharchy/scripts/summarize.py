@@ -2,7 +2,8 @@
 """Medians and ranges of each label's bench runs, side by side.
   summarize.py <label> [<label> ...] [--gate gates.json]
 Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenario dir>.<metric>" to a rule
-{"max": n} or {"min": n}, on the reps' median, or on their worst with "of": "worst", or to a list of rules. A gate the
+{"max": n} or {"min": n}, on the reps' median, or on their worst with "of": "worst", or to a list of rules. A rule with
+"native": true judges only runs the native page surface drew (BENCH_NATIVE=1) and skips the QML page view's. A gate the
 after label (or the only label) breaks exits 1. So does a run whose core waited 50 ms or more on one fsync while the
 window ran (fsync.window; fsync.max in a run from before it): that flush can land in a measured window, so the run
 measures the disk, not the change. A slow fsync before the window started is printed as a note."""
@@ -104,6 +105,8 @@ def main():
             scen, metric = key.split(".", 1)
             a = agg(last.get(scen, []), metric)
             for rule in rules if isinstance(rules, list) else [rules]:
+                if rule.get("native") and not all(r["_native"] for r in last.get(scen, [])):
+                    continue
                 worst = rule.get("of") == "worst"
                 if a["n"] == 0:
                     failed.append(f"{key}: no data")

@@ -1,37 +1,37 @@
 {
   "coldstart-2000w.coldstart.covers": [
     {
-      "max": 1200
+      "max": 950
     },
     {
-      "max": 1400,
+      "max": 1000,
       "of": "worst"
     }
   ],
   "coldstart-2000w.coldstart.rows": [
     {
-      "max": 900
+      "max": 600
     },
     {
-      "max": 1100,
+      "max": 650,
       "of": "worst"
     }
   ],
   "coldstart-5000w.coldstart.covers": [
     {
-      "max": 1500
+      "max": 1150
     },
     {
-      "max": 1700,
+      "max": 1200,
       "of": "worst"
     }
   ],
   "coldstart-5000w.coldstart.rows": [
     {
-      "max": 1250
+      "max": 800
     },
     {
-      "max": 1400,
+      "max": 850,
       "of": "worst"
     }
   ],
@@ -41,10 +41,10 @@
   },
   "library-scroll-2000w.libraryScroll.interval.p99": [
     {
-      "max": 11
+      "max": 10.5
     },
     {
-      "max": 13,
+      "max": 11,
       "of": "worst"
     }
   ],
@@ -63,10 +63,10 @@
   },
   "library-scroll-5000w.libraryScroll.interval.p99": [
     {
-      "max": 12
+      "max": 10.5
     },
     {
-      "max": 14,
+      "max": 11,
       "of": "worst"
     }
   ],
@@ -86,6 +86,15 @@
     {
       "max": 200,
       "of": "worst"
+    },
+    {
+      "max": 60,
+      "native": true
+    },
+    {
+      "max": 90,
+      "of": "worst",
+      "native": true
     }
   ],
   "opentrace-webtoon-2000w.opentrace.shown": [
@@ -95,6 +104,15 @@
     {
       "max": 140,
       "of": "worst"
+    },
+    {
+      "max": 65,
+      "native": true
+    },
+    {
+      "max": 90,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-ltr-2000w.rss.phases.sweep.rss.max": [
@@ -117,6 +135,15 @@
     {
       "max": 18,
       "of": "worst"
+    },
+    {
+      "max": 7,
+      "native": true
+    },
+    {
+      "max": 10,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-ltr-2000w.turns.paced.max": {
@@ -130,6 +157,15 @@
     {
       "max": 16,
       "of": "worst"
+    },
+    {
+      "max": 1.5,
+      "native": true
+    },
+    {
+      "max": 8,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-rtl-2000w.turns.jank.paced.p99": [
@@ -139,6 +175,15 @@
     {
       "max": 19,
       "of": "worst"
+    },
+    {
+      "max": 7,
+      "native": true
+    },
+    {
+      "max": 10,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-rtl-2000w.turns.paced.max": {
@@ -152,6 +197,15 @@
     {
       "max": 16,
       "of": "worst"
+    },
+    {
+      "max": 1.5,
+      "native": true
+    },
+    {
+      "max": 8,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-vertical-2000w.turns.jank.paced.p99": [
@@ -161,6 +215,15 @@
     {
       "max": 23,
       "of": "worst"
+    },
+    {
+      "max": 7,
+      "native": true
+    },
+    {
+      "max": 10,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-vertical-2000w.turns.paced.max": {
@@ -174,6 +237,15 @@
     {
       "max": 16,
       "of": "worst"
+    },
+    {
+      "max": 1.5,
+      "native": true
+    },
+    {
+      "max": 8,
+      "of": "worst",
+      "native": true
     }
   ],
   "strip-2000w.open.ms": [
@@ -183,6 +255,15 @@
     {
       "max": 150,
       "of": "worst"
+    },
+    {
+      "max": 65,
+      "native": true
+    },
+    {
+      "max": 70,
+      "of": "worst",
+      "native": true
     }
   ],
   "strip-2000w.rss.phases.scroll.rss.max": [
@@ -192,6 +273,15 @@
     {
       "max": 800000,
       "of": "worst"
+    },
+    {
+      "max": 400000,
+      "native": true
+    },
+    {
+      "max": 420000,
+      "of": "worst",
+      "native": true
     }
   ],
   "strip-2000w.stripScroll.blankSamples": {
@@ -218,6 +308,15 @@
     {
       "max": 100,
       "of": "worst"
+    },
+    {
+      "max": 20,
+      "native": true
+    },
+    {
+      "max": 25,
+      "of": "worst",
+      "native": true
     }
   ],
   "transition-2000n.transition.ready": {
@@ -248,7 +347,7 @@
   },
   "updates-226.updates.ms": [
     {
-      "max": 163
+      "max": 60
     },
     {
       "max": 163,
@@ -313,5 +412,78 @@
   "upnext-2000w.upnext.entries": {
     "min": 1,
     "of": "worst"
-  }
+  },
+  "paged-ltr-2000w.open.ms": [
+    {
+      "max": 60,
+      "native": true
+    },
+    {
+      "max": 60,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-rtl-2000w.open.ms": [
+    {
+      "max": 60,
+      "native": true
+    },
+    {
+      "max": 60,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-vertical-2000w.open.ms": [
+    {
+      "max": 60,
+      "native": true
+    },
+    {
+      "max": 60,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "paged-ltr-2000w.rss.phases.sweep.vram.max": [
+    {
+      "max": 240000,
+      "native": true
+    },
+    {
+      "max": 260000,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "strip-2000w.rss.phases.scroll.vram.max": [
+    {
+      "max": 190000,
+      "native": true
+    },
+    {
+      "max": 210000,
+      "of": "worst",
+      "native": true
+    }
+  ],
+  "coldstart-2000w.coldstart.firstFrame": [
+    {
+      "max": 320
+    },
+    {
+      "max": 350,
+      "of": "worst"
+    }
+  ],
+  "coldstart-5000w.coldstart.firstFrame": [
+    {
+      "max": 320
+    },
+    {
+      "max": 350,
+      "of": "worst"
+    }
+  ]
 }
