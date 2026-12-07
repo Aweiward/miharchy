@@ -6,3 +6,5 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-06T04:03:27Z	p2-e327	e327a78	fbfcd9876d9c	f3ff9034b009	fail	8 failed
 2026-12-06T04:03:27Z	p2-gate-2f10b59	dc4c09f	e274e3c1da99	f3ff9034b009	pass	0 failed
 2026-12-07T03:13:50Z	p2-int2-gate-off	00dba33	4b99bd817382	8b7fc1fee302	pass	0 failed
+2026-12-07T11:26:18Z	p2-int3-gate-on	a0c16f8	374769cd975a	e323f0d53ddd	pass	0 failed
+2026-12-07T12:55:44Z	p2-int3-gate-off	a0c16f8	ab77e7cce1e1	e323f0d53ddd	fail	4 failed
