@@ -17,9 +17,13 @@ With the dosed fixture it took 2.7 to 4.0 s. `ca7f193` added `sync -f`, which hi
 
 1. Each run gets its own reflinked copy (`cp -RP --reflink=always`). Every file has one link, and the bench asserts it.
 2. The bench reads the copy once (warm page cache), then runs `sync -f` before core starts.
-3. An `LD_PRELOAD` shim logs every fsync of core and of the window, with its duration. The harness check fails any run
-   whose core fsync reaches 50 ms. This check is the proof that no flush lands in a measured window: it watches the
-   flush itself, not a symptom.
+3. An `LD_PRELOAD` shim logs every fsync of core and of the window, with its start and its duration. The bench stamps
+   the window's launch and its exit. The harness check fails any run in which a core fsync of 50 ms or more overlaps
+   that span (`4f164f5`). This check is the proof that no flush lands in a measured window: it watches the flush
+   itself, not a symptom. A slow core fsync before the window starts prints a note and does not fail the run. At HEAD
+   that fsync is migration 0008 building its index on the older fixtures, once per fresh copy. Two controls prove the
+   scoped check still fails: an 80 ms fsync delay switched on inside the window fails the run (`p2-bfx-ctl1`, 87 ms),
+   and the legacy hard-linked copy on e327a78 fails it (`p2-bfx-ctl3`, 3,303 ms).
 4. Steps time with `CLOCK_MONOTONIC` through a small QML module, not `Date.now()`.
 5. One lock (`~/.cache/miharchy-bench/.lock`) serializes bench runs, fixture builds, gradle and npm test. A result label
    is written once.
@@ -79,7 +83,7 @@ Every gate runs 6 reps. Rep 0 is a warm-up and is dropped. Each rep is a fresh w
 reflinked copy. Every gate now bounds its median and its worst rep (`0a7d567`). The worst bound is the larger of the
 median bound and 1.25 x the worst rep seen, rounded to 2 significant figures (`exp/worstbounds.py`). Failure counts are
 gates too: `turns.failed`, `blankSamples`, `updates.rows`, `upnext.entries`, `transition.ready`, `slowsave fetches.n`.
-They prove that the work happened. Every run also fails on a core fsync of 50 ms or more.
+They prove that the work happened. Every run also fails on a core fsync of 50 ms or more inside the window's span.
 
 Values below: median (min to max) of 5 reps, from `exp/gatestats.py gates.json p2-e327 p2-gate-2f10b59`. "Measured" means a
 run in this trail or in 03 traced the limiter. "Inferred" means the number fits it, but no trace isolates it.
