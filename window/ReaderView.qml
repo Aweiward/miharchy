@@ -563,6 +563,10 @@ Rectangle {
     if (!inStrip || reader === before) return
     scrollAnimation.stop()
     strip.pinToEnd = reader.page === reader.pages.length - 1
+    // A page that changed size this tick (a new width) has not moved the
+    // pages after it yet: lay them out first, or the jump lands where the
+    // page was before.
+    strip.forceLayout()
     if (strip.pinToEnd) strip.positionViewAtEnd()
     else strip.positionViewAtIndex(reader.page, ListView.Beginning)
   }
