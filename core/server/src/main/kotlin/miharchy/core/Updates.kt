@@ -104,14 +104,17 @@ class Updates(
      */
     @OptIn(ExperimentalSerializationApi::class)
     private suspend fun list(since: Long): JsonObject = db.read { c ->
-        // The chapters' JSON array, written as it comes off the cursor: a tree of thousands of objects costs more to build and
-        // to encode than the text does, and the reply is the same bytes.
+        // The chapters' JSON array, written by SQLite (printf, json_quote) and appended as it comes off the cursor: a tree of
+        // thousands of objects costs more to build and to encode than the text does, and the reply is the same bytes.
         val chapters = StringBuilder("[")
         val ids = LinkedHashSet<Long>()
         // INDEXED BY: with no table statistics the planner prefers walking every chapter of each manga with an update, to skip the sort.
         c.prepareStatement(
-            """SELECT ch.id, ch.manga_id, ch.remote_name, ch.remote_date_upload, ch.user_read, ch.user_bookmark, ch.user_last_page_read,
-                      ch.download_path IS NOT NULL, ch.remote_scanlator, ch.state_date_fetch, n.total - ch.remote_order
+            """SELECT ch.manga_id,
+                      printf('{"id":%d,"mangaId":%d,"name":%s,"uploadDate":%d,"isRead":%s,"isBookmarked":%s,"lastPageRead":%d,"isDownloaded":%s,"scanlator":%s,"fetchedAt":%d,"sourceOrder":%d}',
+                             ch.id, ch.manga_id, json_quote(ch.remote_name), ch.remote_date_upload, iif(ch.user_read = 1, 'true', 'false'),
+                             iif(ch.user_bookmark = 1, 'true', 'false'), ch.user_last_page_read, iif(ch.download_path IS NOT NULL, 'true', 'false'),
+                             json_quote(ch.remote_scanlator), ch.state_date_fetch / 1000, n.total - ch.remote_order)
                FROM chapter ch INDEXED BY chapter_remote_date_upload_index JOIN manga m ON m.id = ch.manga_id
                JOIN (SELECT manga_id, count(*) AS total FROM chapter
                      WHERE manga_id IN (SELECT manga_id FROM chapter WHERE remote_date_upload > ?) GROUP BY manga_id) n ON n.manga_id = ch.manga_id
@@ -121,13 +124,8 @@ class Updates(
             p.executeQuery().use { r ->
                 while (r.next()) {
                     if (chapters.length > 1) chapters.append(',')
-                    ids += r.getLong(2)
-                    chapters.append("{\"id\":").append(r.getLong(1)).append(",\"mangaId\":").append(r.getLong(2))
-                        .append(",\"name\":").append(JsonPrimitive(r.getString(3))).append(",\"uploadDate\":").append(r.getLong(4))
-                        .append(",\"isRead\":").append(r.getInt(5) == 1).append(",\"isBookmarked\":").append(r.getInt(6) == 1)
-                        .append(",\"lastPageRead\":").append(r.getInt(7)).append(",\"isDownloaded\":").append(r.getInt(8) == 1)
-                        .append(",\"scanlator\":").append(JsonPrimitive(r.getString(9))).append(",\"fetchedAt\":").append(seconds(r.getLong(10)))
-                        .append(",\"sourceOrder\":").append(r.getInt(11)).append('}')
+                    ids += r.getLong(1)
+                    chapters.append(r.getString(2))
                 }
             }
         }
