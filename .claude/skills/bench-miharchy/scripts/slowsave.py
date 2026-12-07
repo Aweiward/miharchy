@@ -78,7 +78,11 @@ def slow(port, secret, flag, route, body):
 
 
 def contended(port, secret, route, body, calls=20):
-    """Page fetches while one client calls a read route back to back; the fetches' latency and the route's own time."""
+    """Page fetches while one client calls a read route back to back; the fetches' latency and the route's own time.
+    {"absent": status} when the tree's core does not serve the route (base-v2 and e327a78 rank Up next in the window)."""
+    status, _ = call(port, secret, route, body)
+    if status != 200:
+        return {"absent": status}
     done, took, bad = threading.Event(), [], []
     def loop():
         for _ in range(calls):
@@ -132,8 +136,8 @@ for rep in range(reps + 1):
         result["idle2"] = stats([g[1] for g in fetches(port, secret, None, count=60)])
         result["upnext"] = contended(port, secret, "upNext.list", {})
         result["updates"] = contended(port, secret, "update.list", {"since": int((time.time() - 90 * 86400) * 1000)})
-        errors = [f"{k}: {result[k]['errors']} fetches failed" for k in ("save", "checkpoint", "upnext", "updates") if result[k]["errors"]]
-        errors += [f"{k}: {result[k]['routeErrors']} route calls failed" for k in ("upnext", "updates") if result[k]["routeErrors"]]
+        errors = [f"{k}: {result[k]['errors']} fetches failed" for k in ("save", "checkpoint", "upnext", "updates") if result[k].get("errors")]
+        errors += [f"{k}: {result[k]['routeErrors']} route calls failed" for k in ("upnext", "updates") if result[k].get("routeErrors")]
         errors += [f"{k}: the save got HTTP {result[k]['saveStatus']}" for k in ("save", "checkpoint") if result[k]["saveStatus"] != 200]
         json.dump({"label": label, "rev": rev, "rep": rep, "bench": {"slowsave": result}, "errors": errors}, open(os.path.join(out, f"{rep}.json"), "w"))
         print(f"{label} slowsave {size} rep {rep}: " + json.dumps({k: (v if k in ("idle", "idle2") else {kk: vv for kk, vv in v.items() if kk != "raw"}) for k, v in result.items()}))
