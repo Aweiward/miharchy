@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -218,6 +219,45 @@ class UpdatesTest {
                 check()
                 assertEquals(setOf(a), u.list(since)["mangas"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long }.toSet())
                 assertEquals(0, u.list(1_800_000_000_000L)["mangas"]!!.jsonArray.size)
+            }
+        }
+    }
+
+    /** The chapters are read in ranges of manga ids at once: they join in the order one query gives them, with a range or two empty. */
+    @Test
+    fun theUpdateListJoinsItsRangesInOrder() = runBlocking {
+        val work = Files.createTempDirectory("update-list-ranges")
+        Database(work.resolve("core.db")).use { db ->
+            val mangas = (0 until 11).map { manga(db, "M$it", read = 0, unread = 3) }
+            db.run { c ->
+                c.update("UPDATE chapter SET remote_date_upload = 1700000300000, state_date_fetch = 1700000500100")
+                c.update("UPDATE manga SET user_favorite_at = NULL WHERE id IN (?, ?)", mangas[3], mangas[4])
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                val got = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.map { it.jsonObject }
+                val want = db.run { c -> chapterRows(c, "${among("ch.manga_id")} AND ch.remote_date_upload > ?", idList(mangas - setOf(mangas[3], mangas[4])), 1_650_000_000_000L) }
+                assertEquals(27, got.size)
+                assertEquals(want.map { it["id"] }, got.map { it["id"] })
+                assertEquals(want.map { it["sourceOrder"] }, got.map { it["sourceOrder"] })
+            }
+        }
+    }
+
+    /** SQLite writes the chapters' JSON: a name or a scanlator with quotes, control characters, DEL, line separators or emoji reads back as it was stored. */
+    @Test
+    fun theUpdateListKeepsOddNamesAndScanlators() = runBlocking {
+        val work = Files.createTempDirectory("update-list-odd")
+        Database(work.resolve("core.db")).use { db ->
+            val a = manga(db, "A", read = 0)
+            val odd = listOf("say \"hi\"", "back\\slash", "tab\tnl\ncr\r", "\u0001\u0008\u000b\u000c\u001f", "del\u007f", "\u2028\u2029/ </script>", "日本語 \uD83D\uDE00", "")
+            db.run { c ->
+                c.batch("INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, state_date_fetch, remote_scanlator, remote_order) VALUES (?, ?, ?, 1, 1700000300000, 1700000500100, ?, ?)",
+                    odd.mapIndexed { i, s -> listOf(a, "/a/odd$i", s, if (i % 2 == 0) s else null, i) })
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                val chapters = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.map { it.jsonObject }
+                assertEquals(odd, chapters.map { it["name"]!!.jsonPrimitive.content })
+                assertEquals(odd.mapIndexed { i, s -> if (i % 2 == 0) JsonPrimitive(s) else JsonNull }, chapters.map { it["scanlator"]!! })
             }
         }
     }
