@@ -94,8 +94,35 @@ Item {
     updates = Updates.reduce(updates, { type: "request" })
     Updates.load(send, Date.now(), function(reply) {
       if (seq !== view.listSeq) return
-      view.updates = Updates.reduce(view.updates, { type: "list", reply: reply, config: cfg, now: Date.now(), prefs: view.prefs })
+      // With no rows shown yet, the first screen of them shows before the rest is built (finish).
+      var head = view.updates.rows.length === 0 ? (list.height > 0 ? Math.ceil(list.height / (view.theme.fontSize * 4)) + 8 : 100) : 0
+      view.updates = Updates.reduce(view.updates, { type: "list", reply: reply, config: cfg, now: Date.now(), prefs: view.prefs, head: head })
+      if (view.updates.held) wholeTimer.restart()
     })
+  }
+
+  // The rest of the list, once the frame with its first screen is on screen, on any command, or after 150 ms: a window
+  // that is not shown draws no frame.
+  property bool headSynced: false
+  function finish() {
+    var held = updates.held
+    if (!held) return
+    wholeTimer.stop()
+    headSynced = false
+    updates = Updates.reduce(updates, { type: "filter", config: held.config, now: held.now, prefs: prefs, all: held.all })
+  }
+
+  Timer {
+    id: wholeTimer
+    interval: 150
+    onTriggered: view.finish()
+  }
+
+  Connections {
+    target: view.Window.window
+    enabled: view.updates.held !== null
+    function onAfterAnimating() { view.headSynced = true }
+    function onFrameSwapped() { if (view.headSynced) view.finish() }
   }
 
   // A run, the server's scheduled ones too, ends with a reload of the list.
@@ -187,6 +214,7 @@ Item {
   }
 
   function run(id) {
+    finish()
     switch (id) {
       case "updates.up":
       case "updates.down":

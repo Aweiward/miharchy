@@ -345,3 +345,25 @@ test("the view loads core's update list into rows: newest fetched first, a heade
   assert.notEqual(u.rows[3].header, "Today");
   assert.equal(u.found, 5, "the filters start from every update: read ones too, fetched after the manga joined");
 });
+
+test("the first screen of rows is the head of the rows, and the rest follows it", () => {
+  const mangas = [manga, other, { id: 9, title: "Third", thumbnailUrl: null, inLibraryAt: sec(at(2026, 9, 1, 12)) }];
+  const nodes = [];
+  for (let i = 1; i <= 40; i++) {
+    nodes.push(chapter(i, mangas[i % 3], at(2026, 10, 1 + (i % 4), 10), { sourceOrder: i % 5, isRead: i % 7 === 0, isBookmarked: i % 3 === 0 }));
+  }
+  const reply = list(nodes);
+  for (const prefs of [undefined, { updatesFilterUnread: "off" }, { updatesFilterBookmarked: "include" }]) {
+    const whole = U.reduce(U.initial(), { type: "list", reply, config, now, prefs });
+    assert.ok(whole.rows.length > 5);
+    assert.equal(whole.held, null);
+    const shown = U.reduce(U.initial(), { type: "list", reply, config, now, prefs, head: 5 });
+    assert.deepEqual(shown.rows, whole.rows.slice(0, 5));
+    assert.equal(shown.found, whole.found, "found counts the updates before the filters");
+    assert.equal(shown.state, "ok");
+    const rest = U.reduce(shown, { type: "filter", config, now, prefs, all: shown.held.all });
+    assert.deepEqual([rest.rows, rest.found, rest.held], [whole.rows, whole.found, null]);
+    const fits = U.reduce(U.initial(), { type: "list", reply, config, now, prefs, head: whole.rows.length });
+    assert.deepEqual([fits.rows, fits.held], [whole.rows, null], "a list that fits shows whole");
+  }
+});

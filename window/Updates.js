@@ -70,11 +70,15 @@ function since(now) {
 function recent(data, now) {
   var nodes = (data.chapters && data.chapters.nodes) || []
   var cut = since(now)
-  return nodes
-    .filter(function(c) {
-      return c.manga && Number(c.fetchedAt) > Number(c.manga.inLibraryAt) && Number(c.uploadDate) > cut
-    })
-    .sort(function(a, b) { return b.fetchedAt - a.fetchedAt || b.sourceOrder - a.sourceOrder })
+  return nodes.filter(function(c) { return isRecent(c, cut) }).sort(newer)
+}
+
+function isRecent(c, cut) {
+  return c.manga && Number(c.fetchedAt) > Number(c.manga.inLibraryAt) && Number(c.uploadDate) > cut
+}
+
+function newer(a, b) {
+  return b.fetchedAt - a.fetchedAt || b.sourceOrder - a.sourceOrder
 }
 
 // The unread updates: the bar mark's list.
@@ -160,6 +164,8 @@ function choose(prefs, row) {
 // bookmarked, downloaded }, header the fetch day on the first row of each
 // day, else "". The last four are the chapter fields Chapters.js and
 // Downloads.js build their payloads from.
+// held: null, or { config, now, all } while rows is only the first screen of the list and the rest is due (head()); all is
+// recent()'s sorted list, whose order among updates fetched in the same second is the engine's, so it is sorted once.
 // data: the last list reply's data, which the filters run over again;
 // found: its updates before the filters.
 // running: the server runs a library update; checking: u asked for one and
@@ -167,7 +173,7 @@ function choose(prefs, row) {
 // started, in ms. stopped: null, or the user stopped the last run, at
 // "finished / total" ("" before the run showed).
 function initial() {
-  return { state: "loading", message: "", rows: [], data: null, found: 0, running: false, checking: false, finished: 0, total: 0, skipped: 0, skipReasons: [], checkedAt: 0, stopped: null }
+  return { state: "loading", message: "", rows: [], held: null, data: null, found: 0, running: false, checking: false, finished: 0, total: 0, skipped: 0, skipReasons: [], checkedAt: 0, stopped: null }
 }
 
 
@@ -235,10 +241,14 @@ function rows(data, config, now, prefs) {
 
 // all: recent()'s updates, which the prefs filter.
 function rowsOf(all, config, now, prefs) {
+  return toRows(prefs ? all.filter(passes(prefs)) : all.filter(function(c) { return !c.isRead }), config, now)
+}
+
+function toRows(list, config, now) {
   var last = ""
   var days = {}
   var covers = {}
-  return (prefs ? all.filter(passes(prefs)) : all.filter(function(c) { return !c.isRead })).map(function(c) {
+  return list.map(function(c) {
     var day = days[c.fetchedAt] || (days[c.fetchedAt] = dayLabel(Number(c.fetchedAt) * 1000, now))
     var row = {
       id: c.id,
@@ -256,6 +266,19 @@ function rowsOf(all, config, now, prefs) {
     last = day
     return row
   })
+}
+
+// The first `count` rows of rowsOf(all, ...), without building the rest: the rows are the first that pass the filters, in
+// all's order. null when no more than `count` rows pass, which the whole list shows as quickly.
+function head(all, config, now, prefs, count) {
+  var pass = prefs ? passes(prefs) : function(c) { return !c.isRead }
+  var first = []
+  for (var i = 0; i < all.length; i++) {
+    if (!pass(all[i])) continue
+    if (first.length === count) return toRows(first, config, now)
+    first.push(all[i])
+  }
+  return null
 }
 
 function jobs(j) {
@@ -276,8 +299,8 @@ function status(data) {
 
 // event.type:
 //   "request"   a list load went out
-//   "list"      { reply, config, now, prefs } for load()
-//   "filter"    { config, now, prefs }: the filters changed
+//   "list"      { reply, config, now, prefs, head? } for load(); head: how many rows to show before the rest
+//   "filter"    { config, now, prefs, head?, all? }: the filters changed, or the rest of the list is due (all: held.all)
 //   "checking"  checkPayload() went out
 //   "failed"    checkPayload() failed
 //   "stopped"   stopPayload() succeeded
@@ -289,11 +312,13 @@ function reduce(u, event) {
     case "list":
       var r = event.reply
       if (r.state !== "ok") return copy(u, { state: r.state, message: r.message })
-      return reduce(copy(withStatus(u, status(r.data)), { state: "ok", message: "", data: r.data }), { type: "filter", config: event.config, now: event.now, prefs: event.prefs })
+      return reduce(copy(withStatus(u, status(r.data)), { state: "ok", message: "", data: r.data }), { type: "filter", config: event.config, now: event.now, prefs: event.prefs, head: event.head })
     case "filter":
       if (!u.data) return u
-      var all = recent(u.data, event.now)
-      return copy(u, { rows: rowsOf(all, event.config, event.now, event.prefs), found: all.length })
+      var all = event.all || recent(u.data, event.now)
+      var first = event.head ? head(all, event.config, event.now, event.prefs, event.head) : null
+      if (first) return copy(u, { rows: first, found: all.length, held: { config: event.config, now: event.now, all: all } })
+      return copy(u, { rows: rowsOf(all, event.config, event.now, event.prefs), found: all.length, held: null })
     case "checking":
       return copy(u, { checking: true, stopped: null })
     case "stopped":
