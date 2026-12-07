@@ -321,6 +321,10 @@ function listChanges(shown, items, key) {
   key = key || function(x) { return x.id }
   // The first fill: nothing to compare.
   if (!shown.length) return { reset: true }
+  // A list that grew at its end, as a first screen of rows does when the rest comes: the new rows are one insert.
+  // The check is linear; the general plan below is not.
+  if (items.length > shown.length && shown.every(function(x, i) { return key(x) === key(items[i]) && JSON.stringify(x) === JSON.stringify(items[i]) })
+      && new Set(items.map(key)).size === items.length) return { reset: false, ops: [["insert", shown.length, items.slice(shown.length)]] }
   var at = new Map()
   items.forEach(function(x, i) { at.set(key(x), i) })
   var keys = shown.map(key)
