@@ -34,9 +34,10 @@
             if (!m) continue
             scans[m[1]] = sc.failed ? -1 : sc.ms
             // What the scan decided, to diff one scan path against another: the paged box, the strip box, the page's levels.
-            if (!sc.failed) boxes[m[1]] = { page: r3(sc.page), strip: r3(sc.strip), levels: sc.levels && sc.levels.page ? [sc.levels.page.black, sc.levels.page.white] : null }
+            if (!sc.failed) boxes[m[1]] = { page: r3(sc.page), strip: r3(sc.strip), levels: sc.levels && sc.levels.page ? [sc.levels.page.black, sc.levels.page.white] : null,
+              stripLevels: sc.levels && sc.levels.strip ? [sc.levels.strip.black, sc.levels.strip.white] : null }
           }
-          B.result("opentrace", Object.assign({ mode: mode, scanning: reader.scanning, scans: scans, boxes: boxes }, seen))
+          B.result("opentrace", Object.assign({ mode: mode, scanning: reader.scanning, scans: scans, boxes: boxes, surface: B.surface() ? 1 : 0 }, seen))
           B.later(500, done)
         })
       })

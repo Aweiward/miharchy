@@ -13,8 +13,8 @@ SHOWN = {
     "library-scroll": ["libraryScroll.interval.p50", "libraryScroll.interval.p99", "libraryScroll.dropped", "libraryScroll.frames", "libraryScroll.blankSamples", "libraryScroll.readyAtEnd", "rss.all.rss.max"],
     "paged": ["open.ms", "open.surface", "turns.surface", "turns.native.decodes", "turns.native.fetches", "turns.paced.p50", "turns.paced.p99", "turns.paced.max", "turns.pacedSlow", "turns.burst.p99", "turns.burstSlow", "turns.sweep.p99", "turns.sweepSlow", "turns.failed", "turns.jank.paced.p99", "turns.jank.pacedJanky", "turns.jank.burstJanky", "turns.jank.sweepJanky",
               "rss.phases.sweep.rss.max", "rss.phases.sweep.rss.median", "rss.phases.sweep.vram.max", "rss.phases.sweep.pagefiles.max", "rss.phases.sweep.core.max"],
-    "strip": ["open.ms", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
-    "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown"],
+    "strip": ["open.ms", "open.surface", "stripScroll.surface", "stripScroll.native.decodes", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
+    "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown", "opentrace.surface"],
     "source": ["source.open", "source.reopen", "source.slow"],
     "updates": ["updates.ms", "updates.state", "updates.rows"],
     "slowsave": ["slowsave.idle.p99", "slowsave.idle.max", "slowsave.save.saveMs", "slowsave.save.fetches.n", "slowsave.save.fetches.p99", "slowsave.save.fetches.max",
@@ -110,8 +110,10 @@ def main():
                 elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
                     failed.append(f"{key}: {'worst' if worst else 'median'} {a['min' if worst else 'median']} < {rule['min']}")
         for scen, reps in last.items():
-            # BENCH_NATIVE: a paged run the surface did not draw timed the page Images instead.
-            missed = [r for r in reps if r["_native"] and scen.startswith("paged-") and not (r.get("open.surface") == 1 and r.get("turns.surface") == 1)]
+            # BENCH_NATIVE: a paged, strip or open run the surface did not draw timed the page Images instead.
+            drew = {"paged-": ("open.surface", "turns.surface"), "strip-": ("open.surface", "stripScroll.surface"), "opentrace-": ("opentrace.surface",)}
+            keys = next((v for k, v in drew.items() if scen.startswith(k)), ())
+            missed = [r for r in reps if r["_native"] and keys and not all(r.get(k) == 1 for k in keys)]
             if missed:
                 failed.append(f"{scen}: native pages on, but the surface did not draw in {len(missed)} rep(s)")
             slow = [r.get("fsync.max", 0) for r in reps if r.get("fsync.max", 0) >= 50]
