@@ -217,7 +217,7 @@ PY
       # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
       cpid=$(cat "$run/core/pid")
-      t0=$(date +%s%3N)
+      t0=$(date +%s%3N); echo "$t0" > "$run/t0"
       # shellcheck disable=SC2086
       env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_CACHE_HOME="$home/.cache" XDG_STATE_HOME="$home/.local/state" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
         QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" $nativeenv ${BENCH_ENV:-} \
@@ -226,6 +226,7 @@ PY
       tpid=$!
       sample "$tpid" "$rt" "$cpid" "$run/rss.tsv" &
       wait "$tpid" || true
+      date +%s%3N > "$run/t1"
       core_stop "$run/core"
       find "$data/covers" -name '*-w*' -type f 2>/dev/null | wc -l > "$run/gridfiles"
       BENCH_NATIVE=$native python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"

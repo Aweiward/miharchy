@@ -3,8 +3,9 @@
   summarize.py <label> [<label> ...] [--gate gates.json]
 Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenario dir>.<metric>" to a rule
 {"max": n} or {"min": n}, on the reps' median, or on their worst with "of": "worst", or to a list of rules. A gate the
-after label (or the only label) breaks exits 1. So does a run whose core waited 50 ms or more on one fsync: a flush
-inside a run can land in a measured window, so that run measures the disk, not the change."""
+after label (or the only label) breaks exits 1. So does a run whose core waited 50 ms or more on one fsync while the
+window ran (fsync.window; fsync.max in a run from before it): that flush can land in a measured window, so the run
+measures the disk, not the change. A slow fsync before the window started is printed as a note."""
 import json, os, statistics, sys
 
 BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
@@ -95,6 +96,7 @@ def main():
         errs = [sum(r["_errors"] for r in d.get(s, [])) for d in data]
         print(f"| {s} | runs (errors) | " + " | ".join(f"{a} ({b})" for a, b in zip(n, errs)) + " |")
         print(f"| {s} | fsync max ms (worst rep) | " + " | ".join(fmt(agg(d.get(s, []), "fsync.max")) for d in data) + " |")
+        print(f"| {s} | fsync in window max ms (worst rep) | " + " | ".join(fmt(agg(d.get(s, []), "fsync.window")) for d in data) + " |")
     if gate:
         failed = []
         last = data[-1]
@@ -120,9 +122,13 @@ def main():
             drew_off = [r for r in reps if not r["_native"] and any(r.get(k) == 1 for k in keys)]
             if drew_off:
                 failed.append(f"{scen}: native pages off, but the surface drew in {len(drew_off)} rep(s)")
-            slow = [r.get("fsync.max", 0) for r in reps if r.get("fsync.max", 0) >= 50]
+            waited = [r.get("fsync.window", r.get("fsync.max", 0)) for r in reps]
+            slow = [w for w in waited if w >= 50]
             if slow:
                 failed.append(f"{scen}: harness: core waited {max(slow):.0f} ms on one fsync in {len(slow)} rep(s)")
+            early = [r["fsync.max"] for r in reps if "fsync.window" in r and r.get("fsync.max", 0) >= 50 > r["fsync.window"]]
+            if early:
+                print(f"note {scen}: core waited {max(early):.0f} ms on one fsync before the window started in {len(early)} rep(s)", file=sys.stderr)
         for f in failed:
             print("GATE FAILED", f, file=sys.stderr)
         sys.exit(1 if failed else 0)

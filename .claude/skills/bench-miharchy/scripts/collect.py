@@ -51,6 +51,10 @@ if os.path.exists(os.path.join(run, "core", "fsync.tsv")):
 slowest = max(fsyncs, key=lambda x: x[1], default=None)
 fsync = {"n": len(fsyncs), "max": slowest[1] if slowest else 0, "maxPath": os.path.basename(slowest[2]) if slowest else None,
          "slow": sum(1 for x in fsyncs if x[1] >= 50), "total": round(sum(x[1] for x in fsyncs), 3)}
+# The window's life, from its launch (t0) to its exit (t1): only a flush that overlaps it can land in a measured window.
+if os.path.exists(os.path.join(run, "t0")) and os.path.exists(os.path.join(run, "t1")):
+    t0, t1 = (float(open(os.path.join(run, n)).read()) for n in ("t0", "t1"))
+    fsync["window"] = max((x[1] for x in fsyncs if x[0] < t1 and x[0] + x[1] > t0), default=0)
 extra = {}
 for name in ("copy.json", "gridfiles"):
     path = os.path.join(run, name)
