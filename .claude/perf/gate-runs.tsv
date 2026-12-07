@@ -15,3 +15,4 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-07T19:23:35Z	p2-int4-gate-off	8584ed8	afdd34f077bf	424be394c575	fail	4 failed
 2026-12-07T20:11:36Z	p2-int4-gate-on2	8584ed8	8e18121b6777	424be394c575	fail	1 failed
 2026-12-07T20:50:28Z	p2-int4-gate-on3	8584ed8	8e18121b6777	424be394c575	fail	1 failed
+2026-12-07T21:45:09Z	p2-s2fx-gate-on	0ef20da	8e18121b6777	7736d1188810	pass	0 failed
