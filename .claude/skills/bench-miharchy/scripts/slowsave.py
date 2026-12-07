@@ -7,6 +7,9 @@ cycling pages 0-39 of the paged chapter.
   idle        60 fetches with nothing else running
   save        a progress save (chapter.update, as the reader sends) with the flag on; fetches run until it returns
   checkpoint  a 5 MB meta write with the flag on: the WAL passes 1,000 pages, so SQLite checkpoints inside that commit
+  idle2       60 fetches again, after the writes above: the control for the two phases below
+  upnext      upNext.list in a loop (20 calls, back to back) while fetches run: do page lookups queue behind the ranking?
+  updates     update.list in a loop (20 calls) while fetches run
 Writes results/<label>/slowsave-<size>/<rep>.json as summarize.py reads it. Its fsyncs are slow on purpose, so the
 harness's fsync check does not apply: the result carries no fsync block."""
 import http.client, json, os, shutil, socket, subprocess, sys, threading, time
@@ -74,6 +77,26 @@ def slow(port, secret, flag, route, body):
             "raw": [[round((g[0] - took["t"]) * 1000, 1), round(g[1], 3)] for g in during], "errors": sum(1 for g in got if g[3] != 200)}
 
 
+def contended(port, secret, route, body, calls=20):
+    """Page fetches while one client calls a read route back to back; the fetches' latency and the route's own time."""
+    done, took, bad = threading.Event(), [], []
+    def loop():
+        for _ in range(calls):
+            t = time.perf_counter()
+            status, _ = call(port, secret, route, body)
+            took.append((time.perf_counter() - t) * 1000)
+            if status != 200:
+                bad.append(status)
+        done.set()
+    th = threading.Thread(target=loop)
+    th.start()
+    time.sleep(0.02)
+    got = fetches(port, secret, done.is_set)
+    th.join()
+    return {"calls": stats(took), "fetches": stats([g[1] for g in got]), "raw": [[round(g[0], 3), round(g[1], 3)] for g in got],
+            "errors": sum(1 for g in got if g[3] != 200), "routeErrors": len(bad)}
+
+
 for rep in range(reps + 1):
     run = os.path.join(B, "runs", label, f"slowsave-{size}-{rep}")
     data = os.path.join(B, "data", label, f"slowsave-{size}-{rep}")
@@ -106,10 +129,14 @@ for rep in range(reps + 1):
         result = {"idle": stats([g[1] for g in idle]),
                   "save": slow(port, secret, flag, "chapter.update", {"ids": [chapter], "lastPageRead": 7}),
                   "checkpoint": slow(port, secret, flag, "meta.set", {"metas": [{"scope": "global", "owner": 0, "key": "bench.pad", "value": "x" * 5_000_000}]})}
-        errors = [f"{k}: {result[k]['errors']} fetches failed" for k in ("save", "checkpoint") if result[k]["errors"]]
+        result["idle2"] = stats([g[1] for g in fetches(port, secret, None, count=60)])
+        result["upnext"] = contended(port, secret, "upNext.list", {})
+        result["updates"] = contended(port, secret, "update.list", {"since": int((time.time() - 90 * 86400) * 1000)})
+        errors = [f"{k}: {result[k]['errors']} fetches failed" for k in ("save", "checkpoint", "upnext", "updates") if result[k]["errors"]]
+        errors += [f"{k}: {result[k]['routeErrors']} route calls failed" for k in ("upnext", "updates") if result[k]["routeErrors"]]
         errors += [f"{k}: the save got HTTP {result[k]['saveStatus']}" for k in ("save", "checkpoint") if result[k]["saveStatus"] != 200]
         json.dump({"label": label, "rev": rev, "rep": rep, "bench": {"slowsave": result}, "errors": errors}, open(os.path.join(out, f"{rep}.json"), "w"))
-        print(f"{label} slowsave {size} rep {rep}: " + json.dumps({k: (v if k == "idle" else {kk: vv for kk, vv in v.items() if kk != "raw"}) for k, v in result.items()}))
+        print(f"{label} slowsave {size} rep {rep}: " + json.dumps({k: (v if k in ("idle", "idle2") else {kk: vv for kk, vv in v.items() if kk != "raw"}) for k, v in result.items()}))
     finally:
         core.kill()
         core.wait()
