@@ -354,7 +354,7 @@ class Browse(
 
     /** The chapter's .cbz when it is downloaded and on disk, else null. */
     private suspend fun archive(id: Long): Path? {
-        val rel = db.read { c -> c.query("SELECT download_path FROM chapter WHERE id = ?", id) { it.getString(1) }.firstOrNull() } ?: return null
+        val rel = db.readPage { c -> c.query("SELECT download_path FROM chapter WHERE id = ?", id) { it.getString(1) }.firstOrNull() } ?: return null
         val file = inside(downloads.path, rel)
         return file.takeIf { withContext(Dispatchers.IO) { Files.isRegularFile(it) } }
     }
@@ -373,7 +373,7 @@ class Browse(
      * A new page count is stored before the call returns, unless [awaitCount] is false: the page route never waits for a write.
      */
     internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true): List<JsonObject> {
-        val (source, chapter, known) = db.read { c ->
+        val (source, chapter, known) = db.readPage { c ->
             c.prepareStatement(
                 """SELECT m.source_id, ch.remote_url, ch.remote_name, ch.remote_chapter_number, ch.remote_scanlator, ch.remote_date_upload,
                           ch.remote_memo, ch.page_count
@@ -432,7 +432,7 @@ class Browse(
 
     private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
-        val source = db.read { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
+        val source = db.readPage { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
         if (source == LOCAL_SOURCE) {
             val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
             return Image(bytes, sniff(bytes))

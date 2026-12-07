@@ -15,7 +15,7 @@ import org.sqlite.SQLiteConfig
 /**
  * The SQLite database. One connection, used from one thread, so writes never race.
  * [read] is a second, read-only connection on its own thread. WAL lets it read while the writer commits,
- * so a read through it never waits for a write (a slow fsync, a checkpoint). Page images read through it.
+ * so a read through it never waits for a write (a slow fsync, a checkpoint). [readPage] is a third kind, for page lookups.
  * ponytail: one reader thread serializes the reads that use it. [readParts] splits one big read over [READERS] connections;
  * make [read] a pool if a slow one ever shows.
  */
@@ -33,6 +33,9 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : 
     /** The read-only connections, each on its own thread; [read] uses the first, [readParts] all of them at once. */
     private val readers = List(READERS) { Reader(file, it) }
 
+    /** A reader no other route uses: a page lookup never queues behind Up next's ranking or Updates' reads (measured: 129 ms behind Up next). */
+    private val pageReader = Reader(file, READERS)
+
     private class Reader(file: Path, n: Int) : AutoCloseable {
         val connection: Connection = DriverManager.getConnection("jdbc:sqlite:$file", SQLiteConfig().apply { setReadOnly(true); busyTimeout = 5000 }.toProperties())
         val thread: ExecutorCoroutineDispatcher = Executors.newSingleThreadExecutor { Thread(it, if (n == 0) "database-read" else "database-read-$n") }.asCoroutineDispatcher()
@@ -46,6 +49,9 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : 
 
     /** Reads only, and sees every write committed before the call. A write still in flight is not visible yet. */
     suspend fun <T> read(block: (Connection) -> T): T = withContext(readers[0].thread) { block(readers[0].connection) }
+
+    /** [read] on a connection of its own, for the lookups a page fetch makes. Keep it to those: any other user brings back the wait. */
+    suspend fun <T> readPage(block: (Connection) -> T): T = withContext(pageReader.thread) { block(pageReader.connection) }
 
     /**
      * [block] for each of [n] parts (at most [READERS]), at once on a connection each; the results in order. Each part sees the
@@ -83,6 +89,7 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : 
     override fun close() {
         thread.close()
         readers.forEach { it.close() }
+        pageReader.close()
         connection.close()
     }
 

@@ -400,6 +400,32 @@
     "max": 50,
     "of": "worst"
   },
+  "slowsave-2000w.slowsave.upnext.fetches.p99": [
+    {
+      "max": 12
+    },
+    {
+      "max": 15,
+      "of": "worst"
+    }
+  ],
+  "slowsave-2000w.slowsave.upnext.fetches.max": {
+    "max": 25,
+    "of": "worst"
+  },
+  "slowsave-2000w.slowsave.updates.fetches.p99": [
+    {
+      "max": 12
+    },
+    {
+      "max": 15,
+      "of": "worst"
+    }
+  ],
+  "slowsave-2000w.slowsave.updates.fetches.max": {
+    "max": 25,
+    "of": "worst"
+  },
   "upnext-2000w.upnext.ms": [
     {
       "max": 200

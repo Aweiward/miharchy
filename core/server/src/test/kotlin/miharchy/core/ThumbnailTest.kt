@@ -113,6 +113,29 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aJpegHeaderClaimingAHugeImageIsRefusedBeforeAnythingIsAllocated() {
+        // SOI, a baseline frame header of 65500 x 65500 (libjpeg-turbo's limit) with 3 components, a scan header, EOI: no table, no data. At the smallest
+        // DCT scale it would take 8188 x 8188 x 3 = 201 MB of native memory. The refusal counts only after the header parsed.
+        fun u16(n: Int) = listOf(n shr 8, n and 255)
+        val bytes = (listOf(0xFF, 0xD8, 0xFF, 0xC0) + u16(17) + listOf(8) + u16(65500) + u16(65500) + listOf(3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0) +
+            listOf(0xFF, 0xDA) + u16(12) + listOf(3, 1, 0, 2, 0, 3, 0, 0, 63, 0) + listOf(0xFF, 0xD9)).map { it.toByte() }.toByteArray()
+        val decodes = turboJpegDecodes.get(); val refusals = turboJpegRefusals.get()
+        assertNull(thumbnail(bytes, 512), "ImageIO cannot read it either")
+        assertEquals(refusals + 1, turboJpegRefusals.get(), "turbojpeg read the header and refused the decode")
+        assertEquals(decodes, turboJpegDecodes.get())
+        // A real cover as large as the fixtures' largest (2880 x 4096) at the widest step still takes the fast path.
+        assertEquals(refusals + 1, run { thumbnail(image(2880, 4096, "jpeg"), THUMB_MAX); turboJpegRefusals.get() })
+        assertEquals(decodes + 1, turboJpegDecodes.get())
+    }
+
+    @Test
+    fun theStartUpLineSaysWhichPathCoversTake() {
+        // The runtime here has java.lang.foreign final or preview-enabled; on one where it fails, the line names the failure.
+        assertEquals("JPEG covers: libturbojpeg through java.lang.foreign; malloc thresholds pinned", coverDecodePath(null))
+        assertTrue(coverDecodePath("boom").endsWith("malloc thresholds not pinned (boom)"))
+    }
+
+    @Test
     fun aProgressiveJpegShrinksToo() {
         val before = turboJpegDecodes.get()
         val out = ImageIO.read(ByteArrayInputStream(thumbnail(progressiveJpeg(1500, 2000), 256)!!))
