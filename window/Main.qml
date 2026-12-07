@@ -509,7 +509,12 @@ Scope {
     var cseq = ++requestSeq
     root.connection = Model.reduce(root.connection, { type: "request" })
     Session.send(ccfg, Model.libraryPayload(), function(reply) {
-      if (cseq === root.requestSeq) root.connection = Model.reduce(root.connection, { type: "response", reply: reply, config: ccfg })
+      if (cseq !== root.requestSeq) return
+      var first = !root.connection.manga
+      root.connection = Model.reduce(root.connection, { type: "response", reply: reply, config: ccfg })
+      // The first library leaves a heap whose first collection would otherwise run inside the reader's page turns. A
+      // reload does not: it can come while a chapter is open.
+      if (first && root.connection.state === "ok") Qt.callLater(gc)
     })
   }
 
