@@ -89,8 +89,8 @@ function reduce(l, event) {
       if (l.armed === event.kind) return copy(l, { armed: "" })
       return event.ready ? copy(l, { armed: event.kind }) : l
     case "key":
-      if (event.id === "library.remove" || event.id === "library.deleteDownloads") return copy(l, { note: "" })
-      return copy(l, { armed: "", error: "", note: "" })
+      if (event.id === "library.remove" || event.id === "library.deleteDownloads") return l.note === "" ? l : copy(l, { note: "" })
+      return l.armed === "" && l.error === "" && l.note === "" ? l : copy(l, { armed: "", error: "", note: "" })
     case "select":
       return copy(l, { selected: Updates.toggle(l.selected, event.id) })
     case "selectAll":
