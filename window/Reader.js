@@ -676,13 +676,13 @@ function slots(r) {
 }
 
 // The chapter the native page surface (MIHARCHY_NATIVE_PAGES) draws in
-// place of the pager's images, in every paged mode: { chapter, count }, or
+// place of the pager's or the strip's images, in every mode: { chapter, count }, or
 // null where the images draw. It fetches /api/page/<chapter>/<n> from core
 // itself, so every page must be that URL on config's core. The same object
 // while the pages and the core stay: a turn compares no URLs.
 var nativeSeen = { pages: null, config: null, chapter: null }
 function nativeChapter(r, config) {
-  if (!r || r.state !== "ok" || strip(r.mode) || !config) return null
+  if (!r || r.state !== "ok" || !config) return null
   if (r.pages === nativeSeen.pages && config === nativeSeen.config) return nativeSeen.chapter
   var m = /\/api\/page\/(\d+)\/0$/.exec(r.pages[0])
   var chapter = m ? { chapter: Number(m[1]), count: r.pages.length } : null

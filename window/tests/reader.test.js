@@ -848,14 +848,14 @@ test("the preloaded page is the one the turn into the next chapter opens on", ()
   assert.equal(R.preloadedPage(r, ok({ pages: [], chapter: { id: 13 } }), config), "", "no pages, nothing to hold");
 });
 
-test("the native surface draws a chapter of core's page URLs in every paged mode, and no strip or other page", () => {
+test("the native surface draws a chapter of core's page URLs in every mode, and no other page", () => {
   const core = (id, n) => ok({ pages: Array.from({ length: n }, (_, i) => "/api/page/" + id + "/" + i), chapter: { id, isRead: false, lastPageRead: 0 } });
   const r = Object.assign({}, R.reduce(R.open(5, chapters, 12, "paged-ltr"), { type: "pages", reply: core(12, 10), config }), { page: 3 });
   const at = (o) => R.nativeChapter(Object.assign({}, r, o), config);
   assert.deepEqual(at({}), { chapter: 12, count: 10 });
   assert.deepEqual([at({ mode: "paged-rtl" }), at({ mode: "paged-vertical" })], [{ chapter: 12, count: 10 }, { chapter: 12, count: 10 }]);
   assert.equal(at({}), at({ page: 7 }), "a turn keeps the same object: no URL compared again");
-  assert.equal(at({ mode: "webtoon" }), null, "the strip stays with the images");
+  assert.deepEqual([at({ mode: "webtoon" }), at({ mode: "continuous-vertical" })], [{ chapter: 12, count: 10 }, { chapter: 12, count: 10 }], "the strips too");
   assert.equal(at({ state: "loading" }), null, "nothing before the pages are in");
   assert.equal(R.nativeChapter(r, { url: "http://127.0.0.1:9" }), null, "pages on another core");
   assert.equal(at({ pages: r.pages.slice(0, 9).concat(["https://example.org/p.jpg"]) }), null, "a page that is not core's");

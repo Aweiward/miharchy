@@ -30,6 +30,8 @@ struct Scanned {
     bool done = false;
     QRectF box;              // the paged crop, fractions of the page; null: none
     Lv levels;               // the paged levels
+    QRectF strip;            // the strip's crop (left and right only), fractions; null: none
+    Lv stripLevels;          // the strip's levels
     QVariantMap qml;         // Scan.analyze's shape, for ReaderView.scans
 };
 
@@ -43,7 +45,7 @@ struct Want {
     QHash<int, QSizeF> need;     // laid-out pages: the whole page's drawn size, physical pixels
     bool crop = false, levels = false;   // paged: Crop borders, Auto levels
     QHash<int, Lv> lv;           // laid-out pages: the levels the reader shows them with
-    double strip = 0; bool webtoon = false;
+    double strip = 0; bool webtoon = false;   // strip: its width, logical pixels; crop and levels are the page's own scan
     QSizeF drawn(int page, QSize natural) const;   // physical pixels
     QSizeF alone(QSizeF size) const;               // size fit alone into the box, physical pixels
     // A page that was just scanned (known false) is not laid out with its crop yet: it decodes for the crop it will
@@ -146,11 +148,14 @@ class PageSurface : public QQuickItem {
     // decode worker (pageScanned); Auto levels is in the pixels before upload.
     Q_PROPERTY(bool cropping READ cropping WRITE setCropping NOTIFY lookChanged)
     Q_PROPERTY(bool leveling READ leveling WRITE setLeveling NOTIFY lookChanged)
+    // Counts the opens: a strip delegate places its page for the open it was made in (placeStrip), not a later one.
+    Q_PROPERTY(int session READ session NOTIFY openChanged)
 public:
     explicit PageSurface(QQuickItem *parent = nullptr);
     ~PageSurface() override;
     int page() const { return m_current; }
     int pageCount() const { return m_pages; }
+    int session() const { return m_session; }
     qreal scrollY() const { return m_scrollY; }
     qreal contentHeight() const { return m_contentH; }
     qreal stripWidth() const { return m_stripW; }
@@ -172,6 +177,10 @@ public:
     // goTo; the first page is the current one.
     Q_INVOKABLE void setLayout(const QVariantList &items, const QString &fit, qreal boxW, qreal boxH, qreal zoom);
     Q_INVOKABLE void scrollBy(qreal dy) { setScrollY(m_scrollY + dy); }
+    // Strip, inside a Flickable (the reader's strip ListView): the reader lays the pages out and scrolls, and the surface
+    // draws each page where its delegate sits: y and height in the Flickable's content, height < 0 for a delegate gone.
+    // The surface follows the Flickable's contentY. Outside a Flickable it lays the strip out itself (scrollY, scrollBy).
+    Q_INVOKABLE void placeStrip(int session, int page, qreal y, qreal height);
     Q_INVOKABLE void retry(int page);                 // a failed page fetches again
     // The page the next chapter opens on, fetched, scanned and decoded ahead and held until open() asks for it;
     // chapter -1 lets go. preloaded() hands the reader its size and scan first, so its layout is ready for the turn.
@@ -200,7 +209,10 @@ protected:
     QSGNode *updatePaintNode(QSGNode *old, UpdatePaintNodeData *) override;
     void geometryChange(const QRectF &n, const QRectF &o) override;
     void itemChange(ItemChange c, const ItemChangeData &d) override;
+private slots:
+    void follow();
 private:
+    void take(Slot &s, const QImage &img);
     void plan();
     void planPaged();
     void planStrip();
@@ -213,7 +225,7 @@ private:
     void sized(int i, int epoch, QSize natural);
     void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked);
     void look();
-    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, const Scanned &sc, Lv baked);
+    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked);
     void tileBuilt(int i, int epoch, int tile, const QImage &img);
     void buildTiles(int i, const QVector<int> &which);
     void texturesLost();
@@ -223,18 +235,26 @@ private:
     bool inView(int i) const;
     QVector<Placed> placed() const;   // paged: the layout, or the current page fit to the item
     qreal pageH(int i) const;
+    qreal stripW() const { return m_handed ? width() : m_stripW; }
+    QRectF partOf(int i) const;                 // strip: the part of page i drawn, fractions
+    QRectF tileAt(int i, const Tile &t) const;  // strip: where tile t of page i draws, in the strip's content
 
     int m_chapter = 0, m_pages = 0, m_current = 0, m_epochSeq = 0;
     bool m_open = false, m_webtoon = false;
     qreal m_scrollY = 0, m_contentH = 0, m_stripW = 0;
     QVector<Slot> m_slots;
-    QVector<qreal> m_tops;
+    // Strip: each page's place in the content; h < 0 while the reader has no delegate for it.
+    struct Spot { qreal y = 0, h = -1; };
+    QVector<Spot> m_spots;
+    bool m_handed = false;                          // strip in a Flickable: placeStrip lays out, contentY scrolls
+    QMetaObject::Connection m_cFollow;
+    int m_session = 0;
     QVector<Placed> m_layout;                       // paged, by page; empty: goTo's page fit to the item
     QString m_fit = QStringLiteral("screen");
     qreal m_boxW = 0, m_boxH = 0, m_zoom = 1;
     bool m_crop = false, m_levels = false;
     // preload()'s page: another chapter's, kept across close() for the open() of that chapter
-    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true; Scanned scan; Lv baked; };
+    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true, webtoon = false; Scanned scan; Lv baked; };
     Ahead m_ahead;
     quint64 m_nextId = 1;
     int m_fetches = 0, m_decodes = 0;               // since open

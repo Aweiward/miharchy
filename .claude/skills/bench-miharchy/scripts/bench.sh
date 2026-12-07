@@ -159,7 +159,9 @@ case ${1:-} in
     # No window: a client fetches pages while a save is stuck in fsync. It runs under this lock (fd 9 stays open).
     if [ "$scenario" = slowsave ]; then core_build "$tree"; exec python3 "$here/slowsave.py" "$tree" "$label" "$size" "$reps"; fi
     native=$([ "${BENCH_NATIVE:-}" = 1 ] && echo true || echo false)
-    if compgen -G "$BENCH/results/$label/*/*.json" > /dev/null && [ "$(jq -r '.native // false' "$BENCH/results/$label"/*/*.json | sort -u)" != "$native" ]; then
+    # slowsave draws no window: its results name no flag.
+    prev=$({ cat "$BENCH/results/$label"/*/*.json 2>/dev/null || true; } | jq -rs 'map(select(has("native")) | .native) | unique | join(",")')
+    if [ -n "$prev" ] && [ "$prev" != "$native" ]; then
       echo "run: $label holds runs with the other BENCH_NATIVE; pick a new label" >&2; exit 1
     fi
     nativeqml=
