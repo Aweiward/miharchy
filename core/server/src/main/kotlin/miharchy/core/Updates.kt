@@ -108,13 +108,14 @@ class Updates(
         // to encode than the text does, and the reply is the same bytes.
         val chapters = StringBuilder("[")
         val ids = LinkedHashSet<Long>()
+        // INDEXED BY: with no table statistics the planner prefers walking every chapter of each manga with an update, to skip the sort.
         c.prepareStatement(
             """SELECT ch.id, ch.manga_id, ch.remote_name, ch.remote_date_upload, ch.user_read, ch.user_bookmark, ch.user_last_page_read,
                       ch.download_path IS NOT NULL, ch.remote_scanlator, ch.state_date_fetch, n.total - ch.remote_order
-               FROM chapter ch JOIN manga m ON m.id = ch.manga_id
+               FROM chapter ch INDEXED BY chapter_remote_date_upload_index JOIN manga m ON m.id = ch.manga_id
                JOIN (SELECT manga_id, count(*) AS total FROM chapter
                      WHERE manga_id IN (SELECT manga_id FROM chapter WHERE remote_date_upload > ?) GROUP BY manga_id) n ON n.manga_id = ch.manga_id
-               WHERE m.user_favorite_at IS NOT NULL AND ch.remote_date_upload > ? ORDER BY ch.manga_id, ch.remote_order""",
+               WHERE m.user_favorite_at IS NOT NULL AND ch.remote_date_upload > ? ORDER BY ch.manga_id, ch.remote_order, ch.id""",
         ).use { p ->
             p.setLong(1, since); p.setLong(2, since)
             p.executeQuery().use { r ->
