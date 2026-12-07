@@ -391,11 +391,22 @@ function keyEvent(key, text, modifiers) {
   return { key: key, text: text || "", ctrl: (modifiers & 0x04000000) !== 0 }
 }
 
+var KEY_LABELS = { Space: true, Tab: true, Backtab: true, Backspace: true, Home: true, End: true, PageUp: true, PageDown: true, Left: true, Up: true, Right: true, Down: true }
+
 function matches(label, ev) {
   if (label === "Esc") return ev.key === KEY.Escape
   if (label === "Enter") return ev.key === KEY.Return || ev.key === KEY.Enter
-  if (["Space", "Tab", "Backtab", "Backspace", "Home", "End", "PageUp", "PageDown", "Left", "Up", "Right", "Down"].indexOf(label) !== -1) return ev.key === KEY[label]
+  if (KEY_LABELS[label] === true) return ev.key === KEY[label]
   return !ev.ctrl && ev.text === label
+}
+
+// The commands a view can run, in table order, built once per view: a key
+// then walks the few that apply, not the whole table.
+var inView = {}
+
+function commandsIn(view) {
+  if (!inView[view]) inView[view] = commands.filter(function(c) { return !c.view || [].concat(c.view).indexOf(view) !== -1 })
+  return inView[view]
 }
 
 // state: { palette: bool, view: view id, editing: "" or the command prefix
@@ -421,10 +432,10 @@ function dispatch(state, ev) {
     if (ev.key === KEY.Down || (ev.ctrl && ev.key === KEY.N)) return "palette.down"
     return null
   }
-  for (var i = 0; i < commands.length; i++) {
-    if (commands[i].view && [].concat(commands[i].view).indexOf(state.view) === -1) continue
-    for (var j = 0; j < commands[i].keys.length; j++) {
-      if (matches(commands[i].keys[j], ev)) return commands[i].id
+  var here = commandsIn(state.view)
+  for (var i = 0; i < here.length; i++) {
+    for (var j = 0; j < here[i].keys.length; j++) {
+      if (matches(here[i].keys[j], ev)) return here[i].id
     }
   }
   return null
