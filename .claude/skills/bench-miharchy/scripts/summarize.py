@@ -114,6 +114,15 @@ def main():
                     failed.append(f"{key}: {'worst' if worst else 'median'} {a['max' if worst else 'median']} > {rule['max']}")
                 elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
                     failed.append(f"{key}: {'worst' if worst else 'median'} {a['min' if worst else 'median']} < {rule['min']}")
+        # GATE_REPS (gate.sh): every scenario a key names holds at least that many reps after the warm-up, none with errors.
+        want = int(os.environ.get("GATE_REPS") or 0)
+        for scen in sorted({k.split(".", 1)[0] for k in json.load(open(gate))}):
+            reps = last.get(scen, [])
+            if 0 < len(reps) < want:
+                failed.append(f"{scen}: {len(reps)} reps, the gate asks {want}")
+            errs = sum(r["_errors"] for r in reps)
+            if errs:
+                failed.append(f"{scen}: {errs} window error(s) in {sum(1 for r in reps if r['_errors'])} rep(s)")
         for scen, reps in last.items():
             # BENCH_NATIVE: a paged, strip or open run the surface did not draw timed the page Images instead.
             drew = {"paged-": ("open.surface", "turns.surface"), "strip-": ("open.surface", "stripScroll.surface"), "opentrace-": ("opentrace.surface",)}
