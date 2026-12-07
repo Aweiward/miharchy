@@ -66,22 +66,6 @@ test("each sort orders by its value, and descending reverses it", () => {
   assert.deepEqual(order("added", "asc"), [2, 3, 1, 4]);
 });
 
-test("first() is the head of apply(): the same manga in the same order, for every sort, direction and filter", () => {
-  // A small seeded generator, so a failure repeats.
-  let seed = 7;
-  const rnd = (n) => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % n; };
-  const titles = ["a", "A", "b", "B", "ab", "Ab", "é", "e", "z", "Z1", "z1", "10", "9", "", "Ä"];
-  const many = [];
-  for (let id = 1; id <= 300; id++) many.push(manga(id, titles[rnd(titles.length)], { unread: rnd(4), read: rnd(3), total: rnd(5), downloads: rnd(2), bookmarks: rnd(2), tracks: rnd(2), lastRead: rnd(6), latestUpload: rnd(6), lastUpdate: rnd(6), added: rnd(6), status: rnd(2) ? "COMPLETED" : "ONGOING", genre: rnd(2) ? ["Action"] : [] }));
-  const sorts = ["title", "total", "lastRead", "lastUpdate", "unread", "latestChapter", "added"];
-  for (const librarySort of sorts) for (const librarySortDirection of ["asc", "desc"]) for (const filter of ["off", "include", "exclude"]) for (const query of ["", "action a"]) {
-    const p = prefs({ librarySort, librarySortDirection, libraryFilterUnread: filter, libraryFilterStarted: filter === "off" ? "exclude" : "off" });
-    const all = L.apply(many, p, query);
-    for (const n of [0, 1, 7, 68, 299, 400]) assert.deepEqual(ids(L.first(many, p, query, n)), ids(all.slice(0, n)), [librarySort, librarySortDirection, filter, query, n].join(" "));
-  }
-  assert.deepEqual(ids(L.first(shelf, prefs(), "", 2)), [2, 1]);
-});
-
 test("unread count keeps manga with nothing unread last in both directions, as Mihon does", () => {
   const order = (dir) => ids(L.apply(shelf, prefs({ librarySort: "unread", librarySortDirection: dir }), ""));
   assert.deepEqual(order("asc"), [1, 4, 3, 2]);

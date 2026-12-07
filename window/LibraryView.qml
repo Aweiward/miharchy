@@ -29,9 +29,6 @@ Item {
   property string configPath: ""
   // Model.reduce()'s connection: the library manga and categories.
   property var connection: Model.initial()
-  // The first rows of the library, set by Main.qml while connection still loads it (firstRows): a connection
-  // that holds only the rows the grid draws first, in the order they end in.
-  property var head: null
   property bool downloadedOnly: false
   // The download queue's items, for a downloads delete.
   property var queue: []
@@ -61,13 +58,8 @@ Item {
   // The sort and filters, as server meta holds them. Downloaded only forces
   // the Downloaded filter on, as in Mihon.
   readonly property var prefs: Prefs.force(store.values, "libraryFilterDownloaded", "include", downloadedOnly)
-  // What the head holds is the first rows of this sort, filters, search and category only.
-  readonly property string listKey: JSON.stringify([prefs, query, category])
-  readonly property bool headValid: head !== null && head.key === listKey
-  // The library the lists are made from: the head, until the whole one has come.
-  readonly property var source: headValid && connection.state === "loading" ? head : connection
   // Model.switcher(); one entry means no categories, so it hides.
-  readonly property var switcher: Model.switcher({ manga: Library.apply(source.manga, prefs, query), categories: source.categories })
+  readonly property var switcher: Model.switcher({ manga: Library.apply(connection.manga, prefs, query), categories: connection.categories })
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
   readonly property var shown: switcher[switcherIndex]
   // switcher and switcherIndex update one after the other.
@@ -79,7 +71,7 @@ Item {
   // The change categories panel's rows, shown while picking.
   readonly property var pickRows: Library.categoryRows(connection.categories, connection.manga.filter(function(m) { return view.pickIds.indexOf(m.id) !== -1 }))
   // Model.notice(): null for the grid, otherwise { title, detail }.
-  readonly property var notice: Model.notice(source, configPath, shown, Library.narrowed(prefs, query))
+  readonly property var notice: Model.notice(connection, configPath, shown, Library.narrowed(prefs, query))
   // Whether the search field is open.
   property bool editing: false
   readonly property string summary: Library.summary(prefs, editing ? "" : query)
@@ -95,8 +87,6 @@ Item {
 
   signal key(var event)
   signal editEnded()
-  // The head no longer holds the first rows, or a change needs the whole list: Main.qml hands it over now.
-  signal wholeWanted()
   // R and U: Main.qml's one mark path, which Updates shares.
   signal mark(var chapters, string action, var mangaIds)
   // A download route's reply, which carries the queue.
@@ -114,8 +104,6 @@ Item {
   signal check(var categories, var done)
   // Esc with no selection and no search.
   signal quit()
-
-  onHeadValidChanged: if (head && !headValid) wholeWanted()
 
   // The shown category as onShownChanged last saw it.
   property var was: null
@@ -143,8 +131,6 @@ Item {
   // No write when nothing changed: at start, hint's first evaluation brings
   // shown in, and a write of library then would land mid-update.
   function reduce(event) {
-    // Every change but the rows' own reads the whole library.
-    if (event.type !== "shown") wholeWanted()
     var next = Library.reduce(library, event)
     if (next === library) return
     library = next
@@ -154,17 +140,6 @@ Item {
 
   function send(payload, done) {
     return Session.send(config, payload, done)
-  }
-
-  // The head for `whole`, the library Model.reduce() made: its first rows, as many as the grid draws and the row it
-  // keeps made past them (cacheBuffer). null when the whole list is as quick to show: it has no more rows than that,
-  // or a search, the tab counts or another category than All would read every manga, or no row passes the filters.
-  function firstRows(whole) {
-    var count = listed ? Math.ceil(list.height / (theme.fontSize * 4)) + 8
-      : grid.width > 0 && grid.height > 0 ? Math.max(1, Math.floor(grid.width / grid.cellWidth)) * (Math.ceil(grid.height / grid.cellHeight) + 1) : 150
-    if (whole.state !== "ok" || category !== Model.ALL || query !== "" || prefs.libraryTabCounts === "on" || whole.manga.length <= count) return null
-    var manga = Library.first(whole.manga, prefs, query, count)
-    return manga.length ? { state: "ok", message: "", manga: manga, categories: whole.categories, key: listKey } : null
   }
 
   function report(reply) {
