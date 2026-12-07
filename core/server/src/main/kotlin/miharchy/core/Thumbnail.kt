@@ -53,15 +53,19 @@ fun imageSize(bytes: ByteArray): Pair<Int, Int>? = try {
  * glibc raises its mmap threshold to the size of each big block freed (up to 32 MB) and keeps blocks below it, freed, in the
  * arena of the thread that made them. Decoding covers of up to 10 MB then leaves each arena holding what it freed. A threshold
  * set by mallopt stays put, so every decode buffer of 256 KB or more is its own mmap and goes back to the system when freed.
+ * Returns null when the thresholds are pinned, else why not (the call never throws).
  */
-fun pinMallocThresholds() {
-    try {
+fun pinMallocThresholds(): String? {
+    return try {
         val linker = Linker.nativeLinker()
         val mallopt = linker.downcallHandle(linker.defaultLookup().find("mallopt").get(), FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT))
         mallopt.invoke(-3, 256 * 1024) // M_MMAP_THRESHOLD
         mallopt.invoke(-1, 128 * 1024) // M_TRIM_THRESHOLD: its default, which the dynamic threshold may already have doubled
+        null
     } catch (e: Exception) {
+        e.toString()
     } catch (e: LinkageError) {
+        e.toString()
     }
 }
 
@@ -77,6 +81,14 @@ private const val TURBO_MAX_BYTES = 64L shl 20
 
 /** How many JPEG covers turbojpeg refused for claiming a decode over [TURBO_MAX_BYTES]; a test reads it to see the cap held. */
 internal val turboJpegRefusals = AtomicLong()
+
+/** Why [turbo] is null, for [coverDecodePath]. java.lang.foreign is a preview API in JDK 21 and final from 22, so a JDK 21 may land here. */
+private var turboFailure: String? = null
+
+/** One line for the start-up log: which decoder JPEG covers use, and whether glibc's malloc thresholds are pinned. */
+fun coverDecodePath(pinFailure: String?): String =
+    (if (turbo != null) "JPEG covers: libturbojpeg through java.lang.foreign" else "JPEG covers: ImageIO (libturbojpeg unusable: $turboFailure)") +
+        (if (pinFailure == null) "; malloc thresholds pinned" else "; malloc thresholds not pinned ($pinFailure)")
 
 /** libturbojpeg's tj3 calls by name, and its DCT scaling factors as num to denom; null when the library or a symbol is missing. */
 private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by lazy {
@@ -96,8 +108,10 @@ private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by laz
         val list = (calls.getValue("tj3GetScalingFactors").invoke(count) as MemorySegment).reinterpret(count.get(JAVA_INT, 0) * 8L)
         calls to (0 until count.get(JAVA_INT, 0)).map { list.get(JAVA_INT, it * 8L) to list.get(JAVA_INT, it * 8L + 4) }
     } catch (e: Exception) {
+        turboFailure = e.toString()
         null
     } catch (e: LinkageError) {
+        turboFailure = e.toString()
         null
     }
 }

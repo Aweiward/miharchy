@@ -129,6 +129,13 @@ class ThumbnailTest {
     }
 
     @Test
+    fun theStartUpLineSaysWhichPathCoversTake() {
+        // The runtime here has java.lang.foreign final or preview-enabled; on one where it fails, the line names the failure.
+        assertEquals("JPEG covers: libturbojpeg through java.lang.foreign; malloc thresholds pinned", coverDecodePath(null))
+        assertTrue(coverDecodePath("boom").endsWith("malloc thresholds not pinned (boom)"))
+    }
+
+    @Test
     fun aProgressiveJpegShrinksToo() {
         val before = turboJpegDecodes.get()
         val out = ImageIO.read(ByteArrayInputStream(thumbnail(progressiveJpeg(1500, 2000), 256)!!))
