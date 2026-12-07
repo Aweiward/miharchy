@@ -6,6 +6,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,6 +50,9 @@ class UpdatesTest {
         c.batch("INSERT INTO manga_category (manga_id, category_id) VALUES (?, ?)", categories.map { listOf(id, it) })
         id
     }
+
+    /** The reply as the wire carries it: its text, parsed. */
+    private suspend fun Updates.list(since: Long) = Json.parseToJsonElement(routes.call("update.list", buildJsonObject { put("since", since) }).toString()).jsonObject
 
     private suspend fun category(db: Database, name: String, include: String): Long = db.run { c ->
         c.query("INSERT INTO category (name, `order`, include_in_update) VALUES (?, (SELECT max(`order`) + 1 FROM category), ?) RETURNING id", name, include) { it.getLong(1) }.single()
@@ -193,7 +197,7 @@ class UpdatesTest {
             val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")))
             Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
                 suspend fun check() {
-                    val got = u.routes.call("update.list", buildJsonObject { put("since", since) })
+                    val got = u.list(since)
                     val mangas = library.routes.call("library.list")["mangas"]!!.jsonArray.map { it.jsonObject }
                     val chapters = db.run { c -> chapterRows(c, "${among("ch.manga_id")} AND ch.remote_date_upload > ?", idList(mangas.map { it["id"]!!.jsonPrimitive.long }), since) }
                     fun JsonObject.only(vararg keys: String) = JsonObject(filterKeys { it in keys })
@@ -212,8 +216,8 @@ class UpdatesTest {
                 // A write through the writer shows at once.
                 db.run { c -> c.update("UPDATE chapter SET user_read = 1 WHERE manga_id = ?", a); c.update("UPDATE manga SET user_favorite_at = NULL WHERE id = ?", b) }
                 check()
-                assertEquals(setOf(a), u.routes.call("update.list", buildJsonObject { put("since", since) })["mangas"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long }.toSet())
-                assertEquals(0, u.routes.call("update.list", buildJsonObject { put("since", 1_800_000_000_000L) })["mangas"]!!.jsonArray.size)
+                assertEquals(setOf(a), u.list(since)["mangas"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long }.toSet())
+                assertEquals(0, u.list(1_800_000_000_000L)["mangas"]!!.jsonArray.size)
             }
         }
     }
@@ -230,7 +234,7 @@ class UpdatesTest {
             }
             val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")))
             Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
-                suspend fun isRead() = u.routes.call("update.list", buildJsonObject { put("since", 1_650_000_000_000L) })["chapters"]!!.jsonArray.single().jsonObject["isRead"]!!.jsonPrimitive.content
+                suspend fun isRead() = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.single().jsonObject["isRead"]!!.jsonPrimitive.content
                 assertEquals("false", isRead())
                 library.routes.call("chapter.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(chapter)))); put("isRead", true) })
                 assertEquals("true", isRead())

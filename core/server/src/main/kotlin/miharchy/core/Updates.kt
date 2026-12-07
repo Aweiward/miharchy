@@ -21,11 +21,13 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonUnquotedLiteral
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -100,8 +102,13 @@ class Updates(
      * for the whole library, and `mangas`, the manga of those chapters, as `library.list` gives them. Both hold only the
      * fields the view reads.
      */
+    @OptIn(ExperimentalSerializationApi::class)
     private suspend fun list(since: Long): JsonObject = db.read { c ->
-        val chapters = c.prepareStatement(
+        // The chapters' JSON array, written as it comes off the cursor: a tree of thousands of objects costs more to build and
+        // to encode than the text does, and the reply is the same bytes.
+        val chapters = StringBuilder("[")
+        val ids = LinkedHashSet<Long>()
+        c.prepareStatement(
             """SELECT ch.id, ch.manga_id, ch.remote_name, ch.remote_date_upload, ch.user_read, ch.user_bookmark, ch.user_last_page_read,
                       ch.download_path IS NOT NULL, ch.remote_scanlator, ch.state_date_fetch, n.total - ch.remote_order
                FROM chapter ch JOIN manga m ON m.id = ch.manga_id
@@ -111,16 +118,19 @@ class Updates(
         ).use { p ->
             p.setLong(1, since); p.setLong(2, since)
             p.executeQuery().use { r ->
-                generateSequence {
-                    if (!r.next()) null else buildJsonObject {
-                        put("id", r.getLong(1)); put("mangaId", r.getLong(2)); put("name", r.getString(3)); put("uploadDate", r.getLong(4))
-                        put("isRead", r.getInt(5) == 1); put("isBookmarked", r.getInt(6) == 1); put("lastPageRead", r.getInt(7))
-                        put("isDownloaded", r.getInt(8) == 1); put("scanlator", r.getString(9)); put("fetchedAt", seconds(r.getLong(10))); put("sourceOrder", r.getInt(11))
-                    }
-                }.toList()
+                while (r.next()) {
+                    if (chapters.length > 1) chapters.append(',')
+                    ids += r.getLong(2)
+                    chapters.append("{\"id\":").append(r.getLong(1)).append(",\"mangaId\":").append(r.getLong(2))
+                        .append(",\"name\":").append(JsonPrimitive(r.getString(3))).append(",\"uploadDate\":").append(r.getLong(4))
+                        .append(",\"isRead\":").append(r.getInt(5) == 1).append(",\"isBookmarked\":").append(r.getInt(6) == 1)
+                        .append(",\"lastPageRead\":").append(r.getInt(7)).append(",\"isDownloaded\":").append(r.getInt(8) == 1)
+                        .append(",\"scanlator\":").append(JsonPrimitive(r.getString(9))).append(",\"fetchedAt\":").append(seconds(r.getLong(10)))
+                        .append(",\"sourceOrder\":").append(r.getInt(11)).append('}')
+                }
             }
         }
-        val ids = chapters.map { it["mangaId"]!!.jsonPrimitive.long }.distinct()
+        chapters.append(']')
         val cats = mangaCategories(c, ids)
         val metas = mangaMetas(c, ids)
         val mangas = c.query("SELECT id, remote_title, remote_cover IS NOT NULL, user_favorite_at FROM manga WHERE ${among("id")}", idList(ids)) { r ->
@@ -130,7 +140,7 @@ class Updates(
                 put("inLibraryAt", seconds(r.getLong(4))); put("categories", cats[id]!!); put("meta", metas[id]!!)
             }
         }
-        buildJsonObject { put("mangas", JsonArray(mangas)); put("chapters", JsonArray(chapters)) }
+        buildJsonObject { put("mangas", JsonArray(mangas)); put("chapters", JsonUnquotedLiteral(chapters.toString())) }
     }
 
     private suspend fun scheduled() {
