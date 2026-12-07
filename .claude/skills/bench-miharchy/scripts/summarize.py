@@ -15,7 +15,7 @@ SHOWN = {
     "library-scroll": ["libraryScroll.interval.p50", "libraryScroll.interval.p99", "libraryScroll.dropped", "libraryScroll.frames", "libraryScroll.blankSamples", "libraryScroll.readyAtEnd", "rss.all.rss.max"],
     "paged": ["open.ms", "open.surface", "turns.surface", "turns.native.decodes", "turns.native.fetches", "turns.paced.p50", "turns.paced.p99", "turns.paced.max", "turns.pacedSlow", "turns.burst.p99", "turns.burstSlow", "turns.sweep.p99", "turns.sweepSlow", "turns.failed", "turns.jank.paced.p99", "turns.jank.pacedJanky", "turns.jank.burstJanky", "turns.jank.sweepJanky",
               "rss.phases.sweep.rss.max", "rss.phases.sweep.rss.median", "rss.phases.sweep.vram.max", "rss.phases.sweep.pagefiles.max", "rss.phases.sweep.core.max"],
-    "strip": ["open.ms", "open.surface", "stripScroll.surface", "stripScroll.native.decodes", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
+    "strip": ["open.ms", "open.surface", "stripScroll.surface", "stripScroll.native.decodes", "stripScroll.interval.p99", "stripScroll.dropped", "stripScroll.frames", "stripScroll.blankSamples", "stripScroll.blankFrames", "stripScroll.blankPages", "stripScroll.scrollFetches", "stripScroll.speed", "rss.phases.scroll.rss.max", "rss.phases.scroll.vram.max", "rss.phases.scroll.pagefiles.max"],
     "opentrace": ["opentrace.readerOpen", "opentrace.pagesListed", "opentrace.fileWritten", "opentrace.scanned", "opentrace.decoded", "opentrace.shown", "opentrace.surface"],
     "source": ["source.open", "source.reopen", "source.slow"],
     "updates": ["updates.ms", "updates.state", "updates.rows"],
