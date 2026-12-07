@@ -20,7 +20,9 @@ SHOWN = {
     "source": ["source.open", "source.reopen", "source.slow"],
     "updates": ["updates.ms", "updates.state", "updates.rows"],
     "slowsave": ["slowsave.idle.p99", "slowsave.idle.max", "slowsave.save.saveMs", "slowsave.save.fetches.n", "slowsave.save.fetches.p99", "slowsave.save.fetches.max",
-                 "slowsave.checkpoint.saveMs", "slowsave.checkpoint.fetches.n", "slowsave.checkpoint.fetches.p99", "slowsave.checkpoint.fetches.max"],
+                 "slowsave.checkpoint.saveMs", "slowsave.checkpoint.fetches.n", "slowsave.checkpoint.fetches.p99", "slowsave.checkpoint.fetches.max",
+                 "slowsave.idle2.p99", "slowsave.upnext.fetches.n", "slowsave.upnext.fetches.p50", "slowsave.upnext.fetches.p99", "slowsave.upnext.fetches.max",
+                 "slowsave.updates.fetches.n", "slowsave.updates.fetches.p99", "slowsave.updates.fetches.max"],
     "diag": ["diag.surface", "diag.handled.p50", "diag.handled.p90", "diag.handled.max", "diag.frame.p50", "diag.shown.p50", "diag.shown.max"],
     "transition": ["transition.ms", "transition.longestFrame", "transition.keys", "transition.ready", "transition.ahead"],
 }
