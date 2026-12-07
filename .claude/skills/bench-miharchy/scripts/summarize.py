@@ -116,6 +116,10 @@ def main():
             missed = [r for r in reps if r["_native"] and keys and not all(r.get(k) == 1 for k in keys)]
             if missed:
                 failed.append(f"{scen}: native pages on, but the surface did not draw in {len(missed)} rep(s)")
+            # BENCH_NATIVE=0 (MIHARCHY_NATIVE_PAGES=0): a run the surface drew did not time the QML page view.
+            drew_off = [r for r in reps if not r["_native"] and any(r.get(k) == 1 for k in keys)]
+            if drew_off:
+                failed.append(f"{scen}: native pages off, but the surface drew in {len(drew_off)} rep(s)")
             slow = [r.get("fsync.max", 0) for r in reps if r.get("fsync.max", 0) >= 50]
             if slow:
                 failed.append(f"{scen}: harness: core waited {max(slow):.0f} ms on one fsync in {len(slow)} rep(s)")

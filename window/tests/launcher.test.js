@@ -13,7 +13,7 @@ const STUBS = {
   quickshell: `#!/bin/sh
 echo "quickshell $* | MIHARCHY_OPEN_CHAPTER=$MIHARCHY_OPEN_CHAPTER\${STUB_VIEW:+ view=$MIHARCHY_OPEN_VIEW peek=$MIHARCHY_PEEK}" >> "$STUB_LOG"
 case "$1" in
-  -n) touch "$STUB_LOG.started"; echo "$QML_DISK_CACHE_PATH" > "$STUB_LOG.cache" ;;
+  -n) touch "$STUB_LOG.started"; echo "$QML_DISK_CACHE_PATH" > "$STUB_LOG.cache"; echo "\${QML_IMPORT_PATH-unset} \${QV4_GC_TIMELIMIT-unset}" > "$STUB_LOG.native" ;;
   list) if [ -e "$STUB_LOG.started" ] && [ -n "$STUB_LIST_AFTER" ]; then printf '%s\\n' "$STUB_LIST_AFTER"; else printf '%s\\n' "$STUB_LIST"; fi ;;
   ipc) exit "$STUB_IPC_RC" ;;
 esac`,
@@ -50,6 +50,7 @@ function run(args, env, prepare) {
   const calls = fs.readFileSync(log, "utf8").trim().split("\n");
   calls.runtime = runtime;
   calls.cache = fs.existsSync(log + ".cache") ? fs.readFileSync(log + ".cache", "utf8").trim() : null;
+  calls.native = fs.existsSync(log + ".native") ? fs.readFileSync(log + ".native", "utf8").trim() : null;
   return calls;
 }
 
@@ -77,6 +78,21 @@ test("a launch with a symlink planted at the runtime folder still starts, with n
   assert.equal(launches(calls).length, 1);
   assert.equal(calls.cache, "");
   assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test("a launch and a peek start put the native page view Setup built on the import path, with the 1 ms collector slices", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "miharchy-home-"));
+  const qml = path.join(home, ".local/share/miharchy/native/qml");
+  for (const args of [[], ["peek"]]) {
+    const at = (env) => run(args, { HOME: home, STUB_LIST_AFTER: RUNNING, ...env }).native;
+    assert.equal(at({}), "unset unset", "no module: the QML page view, and Qt's own collector");
+    fs.mkdirSync(path.join(qml, "MiharchyNative"), { recursive: true });
+    fs.writeFileSync(path.join(qml, "MiharchyNative/qmldir"), "module MiharchyNative\n");
+    assert.equal(at({}), qml + " 1", args.join(" "));
+    assert.equal(at({ QML_IMPORT_PATH: "/other" }), qml + ":/other 1", "an import path of the user's own stays");
+    assert.equal(at({ MIHARCHY_NATIVE_PAGES: "0" }), "unset unset", "MIHARCHY_NATIVE_PAGES=0 keeps the QML page view");
+    fs.rmSync(path.join(home, ".local"), { recursive: true });
+  }
 });
 
 test("with a window running, a launch focuses that window by its instance pid, not by title", () => {

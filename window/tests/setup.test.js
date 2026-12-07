@@ -14,9 +14,9 @@ const server = (s, metas) => S.reduce(s, { type: "server", reply: M.coreReply(20
 const states = (s) => Object.fromEntries(S.STEPS.map((st) => [st.id, S.status(s, st.id).state]));
 
 // A machine with Java 26, javac, qt6-websockets and a current, running miharchy-core.
-const CORE_UP = "coreSource abc\ncoreInstalled abc\ncoreUnit enabled active\ncoreUnitCurrent\ncoreConfig\n";
+const CORE_UP = "coreSource abc\ncoreInstalled abc\ncoreUnit enabled active\ncoreUnitCurrent\ncoreConfig\nnativeSource n1\nnativeInstalled n1\nnativeMissing \n";
 const READY = "java openjdk version \"26.0.2.1\" 2026-08-18\nwebsockets\njavac\n" + CORE_UP;
-const DONE_STATES = { packages: "done", coreBuild: "done", coreService: "done", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "waiting", phoneBackups: "waiting", launcher: "todo", peekKey: "todo" };
+const DONE_STATES = { packages: "done", coreBuild: "done", coreService: "done", nativePages: "done", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "waiting", phoneBackups: "waiting", launcher: "todo", peekKey: "todo" };
 
 function stubs(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "miharchy-setup-"));
@@ -121,7 +121,7 @@ test("a JRE without javac still needs the JDK, and the core build waits for it",
 
 test("missing pieces: each step says what to do, later steps wait", () => {
   const s = finish(S.initial(), "probe", "java sh: java: not found\nunit  \n");
-  assert.deepEqual(states(s), { packages: "todo", coreBuild: "waiting", coreService: "waiting", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "waiting", phoneBackups: "waiting", launcher: "todo", peekKey: "todo" });
+  assert.deepEqual(states(s), { packages: "todo", coreBuild: "waiting", coreService: "waiting", nativePages: "waiting", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "waiting", phoneBackups: "waiting", launcher: "todo", peekKey: "todo" });
   assert.equal(S.incomplete(s), true);
   assert.equal(S.next(s), 0);
   assert.equal(S.action(s, "packages"), "confirm");
@@ -167,7 +167,7 @@ test("running setup twice changes nothing: a done machine stays done after anoth
   const phones = "phones 1\nnewest app.mihon_2026-10-09_05-31.tachibk\n\n0\n";
   const once = finish(server(finish(S.initial(), "probe", done), metas), "phones", phones);
   const twice = finish(server(finish(once, "probe", done), metas), "phones", phones);
-  assert.deepEqual(states(twice), { packages: "done", coreBuild: "done", coreService: "done", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "done", phoneBackups: "done", launcher: "done", peekKey: "done" });
+  assert.deepEqual(states(twice), { packages: "done", coreBuild: "done", coreService: "done", nativePages: "done", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "done", phoneBackups: "done", launcher: "done", peekKey: "done" });
   assert.deepEqual(states(twice), states(once));
   assert.equal(S.incomplete(twice), false);
 });
