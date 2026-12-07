@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # gate-of.sh --code <tree>     hash of window/, core/ and native/ minus their tests and demo (they change no number),
-#                              uncommitted changes included; with BENCH_NATIVE=1, a hash of its own (native pages on)
+#                              uncommitted changes included; with BENCH_NATIVE=1, a hash of its own (native pages on, as
+#                              window/native.sh starts them); without, the QML page view (MIHARCHY_NATIVE_PAGES=0)
 # gate-of.sh --bench <tree>    hash of the bench skill and .claude/perf/gates.json
 # gate-of.sh <rev> [repo]      the passing gate-runs.tsv row whose hashes match <rev>'s tree; exit 1 if none
 set -euo pipefail
@@ -8,7 +9,7 @@ listing() { (cd "$1" && { git ls-files -s -- "${@:2}"; git diff HEAD -- "${@:2}"
 hash() { listing "$@" | sha1sum | cut -c1-12; }
 code() {
   { listing "$1" window core native ':(exclude)window/tests' ':(exclude)core/*/src/test/*' ':(exclude)native/demo'
-    if [ "${BENCH_NATIVE:-}" = 1 ]; then echo MIHARCHY_NATIVE_PAGES=1; fi; } | sha1sum | cut -c1-12
+    if [ "${BENCH_NATIVE:-}" = 1 ]; then echo "native pages: window/native.sh"; fi; } | sha1sum | cut -c1-12
 }
 case $1 in
   --code) code "$2" ;;

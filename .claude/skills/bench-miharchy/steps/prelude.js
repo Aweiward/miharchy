@@ -54,7 +54,7 @@
   }
   B.pageOf = function(item) { var m = /\/api\/page\/(\d+)\/(\d+)$/.exec(String(item.url || "")); return m ? Number(m[2]) : -1 }
   B.pageImages = function() { return B.all(reader, function(i) { return i.url !== undefined && i.status !== undefined && B.pageOf(i) >= 0 && B.inView(i, reader) }) }
-  // The native page surface (MIHARCHY_NATIVE_PAGES) while it draws: it answers for its pages, asked at the same
+  // The native page surface (ReaderView.pageSurface) while it draws: it answers for its pages, asked at the same
   // afterAnimating; else the page Images.
   B.surface = function() { return B.all(reader, function(i) { return i.objectName === "pageSurface" })[0] || null }
   B.pageShown = function(n) { var s = B.surface(); return s ? s.pageShown(n) : B.pageImages().some(function(i) { return B.pageOf(i) === n && i.status === Image.Ready && i.opacity > 0 }) }
