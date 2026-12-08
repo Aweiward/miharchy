@@ -1,0 +1,350 @@
+19	Met (fetches never wait on the database)	ok	f2-head slowsave save p99 6.064 (5.888-6.221), max 8.401 (7.052-8.818) vs gate 12/15 and 50 [measured, raw JSON]
+19	6.06 (5.89-6.22) / 8.40 (7.05-8.82) / 1,402 (1,386-1,411)	ok	raw p2-fin-f2-head/slowsave-2000w reps 1-5
+19	idle p99 7.28 (7.14-9.37)	ok	raw 7.277 (7.14-9.365)
+19	3,999 and 3,998 ms	ok	f2-base 3998.7 (3996.5-3999.8), f2-e327 3997.8 (3995.7-4002)
+19	Up next p99 6.89 (6.72-7.16), max 8.29 (8.12-9.90)	ok	raw slowsave.upnext.fetches p99 6.890 (6.723-7.160), max 8.286 (8.122-9.905)
+19	139.3 ms (p2-rd-probe1)	ok	p2-rd-probe1 upnext.fetches.p99 139.32 (133.66-141.91), n=28 fetches/rep, rev a8897f5
+19	Gate p99 12 / 15 ms	ok	gates.json at 1168dcd slowsave-2000w.slowsave.save.fetches.p99 12/15
+20	Met (chapter open <= 201 / 85)	ok	HEAD paged worst 50.47 < 201; strip worst 55.70 < 85
+20	46.5 (42.9-50.5), worst 50.5 (n=15); strip 55.2 (51.9-55.7)	ok	raw 46.512 (42.941-50.474) n=15; 55.242 (51.937-55.70) n=5
+20	Base-v2 221.1 (182.4-240.3) and 85.4 (85.2-87.1)	ok	raw 221.13 (182.39-240.32); 85.375 (85.229-87.122)
+20	201 (183-221) and 85 (84-126)	ok	03-after.md lines 23-24 (85 is the webtoon open cell)
+20	Gate 201/221, 85/126, native 60/60, 60/70	ok	gates.json 1168dcd; the two native bounds were added at 4bc5ded from f2-head itself
+21	Not met. Met only with -Xmx128m	ok	HEAD sweep 412,604 > 328,212 KB; the -Xmx128m number is under 321 MiB in either unit or metric
+21	412,604 (398,012-417,500) KB = 403 MiB, worst 408 MiB	ok	raw sweep.core.max 412,604 (398,012-417,500) n=15
+21	338,512 KB = 331 MiB, worst 346 MiB	ok	raw f2-base 338,512 (330,392-354,740)
+21	328,212 KB	ok	base-synced paged-ltr-2000 sweep.core.max median 328,212 (316,768-353,476) = 320.5 (309-345) MiB = 03-after.md 321 (309-345)
+21	290 (295) MB, KB / 1,000 (p2-s3n-f128)	unit	290 (295) is KB/1024 of rss.all.core.max 296,460 (worst 302,270). KB/1000 = 296 (302). The target metric (sweep max) reads 285,360 KB = 278.7 MiB (worst 285.1) [measured] [current file, 02:18:20 edit: fixed]
+22	Not met on any tree	ok	library-scroll-2000 blankSamples base 18 (17-19), e327 99 (98-99), head 98, qml 98
+22	98 (98-98) of 99; qml 98 of 99; e327 99 (98-99) of 99	ok	raw blankSamples / samples 99
+22	Base-v2 18 (17-19) of 19 (18-20); 234 frames	ok	raw base blank 18 (17-19), samples 19 (18-20), frames 234 (227-243)
+22	decisions row 229	ok	row 229 is the no-key row
+23	Met	ok	HEAD updates-226 worst 48.06 < 163
+23	42.0 (40.4-48.1) / 40.6 (39.2-43.5), 578 rows	ok	raw 41.974 (40.404-48.062); 40.628 (39.236-43.521)
+23	Base-v2 887.6 (873.0-897.3)	ok	raw 887.57 (872.96-897.28)
+23	Gate 60 / 163	ok	gates.json updates-226.updates.ms 60/163
+24	Median met. Worst of 15 not met on vertical	wrong	incomplete: opentrace-ltr-2000w page shown (the metric used for webtoon on line 25) reads 56 (56-62), worst 62 > 60 on ltr too (9.5)
+24	45.2 (43.3-56.9) / 44.6 (43.1-59.0) / 45.4 (43.5-61.5)	ok	raw open.ms 45.156 (43.333-56.880), 44.585 (43.064-58.982), 45.422 (43.517-61.485), n=15 each
+24	Base-v2 202, 187, 184	ok	f2-table open.ms
+25	Median met. The worst rep is not	ok	opentrace.shown 56.479 (51.15-68.18)
+25	56 (51-68); strip open 55 (53-58)	ok	raw shown 56.5 (51.2-68.2); strip-2000w open 55.0 (52.7-57.6)
+25	Base-v2 90 (88-99)	ok	raw 90.15 (88.14-99.23)
+25	62 (57-69) (p2-s2fx-gate-on)	ok	p2-s2fx-gate-on opentrace-webtoon-2000w shown 62.4 (56.6-68.6), rev 0ef20da
+25	Gate 65 / 77 and 60 / 70	ok	gates.json native opentrace-webtoon 65/77, strip-2000w.open.ms 60/70
+26	Not met	ok	medians 1.189/1.183/1.179 > 1
+26	1.19 / 1.18 / 1.18; 45 of 45 over 1 ms	ok	raw; 45 of 45 > 1 ms
+26	Base-v2 2.45 / 2.74 / 2.16; Gate 1.5	ok	f2-table; gates.json native med 1.5
+27	Not met	ok	rtl worst 4.3247, vertical 4.1806 > 4
+27	3.12 / 4.32 / 4.18; 2 of 45 over 4	ok	raw worst per mode; reps over 4: rtl rep 3, vertical rep 2
+27	3.96 ms at worst over 60 runs, and they passed	wrong	3.96 is right (max of p2-int4-gate-on 2.41, -on2 3.63, -on3 3.96, p2-s2fx-gate-on 2.48). gate-runs.tsv rows 14, 16, 17: p2-int4-gate-on, -on2, -on3 each 'fail, 1 failed'. Their worst paced p99 is under 4, so the failed key was another one [inferred]. 'they passed' holds for the 4 ms key only
+28	Met at 41,500 px/s	ok	head blankSamples 0, blankFrames 0, blankPages 0 in 5 of 5
+28	104 fetches, 106 (106-107) decodes	ok	raw scrollFetches 104, native.decodes 106 (106-107)
+28	Base-v2 3 (2-3) blank samples, 72 (71-75) dropped	ok	f2-table
+29	Not reachable here	ok	floor 300.4 MiB > 100 [inferred sum of measured parts]; verdict word is stronger than 'Not met'
+29	591,276 KB (577.4 MiB)	ok	own per-sample sum from rss.tsv over the sweep phase, 15 of 15 reps: 591,276; phase window reproduces the JSON maxima in every rep [measured]
+29	586,464 to 591,276 KB, worst 605,020 KB	ok	own sum: ltr 591,276 (605,020), rtl 586,464 (602,428), vertical 588,528 (603,148)
+29	about 300 MB (122.2 + 178.2 MB, memfloor2)	unit	memfloor2 tools divide KB by 1024 (coresum.py:11, mem.py:20): 300.4 MiB, not MB = KB/1000 as line 7 defines [current file, 02:18:20 edit: fixed] (now MiB)
+29	floor about 300 MB (122.2 + 178.2); 260 MB with C1	wrong	window+core floor is a sum of two separate runs (empty window, idle core), not a per-sample sum, and carries no [I] (memfloor2 MiB) [current file: MiB now, still no [I]]
+30	Not reached	ok	223.6 MiB > 100
+30	228,996 (226,944-229,012) KB = 223.6 MiB	ok	raw ltr; note rtl worst 249,040 KB
+30	QML 200,536 KB = 195.8 MiB; strip 174,368 / 415,824	ok	raw
+30	90.9 MiB (gcp)	ok	gcp/report.md line 27; row 187
+31	Met for the gated modes	wrong	summarize.py --gate with gates.json at 1168dcd on p2-fin-f2-head fails 3 native keys: paged-rtl paced.p99 worst 4.32 > 4, paged-vertical paced.p99 worst 4.18 > 4, paged-vertical open.ms worst 61.48 > 60 [measured]. Only the 5-rep p2-fin2-gate-on passes. No [M], no label [current file, 02:18:20 edit: fixed] (line 31 now 'Met on the 5-rep gate. Not met at 15 reps for rtl and vertical')
+32	Met	ok	worst 153.56 < 200
+32	151.8 (150.1-153.6), 606; e327 9,525 (9,309-9,559); Gate 200/200	ok	raw
+33	Not met	ok	521 > 300
+33	521 (516-544), 269 (247-289), 837 (828-858); cold 657 (656-675); 885; 722	ok	raw
+34	Not met on the stack. Met with covers-by-path	ok	9.29/9.45 > 8; cbp 6.13 (6.07-7.09) worst < 8
+34	9.29 (8.93-9.44), 9.45 (9.18-9.61); 6.1 (6.1-7.1) p2-cbp-cbp	ok	raw; p2-cbp-cbp 6.128 (6.071-7.094)
+35	Not met on the stack. Met for the first 30 rows with the head	ok	head 116.0/113.1 > 100; uhead worst 96.8/90.8 < 100
+35	113.1 (107.9-114.6), 116.0 (109.8-120.1); 89.3 (86.7-90.8), 95.3 (91.7-96.8); 97.1, 101.8, 161.0, 167.3	ok	raw
+36	3 of 5, 2 of 5, 4 of 5; 0 of 5; 0 of 15	ok	raw jankPaced[9] > 16 per rep (own count from raw bench.turns.raw.jankPaced (index 9 > 16 ms; any index gives the same reps))
+36	On 32c7d9f the native gate passes	ok	gate-runs row 19 p2-fin2-gate-on pass; but see line 31: f2-head fails 3 native keys at the same bounds (omitted)
+36	QML gate fails 3 keys, median 17.5 ms	ok	p2-fin2-gate-off medians 17.53/17.43/17.51 (own re-judge)
+37	Not met	ok	row 226
+38	164 verdicts, pass 1 the other 49	ok	R1-R4 tsv: 164 rows (128 ok, 17 superseded, 8 unverifiable, 6 unsupported, 5 wrong); 213-164 = 49
+38	Lines 215 to 234 have no verdict	stale	decisions.tsv now has 236 lines (row 235 at 07:01Z, row 236 at 07:18Z)
+832	9,675 / 9,723; 155 / 160; 151.8 / 153.6	ok	p2-s5u-before 9675 (9723); p2-s5u-after2 155.3 (159.7); f2-head
+833	606 / 606 / 606	ok	raw entries
+834	9,697 / 9,772; 139 / 141; 140.8 / 143.0	ok	raw menu.ms
+835	9,634 / 9,679; 207 / 211; 225.4 / 232.3	ok	raw peek.ms
+837	9,525 (9,309-9,559); 10,450 (7,399-10,880) 5 of 5	ok	raw; OutOfMemoryError in base core.log
+839	200 ms, median and worst	ok	gates.json upnext 200/200
+849	core 184, window 817, 0 failures	ok	p2-fx2 test-results: server 164 + host 20 = 184, 0 failures; w.log tests 817 pass 817
+852	6.72 (6.30-7.32) vs 139.3 (p2-rd-gate1, p2-rd-probe1)	ok	p2-rd-gate1 6.724 (6.303-7.324), rev 97c3312
+852	6.89 (6.72-7.16), 8.29 (8.12-9.90), 1,028 (1,017-1,039)	ok	raw
+852	while the ranking takes 151.8 ms	wrong	151.8 is the upnext-2000w scenario; the ranking beside fetches runs about 140 ms p50 (rd/report.md:65)
+857	521 (516-544), 269 (247-289), 749 (746-768)	ok	raw
+857	523 (522-530), 249 (247-290), 734 (730-754) (p2-s2fx-gate-on)	ok	s2fx 523.2 (521.7-529.5), 248.6 (246.6-289.7), 734.1 (730.5-753.7)
+859	376 (worst 386, n=15)	ok	matches s5c3 table row line 884 (lane, not re-run)
+860	tick 740 to 749, frame 638 to 647, reps not stated	wrong	p2-csfix has 2 counted reps: tick 744.2-749.1, frame 638.2-641.4
+862	804 (813) to 753 (772); 1,092 (1,113) to 978 (986)	ok	decisions row 96
+867	+410 ms; +440 (1,236 vs 790)	ok	row 105 (+410); s5c numbers not re-checked
+871	646 / 498 (510) / 642	ok	p2-s5c2-{today,warm,empty}-2000w r1-r5: 645.8, 498.2 (510.0), 642.4
+872	866 / 724 (734) / 877	ok	866.3, 723.8 (734.3), 877.1
+874	about 230 to 240 ms; 375 without	ok	warm first frame 233.9-242.4; today 378.7
+888	115 / 245 / 120 ms	ok	arithmetic of lines 881-886: 114, 246, 121
+895	494 (c3m) and 532 (csb)	ok	p2-c3m-base 493.7; p2-csb-oldb 533.7 / 532.9
+895	tip read 524 to 526	wrong	p2-csb-tip-a/b 524.2 / 523.3, tipc 523.7 / 523.0: 523 to 524
+895	gain 5 to 8 ms (539 and 529 against 528 and 522)	wrong	from the cited medians (p2-csb-upd 538.6 / 528.6, p2-csb-b216 527.7 / 522.4) the per-round gains are 10.9 and 6.2 ms
+896	4.38 [1.18-5.97] to 1.69 [1.13-2.58] (gcx)	ok	p2-gcx-nogc burst p99 4.4 (1.2-6.0) n=6; gc 1.7 (1.1-2.6) n=6
+901	642 / 877; 376 to 381; 498 / 724; 234 to 242	ok	p2-s5c2-* recomputed
+902	320 ms, worst 350 (gated first frame)	stale	bound before 4bc5ded; line 904 gives 310 / 330
+902	rows 1,004 / 1,000 (row 34)	ok	decisions row 34
+903	657 (656-675), 387 (379-391), 976 (965-989); 521, 269, 837	ok	raw head-cold / head
+904	310 ms (worst 330); 387 over it	ok	gates.json 1168dcd 310/330
+910	376 / 375 / 269 (all ranges)	ok	f2-table = summarize.py recompute
+911	885 / 722 / 521	ok	recompute
+912	3,316 / 1,022 / 837	ok	recompute
+913	377 / 385 / 252	ok	recompute
+914	1,454 / 1,035 / 749	ok	recompute
+915	3,804 / 1,343 / 1,064	ok	recompute
+916	412 / 378 / 387	ok	recompute cold arms
+917	889 / 721 / 657	ok	recompute
+918	3,322 / 1,021 / 976	ok	recompute
+920	521, 521, 522; 749, 753, 748	ok	f2-table
+925	9.29, 9.45; 10 (9-11), 9 (9-11); 438,868 (428.6), 559,992 (546.9)	ok	recompute
+925	9.32 (9.24-9.48), 9.27 (8.93-10); 8 (7-13), 13 (9-17); 428 and 575 MB	ok	p2-s2fx-gate-on recompute; MB here = KB/1000 (428,140 and 575,210)
+926	9.71 (9.46-9.94), 10 (9.93-11); 9.50 (9.41-11), 10 (9.76-10); 241, 362	ok	f2-table
+938	9.4 [9.3-9.9] / 6.1 [6.1-7.1]	ok	p2-cbp-next 9.432 (9.256-9.910); p2-cbp-cbp 6.128 (6.071-7.094)
+939	9.2 [8.7-9.3] / 6.1 [6.1-6.2]	ok	9.179 (8.728-9.342); 6.101 (6.073-6.161)
+940	12 / 11; 3 / 4	ok	dropped medians
+941	429 / 563; 298 / 358 MB	ok	KB/1000 of rss.all.rss.max 428,540 / 563,180; 297,770 / 357,880
+942	635 [631-638] / 670 [664-678]	ok	634.6 (631.3-637.6); 670.1 (664.1-677.8)
+943	973 / 959	ok	972.95; 958.59
+946	639 [626-648], 652 [639-706], 672 [668-676]; 13 and 20 ms	ok	p2-cbpx-next/nofile/cbp recompute
+951	95 (worst 101) p2-upd4-r6; 116 (114-118) p2-s2-nohead; 116.0, 113.1, 107.9	ok	p2-upd4-r6-d 95.07 (101.0); nohead 115.88 (114.46-118.2)
+952	130/150; 127/130; 111/114; 100/115 and 200/230	ok	gates.json 4bc5ded diff (130/150 -> 127/130 and 111/114); older pair not re-checked
+953	7.4 to 11.9 s to failure	wrong	f2 Updates reps run 7,537 to 11,893 ms (7.5 to 11.9 s); 7,399 is the Up next rep
+957	748 (744-753) / 751 (746-756) | 649	ok	649 = p2-e327first updates-226 649.4; section 1 cells not re-checked
+958	745 to 217 (215-221); 142 to 81	ok	p2-s5d-before 744.6; -final 217.1 (215.2-220.6); 226w 141.9 -> 81.4
+959	220 (214-234); 82-85	ok	p2-s5d2-b1..b4 pooled 220.6 (214.3-233.9); 226w medians 81.6-85.5
+960	207 (201-212)	ok	p2-s5d2-a1 206.9 (200.9-212.3)
+961	164 (163-172)	ok	p2-s5d2-a2 163.9 (163.1-171.8)
+962	first 160, full 171 (160-642)	ok	a3 first 160.2; full not in JSON (not checked)
+963	201 (209), full 206 (213); 85 (87)	ok	p2-upd3-fin-m0 200.7 (208.9); full-m0 206.0 (213.4); 226 85.2 (87.0)
+964	124 (124), full 197 (203); 52 (60)	ok	gin-f6 123.7 (124.3); full-f6 196.8 (202.8); 226 51.6 (59.6)
+965	121 (125) | 48 (54)	ok	p2-upd4-r6-base 121.3 (125.4); 47.8 (54.3)
+966	95 (101), 30 rows | 49 (56)	ok	p2-upd4-r6-d 95.1 (101.0); 49.0 (56.2)
+967	116 (114-118), 5,498 | 40 (39-41), 578 | 42 (40-45)	ok	p2-s2-nohead 115.9 (114.5-118.2); 39.9 (38.9-41.3); 226w 42.1 (40.0-44.9)
+971	15.7 to 4.9; 35.7 to 15.1 (upd3 trace)	ok	located in upd3/report.md (not recomputed)
+980	119/99/95/93 (r5x)	ok	located in upd4/report.md (not recomputed)
+983	465 ms (p2-h0s, n=10) against 197	ok	p2-h0s-head full 465.5 (459.0-470.8) n=10
+993	error after 8,592 (8,208-11,893) | 929.6 | 113.1 | 110.9 | 89.3	ok	recompute raw
+994	8,971 (7,537-10,133) | 748.1 | 116.0 | 118.1 | 95.3	ok	recompute
+995	906.1 | 97.1 | 95.3 | 161.0	ok	recompute
+996	719.7 | 101.8 | 103.7 | 167.3	ok	recompute
+997	887.6 | 637.9 | 41.97 | 45.04 | 37.09	ok	f2-extra = raw
+998	890.2 | 141.0 | 40.63 | 41.10 | 40.93	ok	f2-extra = raw
+1000	about 21 ms more; about 65 ms less	ok	116.0-95.3 = 20.7; 167.3-101.8 = 65.5
+1008	97 against 115; 204 against 155	ok	uh/report.md table: 97.1 / 115.3; 204.5 / 155.3
+1013	uh table (8 rows)	ok	uh/report.md lines 16-22 match (spot-checked 6 rows)
+1037	heldAtKey is false in 0 of 5 reps ... so no key saw held still true	wrong	as written the clause says heldAtKey was true in 5 of 5, the opposite of its conclusion; copied from uh/report.md:64. Intended: true in 0 of 5
+1043	116 (114-118) vs 96 (93-102); 40 (39-41) vs 38 (35-73)	ok	nohead; s2fx 95.95 (93.0-102.2), updates-226 38.2 (34.8-73.1) with 30 rows
+1044	167 (165-174), 104 (101-107), 119.5 to 126, 44 ms	ok	p2-h0f head fullSignal 167.5 (165.0-174.0); h0 103.5 (101.2-107.1); h0 full 119.5-126.1
+1055	6.06 (5.89-6.22), idle 7.28 (7.14-9.37)	ok	raw
+1056	6.89 (6.72-7.16); 6.72 (6.30-7.32); 132 to 140 ms	ok	raw; rd/report.md:65
+1057	46.51 (42.94-50.47) / 55.24 (51.94-55.70); 106 (116) / 78 (79); 358 (387) to 111	ok	raw; p2-s3n-l1 106.0 (115.9), 78.5 (79.3); p2-e327first 357.6 (386.9); p2-s3-p1 111.1
+1058	412,604 (398,012-417,500) KB = 403 MiB	ok	raw
+1058	484 (490) MB on the cover-cap tree	unit	p2-s3n-l1 paged rss.all.core.max 495,170 (501,380) KB: 484 (490) is MiB; KB/1000 = 495 (501)
+1058	140 to 160 MB of the 184 MB gap to base-v2	stale	s3m attribution on older trees (MiB); in the last run the sweep gap is 412,604-338,512 = 74,092 KB (72.4 MiB)
+1059	98 (98-98) of 99; 24 covers/s vs 200	wrong	98 (98-98) of 99 ok (raw). But the row marks the 24 covers/s rate [M]; corrected line 453 now marks 24/s [I] (the 200-cover means were not saved), so line 1059 contradicts it
+1060	45.16 (43.33-56.88); demo 27; 50 (50-56), 56 (56-62)	ok	raw; memfloor2 'First shown 27 ms'
+1061	56 (51-68); 50 (45-56); 21 (20-21)	ok	f2-table opentrace-webtoon-2000w
+1062	1.19/1.18/1.18; 0.9 to 1.07; 1.12 to 1.01	ok	int1/report.md:10; kp1/report.md:6
+1062	surface alone about 0.15 ms	no source	int1/report.md:10 says the surface adds ~0.27 ms (handled -> afterAnimating 0.267)
+1063	3.12, 4.32, 4.18; 3.96	ok	raw; gate labels recompute
+1064	6.12 and 6.06	ok	jank ltr 6.117; strip-2000w p99 6.06
+1065	375,312 (367,676-388,384) = 366.5 MiB	ok	raw
+1065	122 MB; 199.6 MB; 300.2 MB	unit	memfloor2 'MB' are MiB (KB/1024)
+1066	228,996 (226,944-229,012) = 223.6; 90.9, 144.9, 54, +50 vs +26	ok	raw; gcp/report.md lines 27-36
+1067	521 (516-544); 244, 39, 26, 5, 4, 6, 66 (36); 115; 159	ok	final cell ok; trace parts in s5c3/report.md:17-19, 67-68 (cells 66 there, 69 in the stub table)
+1068	9.29 (8.93-9.44); 6.1	ok	raw
+1069	116.0 (109.8-120.1); 65 of 95; 32; 36; 28 to 30; about 20	ok	final cell ok; [I] parts as marked
+1070	151.8 (150.1-153.6); 130 warm; 250 to 400	ok	final cell ok; lane parts not located
+1071	41.97 (40.40-48.06), 578 rows	ok	raw
+1076	The sources give no recommendation, so this section gives none	wrong	line 1169 relays Review B's recommendation (raise the floor to 22 or test on JDK 21)
+1084	378 / 634 / 976 | 377 / 813 / 1,143	ok	p2-cs3-head 377.8 / 634.1 / 976.3; p2-cs3-ff 376.8 / 813.4 / 1143.3
+1085	367 / 876 / 1,205 | 370 / 1,305 / 1,633	ok	366.7 / 875.8 / 1205.3; 370.5 / 1304.5 / 1632.6
+1086	384 / 641 / 2,998 | 380 / 816 / 3,120	ok	384.4 / 641.0 / 2998.3; 380.1 / 815.7 / 3119.9
+1088	122 to 429 ms earlier	ok	arithmetic from lines 1084-1086: 122 (first-start covers) to 429 (5000w rows)
+1089	269 / 521 / 837; 252 / 749 / 1,064; 251 / 521 / 2,192	ok	f2-head recompute
+1094	6.1 ms; 298 / 358 MB; 9.4 / 9.2; 429 / 563; 670 against 635	ok	p2-cbp-* recompute (MB = KB/1000 here)
+1094	so the secret still guards the files	wrong	by-path loads skip the secret; line 930-931 says the guard is the folder's mode 700. The sentence argues for one side of the owner's call
+1096	745 to 116 ms; 95 ms; 9,675 to 155 ms	ok	p2-s5d-before 744.6; nohead 115.9; upd4-r6-d 95.1; s5u 9675 / 155.3
+1098	207 to 164; 108 against 124; 182 against 197	ok	s5d2-a1/a2; upd3 gin-f7 107.7 / gin-f6 123.7; full-f7 181.9 / full-f6 196.8
+1107	45.16 (43.33-56.88) n=15 | 104 (68-130) n=5	ok	raw
+1108	6.09 to 6.12 | 17.68, 17.70, rtl 13	ok	raw medians
+1109	0 of 15 | 3, 2, 4 of 5; baselines 0 of 5	ok	own count from raw bench.turns.raw.jankPaced (index 9 > 16 ms; any index gives the same reps)
+1110	374,012 to 375,312 | 368,324 to 379,900	ok	raw sweep rss.max medians
+1111	228,996 (223.6 MiB) | 200,536 to 202,576	wrong	QML vertical median is 200,532: range 200,532 to 202,576 KB
+1112	373,528 / 174,368 | 600,336 / 415,824	ok	raw
+1113	0 / 6.13 | 72 (66-78) / 11	ok	raw
+1116	p2-fin2-gate-on passes, 0 failed keys	ok	gate-runs row 19; but omits that f2-head fails 3 native keys at the same bounds, while the QML cell cites f2-qml's failures
+1116	f2-qml fails the same keys (ltr 17.68 vs 16, worst 18.30 vs 18, vertical 17.70 vs 16)	wrong	numbers ok; 'the same keys' is not: p2-fin2-gate-off fails ltr, rtl and vertical medians; f2-qml fails ltr median, ltr worst and vertical median, and passes rtl (13 (13-18) vs 16/19) [measured]
+1119	p2-int4-gate-off failed 4 keys; fails 3	ok	gate-runs rows 15 and 20
+1123	83.0, 43.7, 24.5, 16.4 s	ok	s3m/report.md lines 45-48
+1124	713, 854, 886, 971 MB (KB / 1,000)	unit	s3m tables are KB/1024 wherever checkable (ctl scroll 762 = 780,176/1024); this harness's divisor not found [inferred]
+1124	98 of 99 (p2-r2-t); 484 (490) MB paged (p2-s3n-l1)	stale	f2-head has both rows: 98 of 99 and 412,604 KB sweep (433,580 whole run); 484 (490) is MiB
+1128	484 (490)/290 (295), 530 (542)/416 (425), 387 (407)/281 (289), MB = KB / 1,000	unit	all are rss.all.core.max / 1024 (MiB): l1 495,170/542,420/395,920 KB, f128 296,460/425,500/287,590 KB [current file: unchanged; now contradicts line 7, which says s3n cells are MiB]
+1128	Base-v2 327 / 426 / 317	unit	base-v2 label rss.all.core.max /1024: 327.4, 425.8, 316.9 MiB [current file: unchanged; now contradicts line 7, which says s3n cells are MiB]
+1129	2,192 and 2,234 ms (s3n); +159 (2,473 to 2,632)	ok	p2-s3n-l1 2192.2, f128 2234.2; s3m gb 2473 / gbx 2632
+1129	live set 26 MB	ok	s3n/report.md:14-15 and :44 (live set 26 MB at 2000; 85 MB at 20,000 is inferred there)
+1130	273 / 357 MB	unit	f128 coldstart-5000 279,940 / library-scroll-5000 365,300 KB: MiB
+1134	214 (218) vs 220; 27 (26-28, 25-26); 1,045 (1,282 / 1,257) vs 978 / 973; 645 / 635 vs 641 / 637	ok	p2-s5d2-w1 213.7 (218.2) vs b1-b4 220.6; pfu 28.2 (26.0-28.4) at 2000w, 25.8 (25.4-26.4) at 226w ('27' sits between the medians); pf1/pf2 covers 1,045.2 (1,282.2) / 1,045.5 (1,256.6) vs cs1/cs2 977.6 / 972.7; rows 645.2 / 634.8 vs 641.0 / 636.6
+1135	library covers on a first start	wrong	p2-s5d2-pf1/pf2 and cs1/cs2 ran coldstart-2000w. The report's own lines 23 and 35 call the no-w scenario 'first start' and the w scenario 'steady' [measured]
+1139	Both heads are off the stack now	ok	states where the work sits (note): the stack removed the Updates head (97591c5) in answer to pass 1 (line 1004); the default is set before the owner's call
+1143	378 / 530 | 494 / 494	ok	p2-c3m-tip 377.8 / 529.8; c3m-base 493.7
+1144	445 / 770 | 710 / 710	ok	445.1 / 769.8; 710.4
+1145	518 / 672 | 633 / 633	ok	c3m-empty-tip 518.2 / 671.8; empty-base 633.4
+1146	96 (95-102) / 167 (165-174) | 119 (116-122) / 104 (101-107)	ok	p2-h0f first 95.9 (95.0-101.6), fullSignal 167.5; h0 119.1 (116.1-122.3), 103.5 (101.2-107.1)
+1147	Updates 2000w on HEAD: 96 (93-102), p2-s2fx-gate-on	stale	s2fx is 0ef20da, not HEAD; the next row gives the HEAD arms (95.3 / 116.0)
+1148	97.7 / 219.0 | 32.5 / 158.4	ok	uh/report.md
+1149	uhead vs head cells	ok	f2-extra = raw
+1151	530 / 770 vs 494 / 710; 538 / 534	ok	c3m; p2-c3m2-nogc 537.5, gc 534.3
+1152	95.3 vs 116.0; 89.3 vs 113.1; 96 vs 116 to 119; 378 vs 412	ok	raw; c3m2 412.4
+1156	155.6 vs 212.3 MB (-57); memfloor -48	unit	memfloor2 coresum.py divides by 1024: MiB
+1156	155.6 against 212.3 MB (-57, mf2, n=5)	wrong	corrected line 780 says 155.6 is 2 reps of p2-mf2-onprof in the product, 212.3 is core alone (n=5), and the -57 is [I]; line 1156 still says n=5 and gives no [I]. Not fixed in the current file
+1157	171 vs 218 MB (-47)	unit	p2-mf2-ct1 174,648 / cbase 223,304 KB: 170.6 / 218.1 MiB
+1157	206 (203-211) and 206 (200-211); 3.0 vs 3.4	ok	ct1 206.3 (202.6-210.6); cbase 205.7 (200.2-211.3); memfloor2 lines 42/51
+1164	218.0 (205.7-222.0) to 200.9 (198.9-212.0) MB (-17)	unit	p2-trim-* rss.all.core.max /1024 (MiB); KB/1000 = 223.3 (210.6-227.3) to 205.7 (203.6-217.1)
+1164	paced p99 1.90 to 1.69; Updates 99.2 to 97.3	ok	pooled n=10: 1.896 / 1.686; 99.20 / 97.32
+1165	was judged not worth 17 MB. Not landed	wrong	reports a decision on the owner's JDK-floor call taken without the owner
+1167	94 / 17 ms; 762 (805) to 480 (546) MB	unit	ImageIO/turbojpeg ok (row 81); RSS is MiB: p2-s3m-ctl 780,176 (824,576), g 491,464 (559,308) KB
+1167	ImageIO 94 ms per JPEG, turbojpeg 17 ms (section 3)	wrong	no [I]; corrected lines 422 and 453 mark 94/17 [I] (means not saved) and give the saved 40-image sample 85.5 / 16.2 ms [M]. Not fixed in the current file
+1169	Review B suggests raising the floor to 22 or testing on JDK 21	wrong	relays advice in a section that states it gives none
+1174	9.3 s; about 45 ms against 104 to 114 ms	ok	45 and 104 (f2-qml ltr) ok; 114 is e327a78's old window, not the QML view on this tree
+1179	1988 to 219; 600 items, 3 keys; row 92	ok	decisions row 92
+1180	The change was made inside the lane	wrong	a call already decided for the owner (row 92 'accept core's order'); listed after the fact
+1184	8 of 84 commits; reviewer A 9	ok	git rev-list e327a78..a8897f5 = 84; counts from pass 1
+1185	Suites ran at 54 commits	ok	suites.tsv 54 rows
+1191	Rows 131, 160, 169; 163; 162; 183	ok	rows 220, 222
+1198	70 to 73 ms to 93 to 110 ms in 4 of 5 reps	ok	p2-dec2-ctl2 reps 135,70,72,73,70; tl1 138,93,107,110,109
+1201	657 (656-675), 387 (379-391)	ok	raw head-cold
+1208	375,312 KB (366.5 MiB); 228,996 (223.6 MiB); 144.9 / 90.9 MiB	ok	raw; gcp
+1208	199.6 MB; 300.2 MB	unit	memfloor2 MiB
+1209	591,276 KB (577.4 MiB, worst 605,020 KB)	ok	own per-sample sum
+1209	about 300 MB (260 MB with C1); gap of about 290 MB	unit	floor 300.4 MiB; gap = 577.4 - 300.4 = 277 MiB (283.7 in the report's MB = KB/1000; 290 only in 10^6-byte MB) [current file, 02:18:20 edit: fixed] (now MiB, gap 277 MiB)
+1209	floor about 300 MB (260 with C1); gap of about 290 MB	wrong	sums and differences of separate runs with no [I]; only the 591,276 KB term is a per-sample sum [current file: still no [I]]
+1210	521 ms and 837 ms	ok	raw
+1220	exit 126; 20:37:04	ok	f2.log first line 20:37:04; the exit 126 attempt left no log line [unverifiable]
+1221	01:32:45; 4 h 56 min	no source	f2.log has no end timestamp; its mtime and the last JSON are 01:32:41 local; 4 h 55 min 37 s
+1222	658 runs, 555 counted	ok	find: 658 json, 555 non-rep-0
+1223	All 555 counted runs without an error	wrong	exactly 15 counted runs end in an app error, all base-v2: grep of every p2-fin-f2-*/*/core/core.log (rep 0 excluded) finds OutOfMemoryError or SQLException in updates-2000 5, updates-2000w 5, upnext-2000w 5 and in no other arm; the window logs HTTP 500 / 'SQLException: null' (Updates); f2-extra marks these cells 'error'. 540 of 555 end clean [measured]. Not fixed in the current file
+1224	longest in-window fsync 21 ms (base strip-2000w)	ok	f2-table fsync in window max over all cells = 21
+1225	rotating order; 5 reps; 15	ok	final2.sh (i+j)%n rotation; r=15 for head paged
+1226	about 0.4 GB	no source	not in f2.log or final2.sh
+1232	Within gate means inside gates.json at 1168dcd	ok	true, but 4bc5ded fitted many of these bounds from f2-head itself (best of 4 labels +7%), so the mark is not independent
+1250	269 to 387; 521 to 657; 376 to 412; 885 to 889	ok	recompute
+1250	head says 'native pages on'; qml never asks; nomod 'native pages off: Error: Qt.createQmlObject()...'	ok	window.log: head 172 of 172 non-slowsave runs; nomod 24 of 24; qml 0 mentions
+1270	coldstart-2000w first frame row; gate 310/330	ok	recompute
+1271	rows row; gate 560/585; [NOT MET]	ok	recompute
+1272	driver tick row	ok	recompute
+1273	covers row; gate 900/920	ok	recompute
+1274	5000w first frame; gate 300/320	ok	recompute
+1275	5000w rows; gate 800/845; [NOT MET]	ok	recompute
+1276	5000w driver row	ok	recompute
+1277	5000w covers; gate 1,150/1,200	ok	recompute
+1285	cold arm first frame row	ok	recompute
+1286	cold arm rows row	ok	recompute
+1287	cold arm driver row	ok	recompute
+1288	cold arm covers row	ok	recompute
+1294	2000w p50 row	ok	recompute
+1295	2000w p99 row; gate 10.2/11; [NOT MET]	ok	recompute
+1296	dropped 96/14/10/14	ok	recompute
+1297	frames 241/1,651	ok	recompute
+1298	blank 18/0/0/0 [MET]	ok	recompute
+1299	ready 0/68/68/68	ok	recompute
+1300	window RSS row with MiB; gate 472,000/475,000	ok	recompute; MiB = KB/1024 checked
+1301	5000w p50 row	ok	recompute
+1302	5000w p99 row; gate 10.5/11	ok	recompute
+1303	dropped 126/18/9/17	ok	recompute
+1304	frames 268/1,651	ok	recompute
+1305	blank 19/0/0/0	ok	recompute
+1307	5000w RSS row; gate 600,000/615,000	ok	recompute
+1311	about 234 frames; 329 to 430 ms	wrong	the table above reads 241 (2000w) and 268 (5000w); 234 is the first-start row; 329-430 is 2000w only (5000w 304-420)
+1317	open 202 / 114 / 45 [MET] / 104	ok	recompute
+1318	paced p50 ltr	ok	recompute
+1319	paced p99 ltr; [median NOT MET; worst MET]	ok	recompute; worst 3.12 < 4
+1320	burst ltr; gate 2/5 native	ok	recompute
+1321	sweep ltr	ok	recompute
+1322	jank ltr; gate 7/10 native; 16/18,19,23 QML	ok	gates.json per mode
+1323	decodes / fetches / failed	ok	recompute
+1326	window RSS ltr + MiB; gate 402,000/416,000	ok	recompute; bound added at 4bc5ded from f2-head
+1327	core RSS ltr + MiB	ok	recompute
+1328	VRAM ltr + MiB; gate 240,000/260,000	ok	recompute
+1329	open rtl [MET]	ok	recompute
+1331	paced p99 rtl; worst 4.32 NOT MET	ok	recompute
+1332	burst / sweep / jank rtl	ok	recompute
+1338	window RSS rtl; gate none	ok	recompute; no rtl RSS key
+1339	core RSS rtl	ok	recompute
+1340	VRAM rtl	ok	recompute
+1341	open vertical [median MET, worst 61 NOT MET]	ok	recompute 61.48
+1343	paced p99 vertical; worst 4.18 NOT MET	ok	recompute
+1344	burst / sweep / jank vertical	ok	recompute
+1350	window / core / VRAM vertical	ok	recompute; MiB checked
+1356	591,276 KB = 577.4 MiB, worst 605,020; Not met	ok	own per-sample sum
+1363	strip-2000w open [MET]; gate 60/70	ok	recompute
+1364	strip p99; 'the display floor is 6.02 ms'	ok	6.02 is the refresh p50; note: the column omits the gate strip-2000w.stripScroll.interval.p99 8/8
+1365	dropped / frames / blanks / decodes / fetches	ok	recompute
+1372	strip RSS + MiB; gate 400,000/420,000	ok	recompute
+1373	strip VRAM + MiB; gate 190,000/210,000	ok	recompute
+1374	slices open / p99 / dropped / frames	ok	recompute
+1378	slices blank / pages / blank frames / decodes / fetches 104 [MET]	ok	recompute
+1383	slices RSS / VRAM + MiB	ok	recompute
+1393	opentrace ltr rows (6)	ok	recompute
+1398	ltr shown 56 (56-62) [within gate], no target mark	wrong	worst 62 > the 60 ms first-page target; the webtoon row carries the target mark, this row does not
+1399	opentrace webtoon rows (6); [median MET, worst 68 NOT MET]	ok	recompute
+1414	transition rows; gate 13/17	ok	recompute
+1426	updates-2000w row; gate 127/130; [NOT MET]/[MET]	ok	recompute
+1427	full list row; gate 111/114	ok	recompute (uhead 167.3 would fail this key, unstated)
+1429	226w row [MET]	ok	recompute
+1430	226w full row	ok	recompute
+1435	7.4 to 11.9 s, 5 of 5	wrong	Updates reps: 7,537 to 11,893 ms (7.5 to 11.9 s)
+1441	upnext ranking row [MET]; gate 200/200	ok	raw
+1443	menu / peek rows	ok	raw
+1452	slowsave table (16 rows)	ok	recompute every cell
+1475	coldstart-2000 rows	ok	recompute
+1478	paged-ltr-2000 open marks	ok	recompute
+1479	base 85 (85-87) [median MET, worst 87 NOT MET]	wrong	base median 85.375 > 85 and every rep (85.23-87.12) is over 85: NOT MET by the unrounded cell
+1480	webtoon first start row	ok	recompute
+1481	core RSS first start + MiB, all [NOT MET]	ok	recompute
+1482	window RSS first start + MiB	ok	recompute
+1483	core RSS scroll (whole run) + MiB	ok	f2-extra = raw
+1484	window RSS scroll + MiB	ok	recompute
+1485	p99 / frames / samples / blanks	ok	recompute
+1489	updates-226 [MET]/[NOT MET]; gate 60/163	ok	recompute
+1490	226 full row	ok	f2-extra = raw
+1492	updates-2000 marks	ok	recompute
+1493	2000 full row	ok	f2-extra = raw
+1505	9.10 ltr-2000 row	ok	f2-extra section 2 = raw
+1506	9.10 ltr-2000w row	ok	raw
+1507	9.10 rtl row	ok	raw
+1508	9.10 vertical row	ok	raw
+1510	4.32 (rtl rep 3); 45 of 45; 2 of 45; 61.48	ok	own count
+1518	#433 table	ok	own count from raw bench.turns.raw.jankPaced
+1523	no frame over 16 ms in 60 reps	ok	own count from raw jankPaced: 0 frames > 16 ms in all 60 head reps (paced turns only)
+1529	run checks table	ok	f2-extra section 7; 115+115+155+115+20+20+15 = 555
+1539	No run is marked dirty [M, integrate.md]	ok	true: no f2 JSON rev carries +dirty (f2-extra section 7, own run check); the cited source integrate.md predates f2
+row 215	-	ok	final/opentrace-ltr-2000w/9.json fileWritten 1947, mtime 09:21:21 local
+row 216	-	ok	upd-2602fdd updates-226 166 (rep 0 out), upd-b0e94c1 662
+row 217	-	ok	memfloor/REPORT.md: 143.3 is the full flag set + -Xmx64m + ARENA=2, TL1 alone 153.4; 105.6 is (M) on line 6, the (I) on line 9 covers its cause; rows 153/187 87-91 MiB
+row 218	-	ok	p2-gate-1c57b3c coldstart-2000w/5.json rss.max 329,812, gridFiles 1,911, 04:34 local 12-06; p2-s5d-final updates-2000w/5 04:33
+row 219	-	ok	122.2 + 178.2 = 300.4; unit: memfloor2 divides by 1024, so MiB, not MB
+row 220	-	superseded	by row 236: row 160 (take kp1's commits) is not a gate-rail relaxation; the rest (00dba33 only, d29cf9c failed) holds
+row 221	-	ok	p2-int3-gate-off rev a0c16f8, pooled jank 18.1 (13.4-18.7), 4 reps at 13-15; offab-base 17.8 (13.3-18.8)
+row 222	-	ok	gate-runs rows 18 (s2fx pass) and 19 (fin2-gate-on pass)
+row 223	-	ok	p2-fin-f1-*: 18+18+18+12+24 = 90 json; review/B.md finding 4 is a warning
+row 224	-	ok	keys added at 1649334 include paged-ltr-2000.open.ms, strip-2000.open.ms, paged-ltr-2000.rss.all.core.max; s2fx/on2/on3 lack those scenarios; fin2-gate-on has them
+row 225	-	ok	3719c78 and 3f721aa on the stack; old core key 520,000/540,000 > HEAD 433,580 (478,736)
+row 226	-	ok	R1-R4 tsv: 164 verdicts, 128/17/8/6/5
+row 227	-	superseded	by row 236: cites 'R4.md 2', but R4.md finding 1 is the local-source read; Main.kt lines are :41 and :47 at 1168dcd
+row 228	-	wrong	'786 MB (R4, inferred)': R4.md finding 2 says about 590 MB (3000 x 65500 x 3). 786 MB is f3df309's x4 estimate (ThumbnailTest comment). The 2880x4096 skips (1 at 1024, 5 at 256) hold. grep: 786 appears in neither R4.md nor R3.md; R4.md:39 gives 'about 590 MB'. Row 236 fixes only the R4 finding number (2, not 3); the 786 attribution stands
+row 229	-	superseded	by row 236: p2-s3m-gbx rep 4 reads 97, not 98 per rep; otherwise ok (rows 80/81, 02:45Z forecast now true)
+row 230	-	ok	suites.tsv 54 rows; e327a78..59cffd5 = 92; :server:test ran in 22 of 54 logs, UP-TO-DATE in 32
+row 231	-	superseded	by row 236: base-v2 core logs OutOfMemoryError / SQLException in the Updates and Up next runs; 658/555 and the recomputed numbers hold
+row 232	-	ok	p2-fx2: server 164 + host 20 = 184 tests 0 failures; w.log 817/817; f9e4928, f3df309 on perf/p2-review2
+row 233	-	ok	diff of gates.json at 4bc5ded: 25 bounds on 15 keys tightened, 6 native bounds on 3 keys added, none loosened; re-judge reproduces gate-on pass, gate-off 3 keys, f2-head 3 native keys
+row 234	-	superseded	by row 236 (53 untested, 19 of 72 had rows). Still open: 'every number from the tip', but the table measured 32c7d9f
+row 235	-	ok	sum reproduces (591,276, worst 605,020); 7 FIN3 markers; bench.sh:93-110 is sample(). Nit: 592,840 = 375,312 + 217,528 is a sum of two medians of per-rep maxima, not 'two maxima'
+row 236	-	wrong	its claims on rows 234, 229, 227/228 (R4 1 and 2), 220 and the base-v2 OOM hold (OOM in updates-2000w and upnext-2000w 5 of 5 counted; updates-2000 OOM in 4, SQLException in 1). But 'report lines fixed: s3m/s3n/int1/memfloor/memfloor2 cells are MiB' is false for lines I recomputed as KB/1024 from those lanes: 1058 and 1128 (s3n-l1 / f128), 1130 (f128), 1157 (mf2 = memfloor2 ct1/cbase), 1167 (s3m g/ctl); and 1065, 1156, 1208 (memfloor2, divisor from its tools). Line 1128 still says 'MB = KB / 1,000', which makes line 7's 'their cells here say MiB' false. Lines 1124 and 1164 (p2-trim-*, lane not established) are separate, divisor inferred [measured on the current file]

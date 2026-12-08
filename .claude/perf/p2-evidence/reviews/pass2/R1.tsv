@@ -1,0 +1,51 @@
+2	ok	Commit 4d3d55c and 02-baseline-v2.md exist (the file landed in 02d60fc, later than the row's time); base-synced medians reproduce the harness's numbers.
+3	ok	Commit 5f0773d touches Commands.js, Reader.js and commands.test.js; its message gives window tests 804 -> 806, all pass.
+4	ok	Commit a096bc1 holds the five slice tables and gaps.md with 166 rows (172 lines minus 6 header lines).
+6	superseded	Row says superseded by 1ce7ba9 (line 7); the 403 ms / 3.2 GB base numbers reproduce from 02-baseline-v2.md (403 [375-508], 3,233,648 KB).
+7	ok	results/final library-scroll-2000w p99 10 [9-10] vs base-v2 403; q26.log gate-synced reps 1-5 give 10 [9-10]; row labels it steady state, first start has 98/99 blanks (line 49).
+8	ok	Commit 02d60fc adds opentrace/paged/transition steps and fixture-next.py; the row claims no number.
+9	ok	results/final transition-2000n reps 1-5: 69 [60-74] (row 68), ready 1 and ahead 1 in all reps; preload-off arm nopreload8 reproduces 102 [73-149] but ran on dirty tree 402a440, not on the same commit.
+10	ok	Commit ca3eeed message states the preload is cleared before the hand-off and the hidden image keeps its page idle, which matches the row.
+11	ok	Commit 8e4ddad message carries crop error 0.26 -> 0.0044 and paced janky 1 -> 3; the scantruth scratch data is gone but the commit holds the numbers.
+12	superseded	Commit fd49064 numbers reproduce (628 -> 452, first frame 474 -> ~800 in coldtrace/coldtrace3), but line 34 shows the gain holds for cache hits only (bench.sh pre-warms core) and line 82 reopens the first-frame trade as the owner's call.
+13	ok	srccovers (1ce7ba9) reopen reps 1-5 median 614 [614-705] and srcperf (9ab69bd) 172 [78-256] match; live MangaDex network, n=5, chapters rotate per rep.
+14	ok	Commit b0e94c1 message gives heap error after 14,077 ms -> 606 entries in 3,801-4,331 ms over 16 requests; the scratchpad bench file is gone but the commit holds the numbers.
+15	ok	results/final strip-2000 open 392 [345-418] vs base-v2 strip-2000 88 [84-297] reproduce via summarize.py.
+16	ok	runs/final/strip-2000-1/core/data/covers holds exactly 467 -w512 grid files (2,004 originals); the 16 s run length was not checked.
+17	ok	results/quiet: paged open 333 [309-369], webtoon 307 [287-347], core RSS max 520,160 KB match commit 7f17779's before/after.
+18	unsupported	final20 has 20 reps with fileWritten max 61, but the 1,947 ms came in rep 9 at 09:21, an hour before the stalls of lines 32-47 began, and the harness had no fsync log; the one-off verdict cannot rule out the first-commit flush (inferred).
+19	ok	gates.json at ba97bab has 26 keys with strip open max 150; results/final strip open 392 exceeds it; bounds sit a margin above HEAD's numbers.
+20	ok	results/coverfile p99 7, RSS 305,440 KB (298 MiB); 433 is final 2000w 433,072 KB; the row uses decimal MB while 03-after uses MiB (423 / 298).
+21	ok	results/lazyurl 2000w rows 757 [754-764] vs 864 for 1ce7ba9 (commit fd49064 message) gives about -107 ms; stub prototype, so an upper bound; the patch lazyurl-1ce7ba9.patch exists.
+22	ok	proto/arms (4 arm dirs), stack-sum.py and stack-* sources exist; the row records an open run.
+23	ok	stack-sum.py over arms/* reproduces native 143 MB / 60 ms / 1 ms, quickshell 269 MB / 264 ms / 3 ms, plain 328 MB / 237 ms / 4 ms (n=5; decimal MB; 03-after prints 139/263/320 MiB); line 30 narrows the 'stack caps' claim.
+24	ok	Arms data above gives 543/139 = 3.9x; row defers the stack migration to the owner; 56 MB target is decimal (03-after says 54).
+25	ok	results/firststart opentrace-webtoon readerOpen 276 [258-333], pagesListed 287 vs final 10 / 22 reproduce; the queue explanation is flagged as unchecked in the row.
+26	ok	results/gate-head strip blankSamples 0,9,0,9,9 (reps 1-5 -> 3 of 5 at 9), RSS 656,156 KB median, paced.max 205 (rtl rep3), 78 (vertical rep4), 19 (rtl rep5) all match.
+27	unverifiable	The perf tree's server.jar was rebuilt at 10:40:24 (line 31), so the 08:48 jar without Quiet no longer exists; results do not record coreRev for that era.
+28	superseded	results/covers 0 0 0 0 0 and ctrl-covers 0,12,11,0,12 reproduce, but lines 46 and 47 replace the 'drift, GPU shared' cause with the bench copy flush; strip-synced shows 0 blanks in every rep on HEAD and on base.
+29	superseded	gates.json goes 26 (ba97bab) -> 24 (8ea79af) as the row says; line 46 restores both gates and ca7f193 has 32 keys.
+30	ok	arms/quickshell125 reproduces 225,968 KB RSS and 182,516 KB VRAM; 269-226 = 43 and 226-143 = 83 (decimal MB), n=5.
+31	ok	perf core server.jar mtime is 10:40:24 and unzip -l shows Quiet.class, Quiet$serve$1 and Quiet$await$1.
+32	ok	results/gate-final: ltr paced.max reps 1-5 3,110,59,205,685 (4 of 5 slow), vertical 499 and 343 (2 of 5), strip blank 13,19,0,19,14 (4 of 5); proto gate-final.log ends gate exit 0.
+33	ok	Commit dd229a9 keys the cached list on the covers folder mtime and adds a LibraryTest assertion that fails without it.
+34	ok	coldmiss reps 1-5 rows 1000 / covers 1332 and coldmiss-base rows 1004 / covers 3521 reproduce; bench.sh line 219 warms core unless BENCH_COLD_CORE=1; n=5, no range in the row.
+35	ok	results/upnext reps: 606 entries, menu 606, peek manga 1988 = wanted, 9,621 ms; window.log holds only the portal warning; only one post-warm-up rep (reps 0 and 1).
+36	ok	t4-ctrl on 1ce7ba9: rtl rep1 183, rep5 641, vertical rep3 455 match; the row omits vertical rep5 at 543 ms.
+37	ok	t4-plain (7d65fa3, scan off) rtl-plain paced.max 392, 2, 162, 97, 1154 matches the row's 392/162/97/1154.
+38	ok	gates.json at f950926 has paced.p99 max 16 and paced.max max 50 (worst) for ltr, rtl and vertical; gate-final fails them (685, 499 ms).
+39	superseded	Line 53 supersedes it: patches/ holds 16 files from 11:32:01 as claimed (two more came later) but none contains a new-file entry, so untracked prototype files are lost.
+40	ok	Rows 621 (after-updates, base-v2) -> 578 and 5,903 -> 5,498 reproduce; 621/775 = 0.801 and 578/720 = 0.803, and 55 x 0.8 = 44 vs 43 rows fits; the sqlite counts themselves were not rerun (fixtures out of bounds).
+41	ok	proto/q15.sh and results/ctrl-base exist (rtl paced.max 2,3,2,2,3); row's result is 'pending'.
+42	ok	bis-b-dd3 0/5, bis-b-5f0 0/5, bis-b-260 4/5 (538,371,59,221 slow), ctrl-base 0/5, ctrl-base2 0/5 (13,14 ms), bis-fixed 3/5 (580,277,59) all reproduce; rtl mode only.
+43	ok	runs/t4log2 reps 0-3 show the lastPageRead:0 save at 3,095/3,277/3,630/2,768 ms and pages 4-7 returning 4-7 ms after the save reply.
+44	ok	jdump/t4dump-1.txt database thread cpu 1,054.28 -> 2,607.28 ms in SQLiteConnection.commit; t4sys has 18 btrfs_sync_log samples, t4sys-dd3 has 0; gclog max pause 20.96 ms.
+46	ok	results/strip-synced blank 0 in all 6 reps, RSS 631-634 MB (gate 650,000 KB); strip-synced-base blank 0, so the harness-flush cause fits both trees.
+47	ok	t4synced rtl paced.max 3,4,2,3,2,2 (0/5 slow) and strip-synced support the harness-flush cause; the row says the 2602fdd link is open (line 65 later closes it).
+48	ok	proto/q26.log has 'gate exit 0', ca7f193 gates.json has 32 keys, worst paced.max 7 (vertical rep2), strip blank 0 x5; results/gate-synced no longer holds this run (overwritten 14:26-14:47 on df89454), q26.log does.
+49	ok	results/head-first reproduces open 352, webtoon 346, blank 98 [98-99], core 498,944 KB (487 MiB), Updates 961 [937-980]; 03-after base and after cells match base-synced and q26.log, except that results/gate-synced and base-synced coldstart were overwritten.
+50	ok	perf core test-results: 22 server + 8 host reports at 13:31, 131 + 20 = 151 tests, 0 failures/errors; the window npm count 810 was not re-run (line 96 shows 810/810 later).
+51	wrong	upd-* medians: 2602fdd is 166 (row 164) and b0e94c1 is 662 (row 669); dd3cc91 163, 1ce7ba9 691, a914cb4 669, HEAD 658, base 892 are right; the cause 'background grid build' was not tested (no lib-226w fixture).
+52	ok	03-after.md six-target table matches the numbers (97 [74-158] open, 378 vs 543 MB = 1.4x, 804/1110 rows, p99 10); files 68 and lines 20,315 -> 20,426 reproduce from git.
+53	ok	proto/patches has 18 files and none has a 'new file mode' entry, so the correction (tracked diffs only) is right.
+54	ok	Transcript ec47aada exists; rows before 09:40 carry commit times (ca3eeed 08:50:17, fd49064 08:50:28, 2602fdd 06:56:02) and line 18 (09:38) sits after line 17 (09:40:31); the 'no row found' claim is an absence claim, spot-checked only.

@@ -1,0 +1,49 @@
+55	ok	git log e327a78..a5d0bbf holds df89454 plus 4 doc commits; a5d0bbf's decisions.tsv lines 55-65 are the 19:26-22:40Z rows, and phase2's file does not have them.
+56	ok	frame.md exists and orders the units the same way (bench, pages arena, first start, native, rest) and has the LD_PRELOAD slow-save shim; the clock module and the shim as a flush detector come from the advisor review, which cannot be checked; frame's `cp -a --reflink` was rejected by row 57.
+59	ok	clock/clock.h at 39d1f96 reads CLOCK_MONOTONIC with microsecond digits and prelude.js uses it; per-rep results carry sub-ms values (p2-s3-p1 paced p99 1.6735); the "two reads 1.8 us apart" spike has no saved artifact.
+60	ok	bench.sh at 39d1f96 has `exec 9> .lock; flock 9` and the "holds runs already" refusal; a5d0bbf decisions lines 56-58 record the reused label and the two benches at once; arena2-brief.md wraps gradle in the lock.
+61	ok	exp/flush-2602fdd.sh runs the 6 named conditions and runs/p2-flush-* exist; the dose (lib-2000wx, about 2 GB) is under fixtures/, out of bounds; nit: "a late open" is BENCH_SETTLE_MS=2400, which delays the paced turns, not the open.
+62	ok	arena2-brief.md exists; exp/slowsave.py at 03de300 sets FSYNC_DELAY_MS=2000 on core.db* and makes a 5 MB meta write to force a checkpoint; worktrees arena-offdb and arena-normal exist.
+63	ok	laneB-red.log: ProgressCrashTest FAILED, 2 tests completed, 1 failed; the arena-normal JUnit XML sums to 133+20=153 at 23:40Z; 3f73e2c has no trailer; "acknowledged 5, stored 0" appears only in the commit message.
+64	ok	8d70d8e is on arena/pages-off-db; the @Test count at 8d70d8e is 154; arena2-offdb/RATIONALE.md exists.
+65	ok	I reran exp/flush-2602fdd.py: 44 of 45 dosed runs follow the rule (the exception is 260late r3 rep 1: folder fsync 5 ms with 0 commits); dd3 opens 2,977-4,372 ms; 260 stalls in 6 of 9; 04-phase2.md later explains the exception (45 of 45).
+67	ok	713a0ef moves readState back to db.run, and PageReadTest asserts that the open waits for the save; pageList at 2f10b59 returns List<JsonObject> with no state; the arena-offdb XML sums to 134+20=154 at 00:03Z.
+68	superseded	Line 77 supersedes it, but the plan did not hold: the e327a78 verdict landed at 03:49Z, after 2f10b59/a573ddc (00:34Z), with bench hash 688a3764ce73, while 13 of 14 p2-e327 scenarios ran 00:34-03:04Z on 39d1f96's bench (99e015063d10); no e327 row exists for 39d1f96 (pass 1 B8 applies).
+69	ok	I recomputed the gate-of code hashes from git ls-tree: 2f10b59 551a28034c85 and a573ddc 083351494aa7 with the old pathspec, both e274e3c1da99 with the fix; a573ddc hashes 34 test files (line 76's 33 is 2f10b59's count).
+70	ok	Browse.kt:465-486 at a573ddc: coverThumb reads the original, then waits in shrink()'s Semaphore(2) while it holds the bytes; arms s3-p1 (fb17bb9, the same diff as df89454), s3-p2 and s3-ff (4770407) exist.
+71	ok	03-after.md:98 says "Qt and Quickshell take 140 MB empty"; the memfloor/ and modload/ outputs exist.
+72	ok	831e9df removes the Semaphore, and its @Test count is 158; the "3 red checks" have no saved log.
+74	ok	modload/REPORT.md: the createQmlObject file:// import and the Loader both fall back cleanly; create->shown 21-24 ms against 82-83 ms (headless, one JPEG; n not given).
+75	ok	modload/REPORT.md Q4: place_below is private, wl_subcompositor is not public, and the keyboard stays on the toplevel; the report marks "pointer goes to the child" as inferred, but the row states it as fact.
+76	ok	The d16c2d6 diff matches, and I reproduced the hashes (e274e3c1da99 for both trees); "no number moves" is inferred: the reps record coreRev a573ddc but no build time.
+79	ok	rss.tsv of p2-s3-p1 and p2-s3-head paged-ltr-2000-2: core 176-188 -> 505/527 MiB by 4.5 s, flat after; over reps 1-5 the pre-open max is 478-511 MiB, and 0-29 MiB lands after page 0; the row cites one rep, with no n.
+81	unverifiable	The 200-cover means (ImageIO 94/JPEG, 55/PNG, tj 17) were printed to the screen and never saved; p5/imageio.txt and tj.txt (40 distinct images, best of 5) give JPEG 85.5 (n=27, worst 921), non-JPEG 67.2 (n=13), tj 16.2 (worst 148).
+82	superseded	Lines 86 (rerun) and 97/118 supersede it: the "first frame" was driverStart, not a frame; the numbers reproduce from p2-ff-head/p2-ff-ff (driverStart medians 798/482, 1089/477, 688/476; rows and covers as stated), and pass 1 checked line 118 ok.
+87	unverifiable	The 24/156/77 ms numbers exist only in d97ce3f's message; the one saved harness output (scratchpad/s3t/out1.txt, 23:04:49) is an OutOfMemoryError in thumbnail() at Thumbnail.kt:144 under -Xmx256m, 37 s before the commit; the review missed the uncapped native allocation (pass 1 A16).
+88	unverifiable	The fixtures are out of bounds, and no stat output was saved.
+89	unverifiable	The cited evidence (the qmlcache lead in ~/.cache/quickshell) is out of bounds; git confirms the launch itself (perf/p2-upnext, p2-updates and p2-coldstart all branch at dc4c09f); inferred: Up next merged (5473f86, 07:34Z) on the lane's p2-s5u-after2, and the first own measurement was p2-gate-1c57b3c (12:34Z).
+90	unsupported	The RSS numbers match memfloor/REPORT.md; but 143 is the full flag set + -Xmx64m + MALLOC_ARENA_MAX=2 (C1 alone is 153.4), and "VRAM < 100 not reachable" rests on a 105.6 MiB floor that the report marks inferred; later lanes measured an empty window at 87-91 MiB (lines 153, 187).
+91	ok	arena4/brief.md defines worst-of-15 and the targets; verdicts.md has opus@xhigh 18/25 against 14/25; the model departure is disclosed (pass 1 A14).
+92	ok	The sortprobe log says "n=600 stable=false first of key0 group=294 last of key0 group=141" (one key with 3 values, not 3 keys); upnext-golden.json has 30 cases; pass 1 A15 already raised the owner-call aspect.
+93	superseded	Lines 197/206 supersede it (page lookups move to readPage); the row weighed saves only and missed that page fetches shared readers[0]; the correction is incomplete: Local-source pages still call folder() -> db.read on readers[0] (Main.kt:45, Browse.kt:437 at 32c7d9f).
+95	ok	I recomputed the @Test counts: e327a78 151, dc4c09f 155, ac52c6a 170; upnext-gate.log has dc4c09f server 135/135, and t-dc4c09f-window.log has 810/810; host 20/20 is not logged (155-135).
+96	ok	p2-s5c-b1/a1: 2000w 804 (813) -> 753 (772), 5000w 1092 (1113) -> 978 (986); the metric is the driver tick (line 97), and nobody re-measured this commit frame-exact.
+97	ok	verify-miharchy driver.qml.part has vTimer interval 100; coldstart.js at dc4c09f calls B.hook() in step 0 and stores driverStart; in s5c/c.log, rows = driverStart + 0-15 ms; 1c57b3c adds the frame-exact marks.
+98	ok	1c57b3c adds 9>&- to the core (line 58) and window (line 178) launches; the sampler subshell still inherits fd 9; I did not run coredumpctl (read-only rule).
+99	ok	p2-gate-ac52c6a has no results/ or runs/ folder.
+102	ok	p2-s5d-diag* is absent from results, runs, app, home and data; p2-s5d-before, -a and -final are present.
+106	ok	summarize p2-sl-*: open 58 (55-60) / 54 (51-59) / 46 (45-51), interval p99 6.08-6.09, blanks 0, errors 0; csnoupd 377.4/376.5 is rep 3 of 3 measured reps (n not given).
+108	wrong	Each cited rep's JSON holds RSS samples and gridFiles (p2-gate-1c57b3c coldstart-2000w rep 5: rss.max 329,812 kB, core 218,408, gridFiles 1,911) and was written 0.6 s after the window exited; rss.tsv and gridfiles (now 0) were rewritten 6.8-6.9 s later, within 50-130 ms of the next bench run's copy start; a 4th case exists (p2-s5d-final updates-2000w-5).
+111	ok	summarize p2-s5d2-w1/w2/pfu/cs1/cs2/pf1/pf2 reproduces 214 (218), 156 (171), 26-28, 25-26, rows 641/637 vs 645/635, covers 978/973 vs 1045/1045 (1282/1257); nit: "at first start" is a cold launch on lib-2000w (steady-state fixture).
+112	ok	s5d2/proof/base/full.json is {"mangas":[],"chapters":[]}; base.out has the TypeError at Updates.js:291; fetch.sh line 5 reflinks into /tmp.
+113	unverifiable	No saved output holds the CREATE INDEX timing (302/301/299 ms) or the 113.6 -> 127.9 MB sizes (the tmpfs copy is gone); ADR 0010 line 17 (plain array) and 24cbe76's columnar reply check out.
+115	ok	s3m/report.md and the per-rep JSON of p2-s3m-ctl/gb: whole-run core max 487 (526) -> 412 (425) MiB, scroll 762 (805) -> 498 (544), covers 2482 -> 2473; base-v2 327 (354) / 426 (443) as re-read in the report.
+116	ok	s3m/report.md table (heap 96/257/235, arenas free 52/212/264); s3m/gc-paged.log "Pause Full (Allocation Failure) 223M->60M(229M)"; arms g 480 and gbx 309/383; the base heap value 96 comes from a repro that the report says does not match base's bench (254 vs 338).
+119	ok	s5d2/proof2/run.log: 6,422 chapters, 7 variants, arm1/2/3 ROWS identical to base, arm3 partial 98-100 rows not a prefix (the dl variant is 243 bytes, an almost empty list).
+120	ok	Recomputed from runs/p2-wldbg-*: connect -> first attach 344.3-358.9 ms, firstFrame 375.5-389.8, difference 28.2-32.4; the "offset" is inferred: there is no common clock and launch -> connect is not logged, so the data shows co-variation, not identity.
+121	ok	arena4/sg2-report.md items 1-5 and 8-10 DONE, item 6 VRAM 175-179, sweep p99 0.27 ltr / 0.45 rtl / worst 0.61; I recomputed these from sg2/runs/G and Grtl result.json.
+122	ok	Both rw-mutant-*.log files say "1 test completed, 1 failed": the test ran, so this is not a compile error.
+123	superseded	Line 126 supersedes it, and the correction is right: 0cbb2af is not an ancestor of perf/p2-native1, and 3db9fbd merges cd38e73 and 86fc910.
+125	ok	b0cd074 and cd38e73 are on perf/p2-updates-index; the mutant logs fail; the real logs are empty under gradle -q (the exit codes are not saved in a file).
+126	ok	git diff 0cbb2af cd38e73 is 1 line in UpdatesTest.kt (columns() -> jsonArray); native/ at 3db9fbd equals arena/native-sg2; fadf9ed is the bench commit.
+127	ok	c863fe2 (parent cd38e73) holds the Updates.kt/Updates.js columns, the tests and one ADR 0010 exception sentence; 207 -> 164 matches line 110's arms.

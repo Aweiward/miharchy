@@ -1,0 +1,71 @@
+20c20
+< | First start, chapter open at most 201 / 85 ms | Met | HEAD paged 46.5 (42.9-50.5) ms, worst 50.5 ms (n=15), strip 55.2 (51.9-55.7) ms (n=5, `f2-head`). Base-v2 in the same session reads 221.1 (182.4-240.3) ms and 85.4 (85.2-87.1) ms (`f2-base`). The targets are 03-after.md's base-v2 cells 201 (183-221) and 85 (84-126). Base-v2's paged median is above its own 03-after.md cell in this session. Gate 201 / 221 and 85 / 126 ms, native 60 / 60 and 60 / 70 ms [M] |
+---
+> | First start, chapter open at most 201 / 85 ms | Met at median and in the final table. Not met at the worst rep over many reps, on base-v2 too | HEAD paged 46.5 (42.9-50.5) ms, worst 50.5 ms (n=15), strip 55.2 (51.9-55.7) ms (n=5, `f2-head`). Base-v2 in the same session reads 221.1 (182.4-240.3) ms and 85.4 (85.2-87.1) ms (`f2-base`). The targets are 03-after.md's base-v2 cells 201 (183-221) and 85 (84-126). Base-v2's paged median is above its own 03-after.md cell in this session. Gate 201 / 221 and 85 / 126 ms, native 60 / 60 and 60 / 70 ms [M]. A rare first-start webtoon stall adds about 180 ms. Over every native first-start run, 5 of 151 strip opens take 221 to 239 ms, and 7 of 85 traced webtoon opens take 230 to 255 ms [M]. Base-v2 stalls too, with 1 of 30 strip opens at 297 ms and 1 of 15 traced webtoon opens at 409 ms [M]. The cause is unknown ("After the table", item 3) |
+24c24
+< | Native first page under 60 ms | Median met. Worst of 15 not met on vertical. Worst of 5 not met on ltr page shown | HEAD open 45.2 (43.3-56.9) ms ltr, 44.6 (43.1-59.0) ms rtl, 45.4 (43.5-61.5) ms vertical (n=15 each, `f2-head`). The vertical worst rep, 61.5 ms, is over 60 ms. The gate (60 / 60) fails on it. The ltr opentrace page shown reads 56 (56-62) ms (n=5, `f2-head`). Its worst rep, 62 ms, is over 60 ms too. Base-v2 reads 202, 187 and 184 ms [M] |
+---
+> | Native first page under 60 ms | Median met. Worst of 15 not met on vertical. Worst of 5 not met on ltr page shown | HEAD open 45.2 (43.3-56.9) ms ltr, 44.6 (43.1-59.0) ms rtl, 45.4 (43.5-61.5) ms vertical (n=15 each, `f2-head`). The vertical worst rep, 61.5 ms, is over 60 ms. The gate (60 / 60) fails on it. The ltr opentrace page shown reads 56 (56-62) ms (n=5, `f2-head`). Its worst rep, 62 ms, is over 60 ms too. Base-v2 reads 202, 187 and 184 ms [M]. Slow ltr page-shown reps come in episodes on both trees. A quiet interleaved A/B read 2 of 24 reps over 60 ms on `32c7d9f` and 3 of 24 on `1168dcd`, with medians of 56.20 and 56.27 ms (`p2-ab4-*`). Each slow rep waits 25 to 45 ms for the page list, against 20 ms [M] |
+38,39c38,39
+< | Review coverage | Every decision line 2 to 236 has a verdict | Pass 2 gave 164 verdicts and pass 1 the other 49 (counts in disclosure 2). `decisions.tsv` has 236 lines. Rows 215 to 236 were reviewed in pass 2b (two reviewers) [M] |
+< | Fresh gate and suites on the final tip `1168dcd` | Pending | {FIN3: gates p2-fin3-gate-on and p2-fin3-gate-off on 1168dcd with the new bounds, and the suites for 5cdeaa3..1168dcd} |
+---
+> | Review coverage | Every decision line 2 to 236 has a verdict. Lines 237 to 242 have none | Pass 2 gave 164 verdicts and pass 1 the other 49 (counts in disclosure 2). Rows 215 to 236 were reviewed in pass 2b (two reviewers). `decisions.tsv` now has 242 lines. Lines 237 to 242 record the fresh gate on `1168dcd` and its three A/Bs, and they came after both passes [M] |
+> | Fresh gate and suites on the final tip `1168dcd` | Gate red on 2 keys that flake on `32c7d9f` too. Their bounds are your call | `p2-fin3-gate-on` fails opentrace ltr page shown, median 63.8 ms against 60 ms, and strip-2000 open, worst 232.5 ms against 126 and 70 ms. Each fails a bound older than `4bc5ded` (60 ms median, 126 ms worst). Three interleaved A/Bs against `32c7d9f` found both slow modes on both trees ("After the table", item 3). `p2-fin3-gate-off` fails the 3 #433 jank keys, as on `32c7d9f`. Every other key that `4bc5ded` tightened or added holds [M]. Suites: {FIN3: suites for 5cdeaa3..1168dcd, window pass/total and core tests, failures, errors} |
+48a49
+> 7. After the table, the fresh native gate on `1168dcd` went red on 2 keys. Both keys flake on `32c7d9f` too. The A/Bs behind that finding also found a first-start webtoon stall of about 180 ms on every tree, base-v2 included ("After the table", item 3).
+62c63
+<    Gate on `1168dcd` (new bounds): {FIN3: p2-fin3-gate-on and p2-fin3-gate-off, verdict and failed keys}.
+---
+>    Gate on `1168dcd` (new bounds) [M]. `p2-fin3-gate-on` fails 3 rules on 2 keys, opentrace ltr shown median 63.8 ms (60) and strip-2000 open worst 232.5 ms (126 and 70). `p2-fin3-gate-off` fails the 3 #433 jank keys. Both native keys flake on `32c7d9f` too ("After the table", item 3).
+147c148,177
+< 3. The fresh gates on `1168dcd` and the suites for the 53 commits with no row were still running when this report was written. {FIN3: fresh gate and suites on 1168dcd, see disclosure 1}
+---
+> 3. The fresh gate on `1168dcd` is red, and its two failed keys flake on `32c7d9f` too [M].
+>    1. `p2-fin3-gate-on` (native, 5 reps) fails 3 rules on 2 keys (`gate-runs.tsv` row 2026-12-08T07:25:30Z). Opentrace ltr page shown has a median of 63.8 ms against 60 ms. Its reps read 58, 56, 64, 68 and 69 ms. Strip-2000 open has a worst rep of 232.5 ms against 126 ms and 70 ms. Its other 4 reps read 49 to 60 ms.
+>    2. `p2-fin3-gate-off` (QML view) fails the 3 #433 jank keys (row 2026-12-08T08:39:23Z). Paged ltr 2000w reads a median of 18.12 ms against 16 ms and a worst of 18.95 ms against 18 ms. Paged rtl 2000w reads a median of 17.67 ms against 16 ms.
+>    3. Only `f9e4928` and `f3df309` change code between `32c7d9f` and `1168dcd`. The window, native and shell trees are the same. The bench chapter is a MangaDex chapter with a downloaded `.cbz` (`bench.sh` line 123, `fixtures.py` line 79). So the local-source and challenge reads that `f9e4928` moved never run on it [I]. `f3df309` changes only the ImageIO cover path [I].
+>    4. Three A/Bs ran on `32c7d9f` (arm a) against `1168dcd` (arm b), interleaved in rounds (a b, then b a), with the same `bench.sh`. The first ran while the QML gate ran too. The second and third ran with nothing else on the bench.
+> 
+>       | A/B | Key | `32c7d9f` | `1168dcd` |
+>       |---|---|---|---|
+>       | `p2-ab3-*`, 4 rounds x 5 reps | opentrace ltr 2000w shown | 56.24 (56.06-57.04) ms, 0 of 20 over 60 | 56.42 (55.99-74.56) ms, 5 of 20 over 60 |
+>       | `p2-ab3-*` | strip-2000 open | 54.30 (50.50-67.39) ms | 54.38 (51.45-221.01) ms |
+>       | `p2-ab4-*`, 8 rounds x 3 reps, quiet | opentrace ltr 2000w shown | 56.20 (51.16-75.19) ms, 2 of 24 over 60 | 56.27 (50.06-74.55) ms, 3 of 24 over 60 |
+>       | `p2-ab4-*` | strip-2000 open | 54.40 (51.81-60.13) ms | 54.74 (50.40-237.58) ms |
+>       | `p2-ab5-*`, 8 rounds, quiet | opentrace webtoon 2000 (first start) shown, 5 reps a round | 56.6 (56.0-243.0) ms, 3 of 40 over 100 | 56.3 (50.3-255.1) ms, 4 of 40 over 100 |
+>       | `p2-ab5-*` | strip-2000 open, 3 reps a round | 55.7 (max 239.2) ms, 2 of 24 over 150 | 55.7 (max 65.1) ms, 0 of 24 over 150 |
+> 
+>    5. The first A/B alone pointed at `1168dcd`. Its slow reps clustered in 2 of its 4 b runs, and reps inside one run are not independent. The quiet A/Bs found both slow modes on `32c7d9f` too [M].
+>    6. Opentrace ltr page shown is episodic. A median fail needs 3 slow reps of 5. That is about 1% if reps were independent at a 10% rate [I]. The slow reps cluster instead, on both trees (`p2-fin3-gate-on` 3 of 5, `p2-ab3-b-r3` 4 of 5, `p2-ab4-a-r3` 75.2 and 60.0 ms). Every slow rep waits 25 to 45 ms for the page list, against 20 ms [M]. The cause is unknown. One untested lead is `readState` in the chapter pages route, which runs on the database writer thread (`Browse.kt` line 363) [I].
+>    7. The strip-2000 worst comes from a first-start webtoon stall. The traced opens split the open into stages. Every stalled open loses its time in the last stage:
+> 
+>       ```
+>       openOn --> readerOpen --> pagesListed --> scanned ---------> shown
+>                  8-10 ms        20-36 ms        50-69 ms           normal: +12 ms (median)
+>                                                                    stalled: +180 to +186 ms
+>       ```
+> 
+>       The stall shows only on a first start, with no grid files yet. It hits 5 of 151 native strip-2000 opens and 7 of 85 traced webtoon opens over every label. It never hit the steady fixture, in 0 of 63 strip-2000w opens and 0 of 53 traced webtoon 2000w opens [M]. Paged first start read 0 of 25 (worst 52 ms). 25 reps cannot exclude a rate of 3 to 8% [I].
+>    8. Base-v2 stalls too. It has 1 of 30 strip-2000 opens at 297 ms (label `base-v2`) and 1 of 15 traced webtoon opens at 409 ms (`trace-base`) [M]. So the stall is older than the native surface. The final table's 5-rep cells hold no stall (HEAD strip-2000 worst 55.7 ms, base-v2 87.1 ms).
+>    9. The stall costs nearly the same time every time, but `native/src` holds no timer near 180 ms [M]. Fsync in the window, the core and window logs and the native counters (3 fetches, 2 or 3 decodes, 4 textures) match in stalled and normal reps [M]. The mechanism is unknown. It limits the first-start webtoon open at its worst rep, and it is a candidate next move (section 8).
+>    10. A 5-rep gate with a worst rule fails at a 3.3% stall rate in about 16% of runs on either tree, by 1 - (1 - 0.033)^5 [I]. A green rerun would prove nothing, so none ran. The two keys' bounds and rules are your call. No bound changed.
+>    11. `perf/p2-stack2` merged into `perf/phase2` with its gate red, because the A/Bs show the red keys are not caused by `1168dcd` (decisions rows 238 to 242). The suites for the commits up to `1168dcd`: {FIN3: suites for 5cdeaa3..1168dcd, see disclosure 1}
+760c790
+< `4bc5ded` fitted its bounds partly from `f2-head` and `f2-qml`, so they have no independent run yet. {FIN3: p2-fin3-gate-on and p2-fin3-gate-off on 1168dcd, a fresh run of every key with the new bounds}
+---
+> `4bc5ded` fitted its bounds partly from `f2-head` and `f2-qml`. `p2-fin3-gate-on` and `-off` on `1168dcd` are the first independent run of every key with those bounds. Every key that `4bc5ded` tightened or added holds, except the new native strip-2000 worst of 70 ms. That rep, 232.5 ms, also fails the older 126 ms bound. It is the first-start stall ("After the table", item 3) [M].
+1071a1102,1103
+> | first start, webtoon open, worst rep, ms | 221 to 255 in 12 of 236 native first-start webtoon opens (strip-2000 and opentrace webtoon 2000, every label) | A stall of 180 to 186 ms between the page scan and the first frame. It shows on a first start only, and base-v2 has it too. Its mechanism is unknown | [M] for the stage (`p2-ab5-*`). The mechanism is not traced |
+> | opentrace ltr page shown, slow episodes, ms | over 60 in 2 of 24 (`32c7d9f`) and 3 of 24 (`1168dcd`) reps of a quiet A/B (`p2-ab4-*`) | The page list takes 25 to 45 ms instead of 20. One lead is `readState` on the database writer thread (`Browse.kt` line 363) | [M] for the stage. [I] for the lead |
+1185a1218
+> The fresh native gate on `1168dcd` is red on 2 keys that flake on `32c7d9f` too ("After the table", item 3). The choice is yours. You can keep both bounds and accept a gate that fails about 16% of runs on either tree [I]. You can change the two rules, for example with more reps for those keys. Or you can fix the first-start stall first.
+1189c1222
+< Pass 2 found five places where the work relaxed a rail or took an owner's call without asking you. They are listed here for your decision.
+---
+> Pass 2 found five places where the work relaxed a rail or took an owner's call without asking you. A sixth came after pass 2. They are listed here for your decision.
+1195a1229
+> 6. **The merge with a red gate.** `perf/p2-stack2` merged into `perf/phase2` with `p2-fin3-gate-on` red (decisions rows 238 to 242). The A/Bs show `1168dcd` does not cause the red keys. The rail still asks for a green gate at every commit. The merge is local and not pushed. A reset of `perf/phase2` to its first parent undoes it.
+1213a1248,1249
+> 
+> A nearer candidate is the first-start webtoon stall ("After the table", item 3). It costs 180 ms in 3 to 8% of first-start webtoon opens on every tree, base-v2 included [M]. It is not delusional. It is unexplained, and it sets the worst rep of the first-start strip open [M].

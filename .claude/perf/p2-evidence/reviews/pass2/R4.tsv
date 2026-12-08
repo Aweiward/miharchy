@@ -1,0 +1,29 @@
+181	ok	Recomputed from p2-int3-sd-u3/sd-u3b: a scan from the display decode changes the page field on 28/200 (smooth) and 5/200 (block mean) pages, 33/200 on any field; the 4-5 ms per-page cost has no n or label [no n].
+182	wrong	p2-int3-gate-off ran at a0c16f8, not a7f5b6a, and pools its 15 reps at median 18.1 but range 13.4-18.7 (4 reps at 13-15); offab-base pools 17.8 (13.3-18.8) with ltr alone 15.0; the median holds, the range (18-19) and the revision do not.
+183	unsupported	The premise 'flag-on gate passes' rested on native keys fitted to the same labels (row 201) and a webtoon blank key that could not fail (A1/B2); no correction row covers 183, and the default flip precedes QML's end of life, which the brief leaves to the owner (pass 1 A2, not fixed) [owner call].
+184	superseded	Row 185 dropped the rerun, and rows 189/202 show the 57 ms fsync fell about 1.4 s before the window (migration 0008), so the run's timing was not affected.
+185	ok	merge3/rerun-ls5000.log holds 'holds runs already' and p2-s2m3-gate-on fails only the harness fsync line; skipping the gate at f284cb2 relaxes the per-commit gate rail, which is the owner's call [owner call].
+187	ok	gcp/report.md Q4 gives 90.9 MiB for the bare window and 144.9 MiB for the library (90.9 + 32 + 22); the gate rows quote MB, so 'agree' mixes units, and the -13/-11 MiB levers are single trials [no n].
+191	unverifiable	The 11 loops (PIDs 498364..2320723) are gone and left no log, so neither their CPU cost nor their stop can be checked now [no n for the noise].
+193	superseded	final.sh's dry run gives 586 runs (reproduced), but row 194 drops the decay arm and row 197 stops table f1; f2 runs final2.sh instead.
+194	ok	Rows 159 and 166 hold the interleaved decay result (p2-dec-*), and the arm list without decay gives 568 runs (reproduced).
+195	ok	gate-runs.tsv holds p2-s2fx-gate-on at 0ef20da as a pass, and gates.json at 0ef20da has 108 rules that pass on it (rejudged); the keys then lacked the first-start targets (rows 197, 204).
+196	ok	review/brief.md, A.md and B.md exist with the named models; both reviewers are Claude, and the row says the cross-family rail is not met.
+197	wrong	The p2-fin-f1-* labels hold 90 rep files, not 63; A and B name the 3 issues, but only 2 are critical in both (B4 rates the ungated first-start targets a warning).
+198	ok	Row 117's open.ms values (75,138,76,71,138 against 114,135,91,103,126) give 3/5 against 0/5 fast and Fisher p = 0.167, as stated.
+199	ok	p2-gate-d29cf9c shows 5 hits at paced index 9 and one rtl rep 5 hit at index 28 (19.0 ms); vertical rep 5 also hits 9 and 28, so the correction is slightly narrow.
+200	ok	p2-int4-gate-on2/on3/off give paged window RSS 371-375 native against 372-374 QML, and strip RSS 373 against 600 MB and VRAM 172 against 416 MB.
+201	ok	gates.json native rules match the int3/on2/on3 values they were fitted to, so p2-s2fx-gate-on is the first independent judge, as stated.
+202	ok	p2-s5d2-b1 has no core fsync in any rep, p2-s5d2-a1 has 5 per rep and p2-gate-1c57b3c has none, which ties the start-up fsyncs to migration 0008.
+203	ok	The worst per-run paced p99 over ltr/rtl/vertical is 3.96 over 20 native gate reps and 2.18-2.48 in p2-s2fx; turn p99 medians are 1.22-1.32; the new bound 4 sits 0.04 above the observed worst (finding 6).
+204	unsupported	The revision logic exits 2 on a label with two revs, as stated (code read), but with gates.json at 1649334 the first-start keys give 'no data' on p2-s2fx-gate-on, on2 and on3, so 'keys pass on s2fx/on2/on3' is false for them; the core RSS key is not at HEAD's number (finding 3).
+205	ok	e327a78..1649334 is 86 commits; suites/suites.tsv holds 54 of them, all passing, and no suite process runs now, so the rail stops at 54/86 and covers none of the 15 commits after 1649334 (finding 4).
+206	ok	summarize p2-rd-probe1 against p2-rd-gate1 reproduces every number (p50 129 to 2.02, p99 139 (134-142) to 6.72 (6.30-7.32), Updates p99 15 to 8.60, upNext.list calls p50 132.1 to 139.4); the probe covers downloaded .cbz pages only, and local-source pages still read on readers[0] (finding 1).
+207	ok	Thumbnail.kt refuses w*h*3 over 64 MiB before arena.allocate and ThumbnailTest covers the 65500x65500 header; no kept rd log shows the 1 TiB mutation failing, so that claim is unverifiable; the cap moves some JPEGs to a larger ImageIO heap decode (finding 2).
+208	ok	bench.sh:35-36 names the build clock-build-<sha1 of CMakeLists.txt + clock.h> and builds only when the .so is missing; clock-build-13bf3b934891 exists and p2-s2-clock1 ran 2 reps with 0 errors; the result column still says 'pending check'.
+209	ok	The lane uh labels (n=5 per arm) carry the quoted j and Enter times; the author set the stack's default (head off) on a trade the row hands to the owner, kept reversible on perf/p2-updates-head [owner call, disclosed].
+210	ok	p2-s2-nohead against p2-s2fx-gate-on gives 116 (114-118) against 96 (93-102); 7f74324 loosens updates-2000w.updates.ms from 100/115 to 130/150 to fit the removal [key loosened, disclosed].
+211	ok	Recomputed from p2-blk-c{a,b}-{off,on}: QML dropped-frame medians 23/72 and frame p99 10.47/11.19 against native 0/0 and 6.11/6.12, blank samples 0 on both; p2-blk-gate-on (n=5) shows 104 fetches and 0 blank samples and frames; the 2,500 px/s ceiling has no n [no n].
+212	unsupported	'Every review fix is in' is false: the first-start blank-covers key (pass 1 act item 3), local-source page reads (act item 4) and the bench half of B8 are still open, and the core RSS key is not at HEAD's number.
+213	ok	gates.log shows gate-on exit 0 and gate-off failing only the 3 jank keys at 17.53/17.43/17.51 with index 9 in 10 of 15 reps; final2.sh plans 103 calls = 555 timed reps + 103 warm-ups = 658 runs; the medians carry no range [no range].
+214	ok	review2/brief.md matches the row; decisions.tsv ends at line 214, so the block '181-end' ends here, and the row discloses that the cross-family rail is not met.
