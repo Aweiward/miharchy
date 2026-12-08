@@ -1,19 +1,19 @@
 {
   "coldstart-2000w.coldstart.covers": [
     {
-      "max": 950
+      "max": 900
     },
     {
-      "max": 1000,
+      "max": 920,
       "of": "worst"
     }
   ],
   "coldstart-2000w.coldstart.rows": [
     {
-      "max": 600
+      "max": 560
     },
     {
-      "max": 650,
+      "max": 585,
       "of": "worst"
     }
   ],
@@ -31,7 +31,7 @@
       "max": 800
     },
     {
-      "max": 850,
+      "max": 845,
       "of": "worst"
     }
   ],
@@ -41,7 +41,7 @@
   },
   "library-scroll-2000w.libraryScroll.interval.p99": [
     {
-      "max": 10.5
+      "max": 10.2
     },
     {
       "max": 11,
@@ -50,10 +50,10 @@
   ],
   "library-scroll-2000w.rss.all.rss.max": [
     {
-      "max": 480000
+      "max": 472000
     },
     {
-      "max": 550000,
+      "max": 475000,
       "of": "worst"
     }
   ],
@@ -72,10 +72,10 @@
   ],
   "library-scroll-5000w.rss.all.rss.max": [
     {
-      "max": 640000
+      "max": 600000
     },
     {
-      "max": 740000,
+      "max": 615000,
       "of": "worst"
     }
   ],
@@ -92,7 +92,7 @@
       "native": true
     },
     {
-      "max": 90,
+      "max": 77,
       "of": "worst",
       "native": true
     }
@@ -110,7 +110,7 @@
       "native": true
     },
     {
-      "max": 90,
+      "max": 77,
       "of": "worst",
       "native": true
     }
@@ -122,6 +122,15 @@
     {
       "max": 490000,
       "of": "worst"
+    },
+    {
+      "max": 402000,
+      "native": true
+    },
+    {
+      "max": 416000,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-ltr-2000w.turns.failed": {
@@ -257,7 +266,7 @@
       "of": "worst"
     },
     {
-      "max": 65,
+      "max": 60,
       "native": true
     },
     {
@@ -310,11 +319,11 @@
       "of": "worst"
     },
     {
-      "max": 20,
+      "max": 13,
       "native": true
     },
     {
-      "max": 25,
+      "max": 17,
       "of": "worst",
       "native": true
     }
@@ -325,19 +334,19 @@
   },
   "updates-2000w.updates.ms": [
     {
-      "max": 130
+      "max": 127
     },
     {
-      "max": 150,
+      "max": 130,
       "of": "worst"
     }
   ],
   "updates-2000w.updates.full": [
     {
-      "max": 130
+      "max": 111
     },
     {
-      "max": 150,
+      "max": 114,
       "of": "worst"
     }
   ],
@@ -511,19 +520,19 @@
   },
   "coldstart-2000w.coldstart.firstFrame": [
     {
-      "max": 320
+      "max": 310
     },
     {
-      "max": 350,
+      "max": 330,
       "of": "worst"
     }
   ],
   "coldstart-5000w.coldstart.firstFrame": [
     {
-      "max": 320
+      "max": 300
     },
     {
-      "max": 350,
+      "max": 320,
       "of": "worst"
     }
   ],
@@ -600,6 +609,15 @@
     {
       "max": 221,
       "of": "worst"
+    },
+    {
+      "max": 60,
+      "native": true
+    },
+    {
+      "max": 60,
+      "of": "worst",
+      "native": true
     }
   ],
   "strip-2000.open.ms": [
@@ -609,14 +627,23 @@
     {
       "max": 126,
       "of": "worst"
+    },
+    {
+      "max": 60,
+      "native": true
+    },
+    {
+      "max": 70,
+      "of": "worst",
+      "native": true
     }
   ],
   "paged-ltr-2000.rss.all.core.max": [
     {
-      "max": 520000
+      "max": 465000
     },
     {
-      "max": 540000,
+      "max": 515000,
       "of": "worst"
     }
   ]
