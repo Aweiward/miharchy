@@ -23,6 +23,8 @@ if os.path.exists(os.path.join(run, "rss.tsv")):
         f = line.split()
         if len(f) == 6:
             samples.append(dict(zip(cols, map(int, f))))
+if not samples:
+    errors.append("no memory samples: the sampler never saw the window")
 
 
 def summary(rows):
@@ -49,6 +51,10 @@ if os.path.exists(os.path.join(run, "core", "fsync.tsv")):
 slowest = max(fsyncs, key=lambda x: x[1], default=None)
 fsync = {"n": len(fsyncs), "max": slowest[1] if slowest else 0, "maxPath": os.path.basename(slowest[2]) if slowest else None,
          "slow": sum(1 for x in fsyncs if x[1] >= 50), "total": round(sum(x[1] for x in fsyncs), 3)}
+# The window's life, from its launch (t0) to its exit (t1): only a flush that overlaps it can land in a measured window.
+if os.path.exists(os.path.join(run, "t0")) and os.path.exists(os.path.join(run, "t1")):
+    t0, t1 = (float(open(os.path.join(run, n)).read()) for n in ("t0", "t1"))
+    fsync["window"] = max((x[1] for x in fsyncs if x[0] < t1 and x[0] + x[1] > t0), default=0)
 extra = {}
 for name in ("copy.json", "gridfiles"):
     path = os.path.join(run, name)
@@ -57,7 +63,7 @@ for name in ("copy.json", "gridfiles"):
 rev = subprocess.run(["git", "-C", tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
 core_tree = os.environ.get("BENCH_CORE_TREE") or tree
 core_rev = subprocess.run(["git", "-C", core_tree, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
-dirty = bool(subprocess.run(["git", "-C", tree, "status", "--porcelain", "--", "window", "core"], capture_output=True, text=True).stdout.strip())
-print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "coreRev": core_rev, "scenario": scenario, "mode": mode, "size": int(size) if size.isdigit() else size, "rep": int(rep),
+dirty = bool(subprocess.run(["git", "-C", tree, "status", "--porcelain", "--", "window", "core", "native", "shell"], capture_output=True, text=True).stdout.strip())
+print(json.dumps({"label": label, "rev": rev + ("+dirty" if dirty else ""), "coreRev": core_rev, "scenario": scenario, "mode": mode, "native": os.environ.get("BENCH_NATIVE") == "true", "size": int(size) if size.isdigit() else size, "rep": int(rep),
                   "load": open("/proc/loadavg").read().split()[:3], "bench": bench, "errors": errors, "fsync": fsync, "run": extra,
                   "rss": {"all": summary(samples), "phases": by_phase}}))

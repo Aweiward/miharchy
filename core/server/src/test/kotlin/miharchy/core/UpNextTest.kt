@@ -2,6 +2,7 @@ package miharchy.core
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
@@ -226,5 +227,22 @@ class UpNextTest {
         assertEquals(0, routes.getValue("upNext.list")(buildJsonObject { put("downloadedOnly", true) }).jsonObject["entries"]!!.jsonArray.size, "nothing is on disk")
         val bad = runCatching { routes.getValue("upNext.list")(buildJsonObject { put("downloadedOnly", "yes") }) }.exceptionOrNull() as ApiError
         assertEquals(Kind.invalid, bad.kind)
+    }
+
+    @Test
+    fun aListAfterAChapterIsMarkedReadOffersTheNextOne() = runBlocking {
+        val routes = Library(db, Extensions(db, TestHost.host, Files.createTempDirectory("upnext-ext"))).routes
+        val now = System.currentTimeMillis() / 1000
+        db.run { c ->
+            c.update("INSERT INTO manga (id, source_id, remote_url, remote_title, user_favorite_at) VALUES (1, 0, '/m/1', 'Fresh', ?)", (now - 30 * DAY) * 1000)
+            for (id in 5L..6L) {
+                c.update("INSERT INTO chapter (id, manga_id, remote_url, remote_name, remote_chapter_number, remote_order, state_date_fetch, page_count) VALUES (?, 1, ?, ?, ?, ?, ?, 12)",
+                    id, "/c/$id", "Ch. $id", id.toDouble(), -id, (now - DAY) * 1000)
+            }
+        }
+        suspend fun next() = routes.getValue("upNext.list")(JsonObject(emptyMap())).jsonObject["entries"]!!.jsonArray.single().jsonObject["chapterId"]!!.jsonPrimitive.long
+        assertEquals(5, next())
+        routes.getValue("chapter.update")(buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(5)))); put("isRead", true) })
+        assertEquals(6, next(), "the list reads on db.read and sees the write that returned before it")
     }
 }

@@ -7,10 +7,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -40,6 +39,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.ResultSet
+import java.util.concurrent.Executors
 
 /** An image route's reply. */
 class Image(val bytes: ByteArray, val contentType: String)
@@ -354,7 +354,7 @@ class Browse(
 
     /** The chapter's .cbz when it is downloaded and on disk, else null. */
     private suspend fun archive(id: Long): Path? {
-        val rel = db.read { c -> c.query("SELECT download_path FROM chapter WHERE id = ?", id) { it.getString(1) }.firstOrNull() } ?: return null
+        val rel = db.readPage { c -> c.query("SELECT download_path FROM chapter WHERE id = ?", id) { it.getString(1) }.firstOrNull() } ?: return null
         val file = inside(downloads.path, rel)
         return file.takeIf { withContext(Dispatchers.IO) { Files.isRegularFile(it) } }
     }
@@ -373,7 +373,7 @@ class Browse(
      * A new page count is stored before the call returns, unless [awaitCount] is false: the page route never waits for a write.
      */
     internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true): List<JsonObject> {
-        val (source, chapter, known) = db.read { c ->
+        val (source, chapter, known) = db.readPage { c ->
             c.prepareStatement(
                 """SELECT m.source_id, ch.remote_url, ch.remote_name, ch.remote_chapter_number, ch.remote_scanlator, ch.remote_date_upload,
                           ch.remote_memo, ch.page_count
@@ -432,7 +432,7 @@ class Browse(
 
     private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
-        val source = db.read { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
+        val source = db.readPage { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
         if (source == LOCAL_SOURCE) {
             val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
             return Image(bytes, sniff(bytes))
@@ -441,11 +441,19 @@ class Browse(
     }
 
     /** A cover, cached in the data folder under its URL's hash, so a new cover URL fetches again. */
-    private suspend fun cover(id: Long): Image {
+    private suspend fun cover(id: Long): Image = readImage(coverFile(id))
+
+    private suspend fun readImage(file: Path): Image {
+        val bytes = withContext(Dispatchers.IO) { Files.readAllBytes(file) }
+        return Image(bytes, sniff(bytes))
+    }
+
+    /** The original cover's file; a cover not on disk is fetched and written first. */
+    private suspend fun coverFile(id: Long): Path {
         val row = db.run { c -> row(c, id) }
         val url = row.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
         val file = covers.resolve("$id-${sha1(url).take(16)}")
-        withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
+        if (withContext(Dispatchers.IO) { Files.exists(file) }) return file
         val image = if (row.source.toString() == LOCAL_SOURCE) {
             val bytes = try { local.image(url) } catch (e: ApiError) { local.coverOf(row.fields.s("url").orEmpty())?.let { local.image(it) } ?: throw e }
             Image(bytes, sniff(bytes))
@@ -458,7 +466,7 @@ class Browse(
             Files.write(part, image.bytes)
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
-        return image
+        return file
     }
 
     /** Kept beside the original under the same "$id-" prefix, so a new original drops it too. */
@@ -467,23 +475,23 @@ class Browse(
         val url = db.run { c -> row(c, id) }.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
         val file = covers.resolve("$id-${sha1(url).take(16)}-w$width")
         withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
-        val original = cover(id)
-        val bytes = shrink(original.bytes, file, width) ?: return original
+        val original = coverFile(id)
+        val bytes = shrink(original, file, width) ?: return readImage(original)
         return Image(bytes, sniff(bytes))
     }
 
-    // A decode holds a whole cover outside the heap: a grid asking for hundreds at once took core past 1 GB.
-    private val shrinking = Semaphore(2)
+    // A decode holds a whole cover outside the heap: a grid asking for hundreds at once took core past 1 GB. Two threads of
+    // their own, not two permits on the IO pool: glibc keeps the buffers a thread freed in that thread's own malloc arena,
+    // so decodes spread over the pool's 64 threads left every arena holding its share.
+    private val shrinking = Executors.newFixedThreadPool(2) { Thread(it, "shrink").apply { isDaemon = true } }.asCoroutineDispatcher()
 
-    private suspend fun shrink(original: ByteArray, file: Path, width: Int): ByteArray? = shrinking.withPermit {
-        withContext(Dispatchers.IO) {
-            if (Files.exists(file)) return@withContext Files.readAllBytes(file)
-            val bytes = thumbnail(original, width) ?: return@withContext null
-            val part = Files.createTempFile(covers, "thumb-", ".part")
-            Files.write(part, bytes)
-            Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            bytes
-        }
+    private suspend fun shrink(original: Path, file: Path, width: Int): ByteArray? = withContext(shrinking) {
+        if (Files.exists(file)) return@withContext Files.readAllBytes(file)
+        val bytes = thumbnail(original, width) ?: return@withContext null
+        val part = Files.createTempFile(covers, "thumb-", ".part")
+        Files.write(part, bytes)
+        Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        bytes
     }
 
     /**
@@ -498,8 +506,8 @@ class Browse(
         for (name in originals) {
             quiet()
             val file = covers.resolve("$name-w$THUMB_GRID")
-            val bytes = withContext(Dispatchers.IO) { if (Files.exists(file)) null else try { Files.readAllBytes(covers.resolve(name)) } catch (e: IOException) { null } } ?: continue
-            shrink(bytes, file, THUMB_GRID)
+            if (withContext(Dispatchers.IO) { Files.exists(file) }) continue
+            shrink(covers.resolve(name), file, THUMB_GRID)
         }
     }
 

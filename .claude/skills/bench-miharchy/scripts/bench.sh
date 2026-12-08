@@ -7,7 +7,16 @@
 #   bench.sh slices <size>                lib-<size>s: lib-<size>w plus a webtoon chapter of 690x1600 slices (strip, mode slices)
 #   bench.sh run <label> <tree> <scenario> <size> <reps> [mode]
 #                                         run a scenario <reps> times (plus one warm-up) with <tree>'s window/ and core/
+#                                         (and shell/, the Quickshell root, of a tree that has one)
+# Qt's compiled-QML cache is the label's own dir (BENCH_QML_CACHE, default $TMPROOT/qmlcache/<label>), never
+# ~/.cache/quickshell. It fills during rep 0, so reps 1.. start warm; BENCH_CACHE=empty empties it before every rep,
+# so each rep is a first launch. The window's other caches (Qt's pipeline cache, Mesa's shaders, fontconfig) live under
+# the label's home and stay warm in both modes, as a user's are shared with their desktop shell.
 # Scenarios are steps/<name>.js; mode is BENCH_MODE (paged: ltr, rtl, vertical).
+# BENCH_NATIVE=1: the window draws pages with the native page surface, built from <tree>'s native/ into
+# $TMPROOT/native-<source hash>, and starts with what the launcher sets for it (<tree>'s window/native.sh: the module on
+# QML_IMPORT_PATH, QV4_GC_TIMELIMIT=1). Otherwise MIHARCHY_NATIVE_PAGES=0: the QML page view. Every run of a label has
+# the flag on, or every run has it off.
 # Each run holds $BENCH/.lock, so two runs never share the machine: wrap builds and test suites in
 #   flock ~/.cache/miharchy-bench/.lock <command>
 # A label is written once: a scenario already in results/<label>/ is refused, so a rerun never replaces a run.
@@ -21,8 +30,10 @@ SWAY=$TMPROOT/sway
 mkdir -p "$BENCH" "$TMPROOT"
 shim=$BENCH/lib/fsyncshim.so
 [ "$shim" -nt "$here/fsyncshim.c" ] || { mkdir -p "$BENCH/lib"; cc -shared -fPIC -O2 -o "$shim" "$here/fsyncshim.c" -ldl; }
-clock=$BENCH/clock-build/qml
-[ "$clock/MiharchyBench/libmiharchybench.so" -nt "$skill/clock/clock.h" ] || { cmake -S "$skill/clock" -B "$BENCH/clock-build" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$BENCH/clock-build" > /dev/null; }
+# The clock plugin's build is keyed by its sources' content, so worktrees with the same sources share it (a checkout's
+# fresh mtimes no longer send cmake at a build dir configured from another worktree).
+cb=$BENCH/clock-build-$(cat "$skill/clock/CMakeLists.txt" "$skill/clock/clock.h" | sha1sum | cut -c1-12); clock=$cb/qml
+[ -f "$clock/MiharchyBench/libmiharchybench.so" ] || { cmake -S "$skill/clock" -B "$cb" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$cb" > /dev/null; }
 
 sway_up() {
   local sock; sock=$(ls "$SWAY"/rt/sway-ipc.* 2>/dev/null | head -1 || true)
@@ -79,14 +90,18 @@ api() { # <run dir> <route> <json>
 }
 
 # One sample every 200 ms: ms, window RSS kB, window PSS kB, window VRAM kB, page files bytes, core RSS kB.
-sample() { # <window pid> <runtime dir> <core pid> <out>
+sample() { # <timeout pid> <runtime dir> <core pid> <out>
   # A read of a vanishing fd or file fails now and then: a sample takes 0 for it, not the sampler's exit.
   set +e +o pipefail
+  # The window is timeout's one child, read from the kernel each turn: a pgrep loop in the caller once found no window
+  # for a whole run, and the sampler then started after the run had ended.
   while kill -0 "$1" 2>/dev/null; do
-    local rss pss vram imgs crss
-    rss=$(awk '/^Rss:/{print $2}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0)
-    pss=$(awk '/^Pss:/{print $2}' "/proc/$1/smaps_rollup" 2>/dev/null || echo 0)
-    vram=$(cat /proc/"$1"/fdinfo/* 2>/dev/null | awk '/^drm-memory-vram:/{print $2; exit}')
+    local w rss pss vram imgs crss
+    w=$(cat "/proc/$1/task/$1/children" 2>/dev/null); w=${w%% *}
+    [ -n "$w" ] || { sleep 0.01; continue; }
+    rss=$(awk '/^Rss:/{print $2}' "/proc/$w/smaps_rollup" 2>/dev/null || echo 0)
+    pss=$(awk '/^Pss:/{print $2}' "/proc/$w/smaps_rollup" 2>/dev/null || echo 0)
+    vram=$(cat /proc/"$w"/fdinfo/* 2>/dev/null | awk '/^drm-memory-vram:/{print $2; exit}')
     imgs=$(du -sb "$2/miharchy/images" 2>/dev/null | cut -f1)
     crss=$(awk '/^VmRSS:/{print $2}' "/proc/$3/status" 2>/dev/null || echo 0)
     echo "$(date +%s%3N) $rss $pss ${vram:-0} ${imgs:-0} $crss"
@@ -147,19 +162,41 @@ case ${1:-} in
     if compgen -G "$results/*.json" > /dev/null; then echo "run: $results holds runs already; pick a new label" >&2; exit 1; fi
     # No window: a client fetches pages while a save is stuck in fsync. It runs under this lock (fd 9 stays open).
     if [ "$scenario" = slowsave ]; then core_build "$tree"; exec python3 "$here/slowsave.py" "$tree" "$label" "$size" "$reps"; fi
+    native=$([ "${BENCH_NATIVE:-}" = 1 ] && echo true || echo false)
+    # slowsave draws no window: its results name no flag.
+    prev=$({ cat "$BENCH/results/$label"/*/*.json 2>/dev/null || true; } | jq -rs 'map(select(has("native")) | .native) | unique | join(",")')
+    if [ -n "$prev" ] && [ "$prev" != "$native" ]; then
+      echo "run: $label holds runs with the other BENCH_NATIVE; pick a new label" >&2; exit 1
+    fi
+    nativeqml=; nativeenv=MIHARCHY_NATIVE_PAGES=0
+    if [ "$native" = true ]; then
+      [ -f "$tree/native/CMakeLists.txt" ] || { echo "run: BENCH_NATIVE=1 but $tree has no native/" >&2; exit 1; }
+      nsrc=$(cd "$tree/native" && find . -path ./demo -prune -o -type f -print0 | sort -z | xargs -0 sha1sum | sha1sum | cut -c1-12)
+      nb=$TMPROOT/native-$nsrc
+      [ -f "$nb/qml/MiharchyNative/libMiharchyNative.so" ] || { cmake -S "$tree/native" -B "$nb" -G Ninja -DCMAKE_BUILD_TYPE=Release > /dev/null && cmake --build "$nb" > /dev/null; } \
+        || { echo "run: native/ did not build; see cmake --build $nb" >&2; exit 1; }
+      nativeqml=$nb/qml; nativeenv=
+      # A tree from before window/native.sh asked for the surface with MIHARCHY_NATIVE_PAGES=1.
+      [ -f "$tree/window/native.sh" ] || nativeenv=MIHARCHY_NATIVE_PAGES=1
+    fi
     display=$(sway_up)
     mkdir -p "$results"
     app=$BENCH/app/$label; home=$BENCH/home/$label; mkdir -p "$home"
     steps=$TMPROOT/$label-$scenario.js
     { echo "(function() {"; cat "$skill/steps/prelude.js" "$skill/steps/$scenario.js"; echo "})()"; } > "$steps"
     rm -rf "$app"; mkdir -p "$app"; cp -r "$tree/window" "$app/"
+    # A tree before the thin root runs `-p window`, with the window's root file shell.qml.
+    qsroot=$app/window; main=$app/window/shell.qml
+    if [ -d "$tree/shell" ]; then cp -r "$tree/shell" "$app/"; qsroot=$app/shell; main=$app/window/Main.qml; fi
+    qmlcache=${BENCH_QML_CACHE:-$TMPROOT/qmlcache/$label}
     python3 "$verify/patch-window.py" "$app/window" "$steps" "$results"
-    python3 - "$app/window/shell.qml" <<'PY'
+    python3 - "$main" <<'PY'
 import sys; p = sys.argv[1]; s = open(p).read(); open(p, "w").write(s.replace("import QtTest\n", "import QtTest\nimport MiharchyBench\n", 1))
 PY
     for k in $(seq 0 "$reps"); do
       run=$BENCH/runs/$label/$scenario${mode:+-$mode}-$size-$k; rt=$TMPROOT/rt-$label-$k
       data=$BENCH/data/$label/$scenario${mode:+-$mode}-$size-$k
+      [ "${BENCH_CACHE:-}" = empty ] && rm -rf "$qmlcache"
       rm -rf "$rt" "$data"; mkdir -p "$run/core" "$(dirname "$data")"; install -d -m 700 "$rt"
       # A fresh copy per run: reflinked, so it costs no space, with one link per file as in a user's library (-P, not -a,
       # which keeps the fixture's own hard links). The old copy hard-linked the fixture, and each inode gathered a link
@@ -181,18 +218,20 @@ PY
       core_start "${BENCH_CORE_TREE:-$tree}" "$data" "$run/core"
       # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
-      t0=$(date +%s%3N)
+      cpid=$(cat "$run/core/pid")
+      t0=$(date +%s%3N); echo "$t0" > "$run/t0"
       # shellcheck disable=SC2086
-      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland MIHARCHY_CORE_CONFIG="$run/core/core.json" \
-        QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" ${BENCH_ENV:-} \
-        timeout 300 quickshell -p "$app/window" > "$run/window.log" 2>&1 9>&- &
+      env LD_PRELOAD="$shim" FSYNC_LOG="$run/window-fsync.tsv" HOME="$home" XDG_CACHE_HOME="$home/.cache" XDG_STATE_HOME="$home/.local/state" XDG_RUNTIME_DIR="$rt" WAYLAND_DISPLAY="$display" QT_QPA_PLATFORM=wayland QML_DISK_CACHE_PATH="$qmlcache" MIHARCHY_CORE_CONFIG="$run/core/core.json" \
+        QML_IMPORT_PATH="$clock" BENCH_T0="$t0" BENCH_IDS="$(cat "$fix/ids.json")" BENCH_MODE="$mode" BENCH_REP="$k" $nativeenv ${BENCH_ENV:-} \
+        timeout 300 sh -c 'if [ -f "$1" ]; then . "$1"; native_pages "$2"; elif [ -n "$2" ]; then export QML_IMPORT_PATH="$QML_IMPORT_PATH:$2"; fi; shift 2; exec "$@"' \
+        sh "$app/window/native.sh" "$nativeqml" quickshell -p "$qsroot" > "$run/window.log" 2>&1 9>&- &
       tpid=$!
-      for _ in $(seq 100); do wpid=$(pgrep -P "$tpid" quickshell || true); [ -n "$wpid" ] && break; sleep 0.02; done
-      sample "${wpid:-$tpid}" "$rt" "$(cat "$run/core/pid")" "$run/rss.tsv" &
+      sample "$tpid" "$rt" "$cpid" "$run/rss.tsv" &
       wait "$tpid" || true
+      date +%s%3N > "$run/t1"
       core_stop "$run/core"
       find "$data/covers" -name '*-w*' -type f 2>/dev/null | wc -l > "$run/gridfiles"
-      python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
+      BENCH_NATIVE=$native python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
       echo "$label $scenario${mode:+ $mode} $size rep $k: $(jq -c '.bench | with_entries(.value |= (if type == "object" then del(.raw) else . end))' "$results/$k.json")"
       rm -rf "$rt"
       [ -n "${BENCH_KEEP:-}" ] || rm -rf "$data"

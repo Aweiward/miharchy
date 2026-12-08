@@ -9,7 +9,7 @@ import "Failure.js" as Failure
 import "NextChapters.js" as NextChapters
 
 // The download queue over the whole window, kept live by miharchy-core's
-// "downloads" topic while the overlay shows or anything waits in the queue. Downloads.js decides; shell.qml forwards every
+// "downloads" topic while the overlay shows or anything waits in the queue. Downloads.js decides; Main.qml forwards every
 // "downloads." command to run(). The last next-chapters run (NextChapters.js)
 // shows as a summary line above the queue, at cursor -1.
 Rectangle {
@@ -18,7 +18,7 @@ Rectangle {
   required property Theme theme
   property var config: null
   property string configPath: ""
-  // Set by shell.qml: the queue is miharchy-core's.
+  // Set by Main.qml: the queue is miharchy-core's.
   property bool open: false
   property var queue: Downloads.initial()
   property int cursor: 0
@@ -27,7 +27,7 @@ Rectangle {
   // Why each failed download failed (Downloads.failed).
   property var reasons: ({})
   // The server's flareSolverrEnabled. Unused: core's failure reasons carry
-  // no hint. shell.qml still sets it.
+  // no hint. Main.qml still sets it.
   property bool flareOn: false
   // nextChapters.lastRun; what the queue has shown of it (NextChapters.track),
   // and whether its end has notified.
@@ -40,7 +40,7 @@ Rectangle {
   readonly property var tally: lastRun ? NextChapters.tally(lastRun, queue.items, marks) : null
 
   readonly property var problem: Model.problem(queue, configPath)
-  // The first X arms "cancel all"; shell.qml disarms it on any other key.
+  // The first X arms "cancel all"; Main.qml disarms it on any other key.
   property bool armed: false
   readonly property string hint: armed ? "X again to cancel every download, any other key keeps them"
     : "j k move   J K reorder   t top   b bottom   n sort by number   u sort by upload date   x take out   r retry   X cancel all   space " + (queue.running ? "pause" : "start") + "   esc close"

@@ -5,7 +5,7 @@
 // unread, bookmark, and push the trackers after. Also the manga's chapter
 // list as shown: its filters, excluded scanlators and sort (Mihon's
 // chapterFlags and excluded_scanlators), the next chapter to read. Pure,
-// so tests/chapters.test.js pins it; shell.qml's markChapters() sends the
+// so tests/chapters.test.js pins it; Main.qml's markChapters() sends the
 // action payloads, for every view.
 
 // chapters: [{ id, read, lastPage }]. Mihon's SetReadStatus: marking read

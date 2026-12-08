@@ -8,7 +8,7 @@ import "UpNext.js" as UpNext
 // The download menu for a set of manga (NextChapters.js): d on the Library,
 // or the palette for Up next. A row fetches each manga's chapters, one at a
 // time, then queues what pick() takes and opens the download queue. run
-// keeps the last run in memory; shell.qml forwards every "nextChapters."
+// keeps the last run in memory; Main.qml forwards every "nextChapters."
 // command to run().
 Item {
   id: view

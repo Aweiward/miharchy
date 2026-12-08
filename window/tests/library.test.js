@@ -302,6 +302,14 @@ test("any key clears the note, and every key but x and X also the arm and the er
   assert.deepEqual(L.reduce(busy, { type: "key", id: "library.removeWithDownloads" }), state());
 });
 
+test("a key with nothing to clear leaves the state itself, so the view does not re-read it", () => {
+  const calm = state();
+  assert.equal(L.reduce(calm, { type: "key", id: "reader.next" }), calm);
+  assert.equal(L.reduce(calm, { type: "key", id: "library.remove" }), calm);
+  const armed = state({ armed: "remove" });
+  assert.equal(L.reduce(armed, { type: "key", id: "library.remove" }), armed, "x keeps the arm and clears only the note");
+});
+
 test("v, A and I select; an action or Esc ends the selection", () => {
   assert.deepEqual(L.reduce(state({ selected: [1] }), { type: "select", id: 3 }).selected, [1, 3]);
   assert.deepEqual(L.reduce(state({ selected: [1, 3] }), { type: "select", id: 1 }).selected, [3]);

@@ -58,6 +58,12 @@ test("the palette cursor wraps and stays in range", () => {
   assert.equal(C.moveCursor(5, 1, 0), 0);
 });
 
+test("a key means what the view shown says, in whatever order the views are asked", () => {
+  const in_ = (view, t) => C.dispatch({ palette: false, view }, text(t));
+  const order = [["reader", "j", "reader.down"], ["history", "j", "history.down"], ["reader", "j", "reader.down"], ["library", "j", "library.down"], ["history", "j", "history.down"], ["reader", "q", "reader.close"], ["reader", "1", "view.library"]];
+  for (const [view, t, id] of order) assert.equal(in_(view, t), id, view + " " + t);
+});
+
 const settings = { palette: false, view: "settings" };
 const editing = { palette: false, view: "settings", editing: "settings" };
 

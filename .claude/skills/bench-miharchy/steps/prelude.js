@@ -54,8 +54,11 @@
   }
   B.pageOf = function(item) { var m = /\/api\/page\/(\d+)\/(\d+)$/.exec(String(item.url || "")); return m ? Number(m[2]) : -1 }
   B.pageImages = function() { return B.all(reader, function(i) { return i.url !== undefined && i.status !== undefined && B.pageOf(i) >= 0 && B.inView(i, reader) }) }
-  B.pageShown = function(n) { return B.pageImages().some(function(i) { return B.pageOf(i) === n && i.status === Image.Ready && i.opacity > 0 }) }
-  B.blankPages = function() { return B.pageImages().filter(function(i) { return i.status !== Image.Ready }).length }
+  // The native page surface (ReaderView.pageSurface) while it draws: it answers for its pages, asked at the same
+  // afterAnimating; else the page Images.
+  B.surface = function() { return B.all(reader, function(i) { return i.objectName === "pageSurface" })[0] || null }
+  B.pageShown = function(n) { var s = B.surface(); return s ? s.pageShown(n) : B.pageImages().some(function(i) { return B.pageOf(i) === n && i.status === Image.Ready && i.opacity > 0 }) }
+  B.blankPages = function() { var s = B.surface(); return s ? s.blankInView() : B.pageImages().filter(function(i) { return i.status !== Image.Ready }).length }
   B.coverImages = function(grid) { return B.all(grid, function(i) { return i.url !== undefined && i.status !== undefined && B.inView(i, grid) }) }
   B.libraryGrid = function() { return B.all(libraryView, function(i) { return i.cellWidth !== undefined && i.contentY !== undefined })[0] }
   B.strip = function() { return B.all(reader, function(i) { return i.cacheBuffer !== undefined && i.contentY !== undefined })[0] }

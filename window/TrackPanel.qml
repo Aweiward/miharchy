@@ -9,7 +9,7 @@ import "Trackers.js" as Trackers
 
 // The tracking panel over a manga's detail: one row per tracker, its
 // status, chapters read and score. It talks to the server itself;
-// Trackers.js decides. shell.qml forwards every "track." command to run().
+// Trackers.js decides. Main.qml forwards every "track." command to run().
 Rectangle {
   id: view
 

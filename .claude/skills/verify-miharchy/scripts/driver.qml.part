@@ -1,5 +1,5 @@
 
-  // ---- verify-miharchy driver (appended to a scratch copy of shell.qml) ----
+  // ---- verify-miharchy driver (appended to a scratch copy of Main.qml) ----
   property int vStep: 0
   // Scratch space a step leaves for a later one: root.v.list = ...
   property var v: ({})

@@ -93,7 +93,8 @@ class Library(private val db: Database, private val extensions: Extensions) {
 
     /**
      * Up next (GLOSSARY.md) over the whole library in one reply, `{ downloadedOnly? }` -> `{ entries }`, as `upNextEntries` ranks it.
-     * It reads on its own connection, so a save never waits for it.
+     * It reads on the read connection, so a save never waits for it. Page lookups use another one ([Database.readPage]), so
+     * they never wait for the ranking either.
      */
     private suspend fun upNext(input: JsonObject): JsonObject {
         val downloadedOnly = input["downloadedOnly"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "downloadedOnly is true or false.") } ?: false

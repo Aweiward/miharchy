@@ -72,7 +72,7 @@ Item {
   signal editEnded()
   signal healthWanted()
   signal checkWanted()
-  // A click puts shell.qml's cursor on a row; a double click then sends Enter.
+  // A click puts Main.qml's cursor on a row; a double click then sends Enter.
   signal picked(int index)
 
   function point(index, twice) {

@@ -9,13 +9,13 @@ here=$(cd "$(dirname "$0")" && pwd); source "$here/env.sh"
 steps=$1; secs=${2:-120}
 copy=$RUN/app
 rm -rf "$copy"; mkdir -p "$copy" "$EVIDENCE"
-cp -r "$REPO/window" "$copy/"
-# Setup reads the plugin's sync/ and core/ beside window/; build output stays out.
+cp -r "$REPO/window" "$REPO/shell" "$copy/"
+# Setup reads the plugin's sync/ and core/ beside window/ (and shell/, the Quickshell root); build output stays out.
 tar -C "$REPO" --exclude=build --exclude=.gradle --exclude=.kotlin -cf - sync core | tar -C "$copy" -xf -
 python3 "$here/patch-window.py" "$copy/window" "$steps" "$EVIDENCE"
 cd "$RUN"
 set +e
-window_env timeout "$secs" quickshell -p "$copy/window" > "$RUN/window.log" 2>&1
+window_env timeout "$secs" quickshell -p "$copy/shell" > "$RUN/window.log" 2>&1
 code=$?
 set -e
 grep -o 'DRIVER .*' "$RUN/window.log" | cut -c8- | tee "$EVIDENCE/drive.log"

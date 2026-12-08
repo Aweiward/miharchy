@@ -251,6 +251,12 @@ test("a list changes in place: one op per manga read, removed, added back or mov
   }
 });
 
+test("rows that come after the rows shown are one insert", () => {
+  const all = manga(30);
+  assert.deepEqual(M.listChanges(all.slice(0, 2), all).ops, [["insert", 2, all.slice(2)]]);
+  assert.equal(kinds(M.listChanges(all.slice(0, 2), [{ ...all[0], unread: 99 }, ...all.slice(1)])), "insert set", "a row that changed is not a plain append");
+});
+
 test("a list resets when most rows move, on its first fill, or when a key repeats", () => {
   const all = manga(30);
   assert.equal(M.listChanges(all, all.slice().reverse()).reset, true, "a sort flipped");

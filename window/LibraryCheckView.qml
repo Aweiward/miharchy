@@ -9,7 +9,7 @@ import "Session.js" as Session
 
 // The library check: the problems LibraryCheck.js finds, grouped by kind and
 // source. Like Setup, a screen and not a view. It loads each time it shows,
-// and when the Settings row asks for its count. shell.qml forwards every
+// and when the Settings row asks for its count. Main.qml forwards every
 // "check." command to run().
 Item {
   id: view

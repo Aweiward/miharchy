@@ -66,7 +66,7 @@ function fakeCore() {
 const tree = (dir) => fs.readdirSync(dir, { recursive: true }).sort().map((f) => f + " " + fs.statSync(path.join(dir, f)).mtimeMs);
 
 test("one step list: core's steps in order, and only packages, the build and the service are required", () => {
-  const ids = ["packages", "coreBuild", "coreService", "move", "suwayomiOff", "flaresolverr", "syncFolder", "phoneBackups", "launcher", "peekKey"];
+  const ids = ["packages", "coreBuild", "coreService", "nativePages", "move", "suwayomiOff", "flaresolverr", "syncFolder", "phoneBackups", "launcher", "peekKey"];
   assert.deepEqual(S.STEPS.map((s) => s.id), ids);
   assert.deepEqual(S.steps(S.initial()).map((s) => s.id), ids);
   assert.deepEqual(S.steps(S.initial()).filter((s) => s.required).map((s) => s.id), ["packages", "coreBuild", "coreService"]);

@@ -10,7 +10,7 @@
 2. `cd window && npm run lint:qml` (qmllint, exit 0, 117 warnings)
 3. `cd sync && ./gradlew test`
 4. `cd core && ./gradlew installDist test`
-5. Run: `window/miharchy` (quickshell -n -p window). Verify: `.claude/skills/verify-miharchy/scripts/drive.sh steps.js N` (offscreen, scratch core).
+5. Run: `window/miharchy` (quickshell -n -p shell). Verify: `.claude/skills/verify-miharchy/scripts/drive.sh steps.js N` (offscreen, scratch core).
 
 ## Architecture (page pipeline)
 window (Quickshell 0.3.2, Qt 6.12.1, QML+JS, one GUI thread)

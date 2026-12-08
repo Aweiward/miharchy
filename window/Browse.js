@@ -253,11 +253,24 @@ function titleCase(s) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+// The local day of a time, "yyyy-mm-dd". A Date's local fields cost a few
+// microseconds each, so a list of thousands of times keeps each local day it
+// met as [from, to) and its name; a UTC day holds at most two local days
+// (more only across a clock change, which then finds its range again).
+var days = {}
+
 function day(ms) {
   var t = Number(ms)
   if (!t) return ""
+  var key = Math.floor(t / 86400000)
+  var known = days[key] || (days[key] = [])
+  for (var i = 0; i < known.length; i++) if (t >= known[i].from && t < known[i].to) return known[i].name
   var d = new Date(t)
-  return d.getFullYear() + "-" + Model.pad(d.getMonth() + 1) + "-" + Model.pad(d.getDate())
+  var name = d.getFullYear() + "-" + Model.pad(d.getMonth() + 1) + "-" + Model.pad(d.getDate())
+  var from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  var to = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+  if (from <= t && t < to) known.push({ from: from, to: to, name: name })
+  return name
 }
 
 // Mihon has no layout field, so the layout comes from what sources say.

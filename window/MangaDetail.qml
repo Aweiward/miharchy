@@ -13,7 +13,7 @@ import "NextChapters.js" as NextChapters
 // A manga's detail over the view that opened it, Library or Browse: cover
 // and metadata beside the chapter list, filtered and sorted as the manga's
 // chapter choices say (Chapters.js). It talks to the server itself;
-// Browse.js decides. shell.qml forwards every "manga."
+// Browse.js decides. Main.qml forwards every "manga."
 // command to run().
 Rectangle {
   id: view
@@ -83,7 +83,7 @@ Rectangle {
 
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
-  // shell.qml's markChapters() applies it and answers with markReply().
+  // Main.qml's markChapters() applies it and answers with markReply().
   // action: "read", "unread" or "bookmark".
   signal mark(var chapters, string action, int mangaId)
   signal categorized()

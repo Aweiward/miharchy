@@ -6,7 +6,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +51,9 @@ class UpdatesTest {
         c.batch("INSERT INTO manga_category (manga_id, category_id) VALUES (?, ?)", categories.map { listOf(id, it) })
         id
     }
+
+    /** The reply as the wire carries it: its text, parsed. */
+    private suspend fun Updates.list(since: Long) = Json.parseToJsonElement(routes.call("update.list", buildJsonObject { put("since", since) }).toString()).jsonObject
 
     private suspend fun category(db: Database, name: String, include: String): Long = db.run { c ->
         c.query("INSERT INTO category (name, `order`, include_in_update) VALUES (?, (SELECT max(`order`) + 1 FROM category), ?) RETURNING id", name, include) { it.getLong(1) }.single()
@@ -161,6 +166,118 @@ class UpdatesTest {
                 assertTrue(u.routes.call("update.status")["lastUpdateTimestamp"]!!.jsonPrimitive.long > 0)
                 // The next run waits an interval from the last one.
                 withTimeout(10_000) { while (runs.size < 2) delay(10) }
+            }
+        }
+    }
+    /** What the Updates view read from `library.list` and `chapter.list` before `update.list`: the same chapters, in the same order. */
+    @Test
+    fun theUpdateListIsTheLibrarysRecentChaptersAndTheirManga() = runBlocking {
+        val work = Files.createTempDirectory("update-list")
+        Database(work.resolve("core.db")).use { db ->
+            val shelf = category(db, "Shelf", "UNSET")
+            val a = manga(db, "A", read = 0, categories = listOf(shelf))
+            val b = manga(db, "B", read = 0)
+            val elsewhere = manga(db, "Elsewhere", read = 0, inLibrary = false)
+            db.run { c ->
+                c.update("UPDATE manga SET remote_cover = 'https://x/c.png' WHERE id = ?", a)
+                c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('manga', ?, 'miharchy.excludedScanlators', '[\"Slow\"]')", a)
+                // Tied fetch seconds, an upload before the cut, none at all, a download, a bookmark, a page read.
+                val rows = listOf(
+                    listOf(a, "/a/1", 1_700_000_100_000L, 1_700_000_500_100L, 0, 0, 0, null, "Fast", 0),
+                    listOf(a, "/a/2", 1_700_000_200_000L, 1_700_000_500_200L, 1, 1, 7, "d/a2.cbz", "Slow", 1),
+                    listOf(a, "/a/3", 1_600_000_000_000L, 1_700_000_500_300L, 0, 0, 0, null, null, 2),
+                    listOf(a, "/a/4", null, 1_700_000_500_300L, 0, 0, 0, null, null, 3),
+                    listOf(b, "/b/1", 1_700_000_300_000L, 1_700_000_500_100L, 0, 0, 0, null, null, 0),
+                    listOf(b, "/b/2", 1_700_000_300_000L, 1_700_000_500_100L, 1, 0, 3, null, "Fast", 1),
+                    listOf(elsewhere, "/e/1", 1_700_000_300_000L, 1_700_000_500_100L, 0, 0, 0, null, null, 0),
+                )
+                c.batch("INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, state_date_fetch, user_read, user_bookmark, user_last_page_read, download_path, remote_scanlator, remote_order) VALUES (?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    rows.map { listOf(it[0], it[1], "Ch ${it[1]}", it[2], it[3], it[4], it[5], it[6], it[7], it[8], it[9]) })
+            }
+            val since = 1_650_000_000_000L
+            val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")))
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                suspend fun check() {
+                    val got = u.list(since)
+                    val mangas = library.routes.call("library.list")["mangas"]!!.jsonArray.map { it.jsonObject }
+                    val chapters = db.run { c -> chapterRows(c, "${among("ch.manga_id")} AND ch.remote_date_upload > ?", idList(mangas.map { it["id"]!!.jsonPrimitive.long }), since) }
+                    fun JsonObject.only(vararg keys: String) = JsonObject(filterKeys { it in keys })
+                    assertEquals(
+                        chapters.map { it.only("id", "mangaId", "name", "uploadDate", "isRead", "isBookmarked", "lastPageRead", "isDownloaded", "scanlator", "fetchedAt", "sourceOrder") },
+                        got["chapters"]!!.jsonArray.map { it.jsonObject },
+                    )
+                    val listed = chapters.map { it["mangaId"]!!.jsonPrimitive.long }.toSet()
+                    assertEquals(
+                        mangas.filter { it["id"]!!.jsonPrimitive.long in listed }.map { it.only("id", "title", "thumbnailUrl", "inLibraryAt", "categories", "meta") }.sortedBy { it["id"]!!.jsonPrimitive.long },
+                        got["mangas"]!!.jsonArray.map { it.jsonObject }.sortedBy { it["id"]!!.jsonPrimitive.long },
+                    )
+                    assertTrue(got["chapters"]!!.jsonArray.isNotEmpty())
+                }
+                check()
+                // A write through the writer shows at once.
+                db.run { c -> c.update("UPDATE chapter SET user_read = 1 WHERE manga_id = ?", a); c.update("UPDATE manga SET user_favorite_at = NULL WHERE id = ?", b) }
+                check()
+                assertEquals(setOf(a), u.list(since)["mangas"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long }.toSet())
+                assertEquals(0, u.list(1_800_000_000_000L)["mangas"]!!.jsonArray.size)
+            }
+        }
+    }
+
+    /** The chapters are read in ranges of manga ids at once: they join in the order one query gives them, with a range or two empty. */
+    @Test
+    fun theUpdateListJoinsItsRangesInOrder() = runBlocking {
+        val work = Files.createTempDirectory("update-list-ranges")
+        Database(work.resolve("core.db")).use { db ->
+            val mangas = (0 until 11).map { manga(db, "M$it", read = 0, unread = 3) }
+            db.run { c ->
+                c.update("UPDATE chapter SET remote_date_upload = 1700000300000, state_date_fetch = 1700000500100")
+                c.update("UPDATE manga SET user_favorite_at = NULL WHERE id IN (?, ?)", mangas[3], mangas[4])
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                val got = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.map { it.jsonObject }
+                val want = db.run { c -> chapterRows(c, "${among("ch.manga_id")} AND ch.remote_date_upload > ?", idList(mangas - setOf(mangas[3], mangas[4])), 1_650_000_000_000L) }
+                assertEquals(27, got.size)
+                assertEquals(want.map { it["id"] }, got.map { it["id"] })
+                assertEquals(want.map { it["sourceOrder"] }, got.map { it["sourceOrder"] })
+            }
+        }
+    }
+
+    /** SQLite writes the chapters' JSON: a name or a scanlator with quotes, control characters, DEL, line separators or emoji reads back as it was stored. */
+    @Test
+    fun theUpdateListKeepsOddNamesAndScanlators() = runBlocking {
+        val work = Files.createTempDirectory("update-list-odd")
+        Database(work.resolve("core.db")).use { db ->
+            val a = manga(db, "A", read = 0)
+            val odd = listOf("say \"hi\"", "back\\slash", "tab\tnl\ncr\r", "\u0001\u0008\u000b\u000c\u001f", "del\u007f", "\u2028\u2029/ </script>", "日本語 \uD83D\uDE00", "")
+            db.run { c ->
+                c.batch("INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, state_date_fetch, remote_scanlator, remote_order) VALUES (?, ?, ?, 1, 1700000300000, 1700000500100, ?, ?)",
+                    odd.mapIndexed { i, s -> listOf(a, "/a/odd$i", s, if (i % 2 == 0) s else null, i) })
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                val chapters = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.map { it.jsonObject }
+                assertEquals(odd, chapters.map { it["name"]!!.jsonPrimitive.content })
+                assertEquals(odd.mapIndexed { i, s -> if (i % 2 == 0) JsonPrimitive(s) else JsonNull }, chapters.map { it["scanlator"]!! })
+            }
+        }
+    }
+
+    /** update.list reads through the reader connection: a chapter marked read by the route that does it shows in the next reply. */
+    @Test
+    fun theUpdateListSeesAChapterMarkedRead() = runBlocking {
+        val work = Files.createTempDirectory("update-list-write")
+        Database(work.resolve("core.db")).use { db ->
+            val a = manga(db, "A", read = 0, unread = 1)
+            val chapter = db.run { c ->
+                c.update("UPDATE chapter SET remote_date_upload = 1700000300000, state_date_fetch = 1700000500100 WHERE manga_id = ?", a)
+                c.query("SELECT id FROM chapter WHERE manga_id = ?", a) { it.getLong(1) }.single()
+            }
+            val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")))
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                suspend fun isRead() = u.list(1_650_000_000_000L)["chapters"]!!.jsonArray.single().jsonObject["isRead"]!!.jsonPrimitive.content
+                assertEquals("false", isRead())
+                library.routes.call("chapter.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(chapter)))); put("isRead", true) })
+                assertEquals("true", isRead())
             }
         }
     }

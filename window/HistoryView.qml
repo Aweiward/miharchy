@@ -8,7 +8,7 @@ import "History.js" as History
 import "Browse.js" as Browse
 
 // The History view: one row per manga, its last opened chapter, grouped by
-// day. It talks to the server itself; History.js decides. shell.qml
+// day. It talks to the server itself; History.js decides. Main.qml
 // forwards every "history." command to run() and starts the reader on
 // resume.
 Item {
@@ -16,7 +16,7 @@ Item {
 
   required property Theme theme
   property var config: null
-  // Set by shell.qml; config is miharchy-core's.
+  // Set by Main.qml; config is miharchy-core's.
   property string configPath: ""
   property bool active: false
 

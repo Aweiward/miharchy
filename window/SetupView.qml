@@ -22,6 +22,8 @@ Item {
   // Suwayomi's server.json: the probe checks it, and the move reads it.
   property string suwayomiConfigPath: ""
   property string home: ""
+  // The window folder, a path: Setup writes launcher lines that name it.
+  property string windowDir: ""
   property string coreConfigPath: ""
 
   property var setup: Setup.initial()
@@ -68,7 +70,7 @@ Item {
   }
 
   function check() {
-    if (!setup.job) start("probe", Setup.probeCommand(suwayomiConfigPath, "", Quickshell.shellDir, false, coreConfigPath))
+    if (!setup.job) start("probe", Setup.probeCommand(suwayomiConfigPath, "", view.windowDir, false, coreConfigPath))
   }
 
   function post(payload, done) {
@@ -224,7 +226,7 @@ Item {
         break
       case "setup.confirm":
         if (setup.confirm === "move") return startMove()
-        start(setup.confirm, Setup.runCommand(setup.confirm, { windowDir: Quickshell.shellDir, coreConfigPath: coreConfigPath, folder: setup.server ? setup.server.syncFolder : "", pair: Setup.pairing(setup), install: Setup.status(setup, setup.confirm).command || "" }))
+        start(setup.confirm, Setup.runCommand(setup.confirm, { windowDir: view.windowDir, coreConfigPath: coreConfigPath, folder: setup.server ? setup.server.syncFolder : "", pair: Setup.pairing(setup), install: Setup.status(setup, setup.confirm).command || "" }))
         break
       case "setup.cancel":
         if (editing) endEdit()

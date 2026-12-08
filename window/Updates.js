@@ -69,11 +69,16 @@ function since(now) {
 // uploadDate and now milliseconds.
 function recent(data, now) {
   var nodes = (data.chapters && data.chapters.nodes) || []
-  return nodes
-    .filter(function(c) {
-      return c.manga && Number(c.fetchedAt) > Number(c.manga.inLibraryAt) && Number(c.uploadDate) > since(now)
-    })
-    .sort(function(a, b) { return Number(b.fetchedAt) - Number(a.fetchedAt) || b.sourceOrder - a.sourceOrder })
+  var cut = since(now)
+  return nodes.filter(function(c) { return isRecent(c, cut) }).sort(newer)
+}
+
+function isRecent(c, cut) {
+  return c.manga && Number(c.fetchedAt) > Number(c.manga.inLibraryAt) && Number(c.uploadDate) > cut
+}
+
+function newer(a, b) {
+  return b.fetchedAt - a.fetchedAt || b.sourceOrder - a.sourceOrder
 }
 
 // The unread updates: the bar mark's list.
@@ -97,17 +102,22 @@ function scanlatorExcluded(c) {
   return meta ? Chapters.excluded({ excludedScanlators: meta.value }).indexOf(c.scanlator) !== -1 : false
 }
 
-function passes(c, prefs) {
+// The test for one update, with the prefs read once.
+function passes(prefs) {
   var included = ids(prefs.updatesIncludedCategories)
   var excluded = ids(prefs.updatesExcludedCategories)
-  return FILTERS.every(function(f) {
+  var tests = []
+  FILTERS.forEach(function(f) {
     var state = prefs[filterKey(f)]
-    if (state === "include") return f.test(c)
-    if (state === "exclude") return f.out ? f.out(c) : !f.test(c)
-    return true
-  }) && (prefs.updatesHideExcludedScanlators !== "on" || !scanlatorExcluded(c))
-    && (!included.length || inCategories(c, included))
-    && (!excluded.length || !inCategories(c, excluded))
+    if (state === "include") tests.push(f.test)
+    if (state === "exclude") tests.push(f.out || function(c) { return !f.test(c) })
+  })
+  var hide = prefs.updatesHideExcludedScanlators === "on"
+  return function(c) {
+    return tests.every(function(test) { return test(c) }) && (!hide || !scanlatorExcluded(c))
+      && (!included.length || inCategories(c, included))
+      && (!excluded.length || !inCategories(c, excluded))
+  }
 }
 
 // The filter panel's rows, in WidgetPanel's shape: the filters, then with
@@ -165,44 +175,36 @@ function initial() {
 }
 
 
-// The view's list, from library.list, chapter.list, update.status and the
-// skip filters' metas.
+// The view's list, from update.list, update.status and the skip filters' metas.
 function load(send, now, done) {
-  send({ route: "library.list" }, function(lib) {
-    if (lib.state !== "ok") return done(lib)
-    var ids = lib.data.mangas.map(function(m) { return m.id })
-    var chapters = function(next) {
-      if (!ids.length) return next({ state: "ok", data: { chapters: [] } })
-      send({ route: "chapter.list", body: { mangaIds: ids, since: since(now) } }, next)
-    }
-    chapters(function(ch) {
-      if (ch.state !== "ok") return done(ch)
-      send({ route: "update.status" }, function(st) {
-        if (st.state !== "ok") return done(st)
-        var keys = SKIP_FILTERS.map(function(f) { return Prefs.PREFIX + f[0] })
-        send({ route: "meta.get", body: { scope: "global", keys: keys } }, function(meta) {
-          if (meta.state !== "ok") return done(meta)
-          done({ state: "ok", data: fromCore(lib.data, ch.data, st.data, meta.data, now) })
-        })
+  send({ route: "update.list", body: { since: since(now) } }, function(list) {
+    if (list.state !== "ok") return done(list)
+    send({ route: "update.status" }, function(st) {
+      if (st.state !== "ok") return done(st)
+      var keys = SKIP_FILTERS.map(function(f) { return Prefs.PREFIX + f[0] })
+      send({ route: "meta.get", body: { scope: "global", keys: keys } }, function(meta) {
+        if (meta.state !== "ok") return done(meta)
+        // update.list's reply holds the manga and the chapters both.
+        done({ state: "ok", data: fromCore(list.data, list.data, st.data, meta.data, now) })
       })
     })
   })
 }
 
 // Core's replies -> the reply data the filters and rows read. The skip filters are on unless
-// a meta turns them off, as core reads them.
+// a meta turns them off, as core reads them. Each chapter takes its manga in place.
 function fromCore(lib, ch, st, meta, now) {
   var manga = {}
   lib.mangas.forEach(function(m) {
     manga[m.id] = { id: m.id, title: m.title, thumbnailUrl: m.thumbnailUrl, inLibraryAt: m.inLibraryAt,
       categories: { nodes: (m.categories || []).map(function(id) { return { id: id } }) }, meta: m.meta || [] }
   })
-  var cut = since(now)
   var settings = {}
   SKIP_FILTERS.forEach(function(f) { settings[f[0]] = true })
   meta.metas.forEach(function(m) { settings[m.key.slice(Prefs.PREFIX.length)] = m.value === "true" })
+  var cut = since(now)
   return {
-    chapters: { nodes: ch.chapters.filter(function(c) { return Number(c.uploadDate) > cut && manga[c.mangaId] }).map(function(c) { return copy(c, { manga: manga[c.mangaId] }) }) },
+    chapters: { nodes: ch.chapters.filter(function(c) { return Number(c.uploadDate) > cut && manga[c.mangaId] }).map(function(c) { c.manga = manga[c.mangaId]; return c }) },
     libraryUpdateStatus: { jobsInfo: st },
     lastUpdateTimestamp: { timestamp: st.lastUpdateTimestamp },
     settings: settings
@@ -232,15 +234,25 @@ function dayLabel(ms, now) {
 // Downloaded only is (Prefs.force); without them, the bar mark's unread
 // updates.
 function rows(data, config, now, prefs) {
+  return rowsOf(recent(data, now), config, now, prefs)
+}
+
+// all: recent()'s updates, which the prefs filter.
+function rowsOf(all, config, now, prefs) {
+  return toRows(prefs ? all.filter(passes(prefs)) : all.filter(function(c) { return !c.isRead }), config, now)
+}
+
+function toRows(list, config, now) {
   var last = ""
-  var list = prefs ? recent(data, now).filter(function(c) { return passes(c, prefs) }) : updates(data, now)
+  var days = {}
+  var covers = {}
   return list.map(function(c) {
-    var day = dayLabel(Number(c.fetchedAt) * 1000, now)
+    var day = days[c.fetchedAt] || (days[c.fetchedAt] = dayLabel(Number(c.fetchedAt) * 1000, now))
     var row = {
       id: c.id,
       mangaId: c.manga.id,
       title: String(c.manga.title || ""),
-      cover: Model.coverUrl(config, c.manga.thumbnailUrl),
+      cover: covers[c.manga.id] || (covers[c.manga.id] = Model.coverUrl(config, c.manga.thumbnailUrl)),
       chapter: String(c.name || ""),
       date: Browse.day(c.uploadDate),
       header: day === last ? "" : day,
@@ -288,7 +300,8 @@ function reduce(u, event) {
       return reduce(copy(withStatus(u, status(r.data)), { state: "ok", message: "", data: r.data }), { type: "filter", config: event.config, now: event.now, prefs: event.prefs })
     case "filter":
       if (!u.data) return u
-      return copy(u, { rows: rows(u.data, event.config, event.now, event.prefs), found: recent(u.data, event.now).length })
+      var all = recent(u.data, event.now)
+      return copy(u, { rows: rowsOf(all, event.config, event.now, event.prefs), found: all.length })
     case "checking":
       return copy(u, { checking: true, stopped: null })
     case "stopped":
