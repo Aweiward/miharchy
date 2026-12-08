@@ -75,11 +75,12 @@ internal val turboJpegDecodes = AtomicLong()
 /**
  * The most native memory one scaled turbojpeg decode may take (w*h*3). The largest cover the bench fixtures hold is 2880x4096,
  * 35 MB undownscaled; 64 MiB is nearly twice that. A cover over it, by what its header claims, decodes through ImageIO, which
- * subsamples on the heap, instead: the header comes from a source's server, and native memory sits outside -Xmx.
+ * subsamples on the heap within the same budget, instead: the header comes from a source's server, and native memory sits
+ * outside -Xmx.
  */
-private const val TURBO_MAX_BYTES = 64L shl 20
+private const val DECODE_MAX_BYTES = 64L shl 20
 
-/** How many JPEG covers turbojpeg refused for claiming a decode over [TURBO_MAX_BYTES]; a test reads it to see the cap held. */
+/** How many JPEG covers turbojpeg refused for claiming a decode over [DECODE_MAX_BYTES]; a test reads it to see the cap held. */
 internal val turboJpegRefusals = AtomicLong()
 
 /** Why [turbo] is null, for [coverDecodePath]. java.lang.foreign is a preview API in JDK 21 and final from 22, so a JDK 21 may land here. */
@@ -118,7 +119,7 @@ private val turbo: Pair<Map<String, MethodHandle>, List<Pair<Int, Int>>>? by laz
 
 /**
  * A JPEG file decoded by libturbojpeg straight to the smallest DCT scale still [width] wide, or null on any trouble
- * (no library, not a JPEG it likes, CMYK, a tj3 error, a decode over [TURBO_MAX_BYTES]): the caller then falls back to ImageIO. The file is read into
+ * (no library, not a JPEG it likes, CMYK, a tj3 error, a decode over [DECODE_MAX_BYTES]): the caller then falls back to ImageIO. The file is read into
  * native memory, not onto the heap. Each call makes its own tjhandle, which is not thread-safe, and the covers shrink
  * on threads of their own; init is microseconds.
  */
@@ -147,7 +148,7 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
                 if (tj.getValue("tj3SetScalingFactor").invoke(handle, factor) as Int != 0) return null
                 val w = (full * num + denom - 1) / denom
                 val h = (tall * num + denom - 1) / denom
-                if (w.toLong() * h * 3 > TURBO_MAX_BYTES) { turboJpegRefusals.incrementAndGet(); return null }
+                if (w.toLong() * h * 3 > DECODE_MAX_BYTES) { turboJpegRefusals.incrementAndGet(); return null }
                 val pixels = arena.allocate(w.toLong() * h * 3)
                 if (tj.getValue("tj3Decompress8").invoke(handle, jpeg, length, pixels, 0, 1) as Int != 0) return null // pitch 0, TJPF_BGR
                 val img = BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR)
@@ -163,6 +164,16 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
     } catch (e: LinkageError) {
         null
     }
+}
+
+/**
+ * The rows and columns ImageIO skips: down to twice [width], and further while the decode would pass [DECODE_MAX_BYTES] at
+ * 4 bytes a pixel (a 16-bit PNG takes twice that). A tall, narrow cover would otherwise decode whole onto the heap.
+ */
+internal fun imageIoSkip(full: Int, tall: Int, width: Int): Int {
+    var skip = maxOf(1, full / (width * 2))
+    while (((full + skip - 1) / skip).toLong() * ((tall + skip - 1) / skip) * 4 > DECODE_MAX_BYTES) skip++
+    return skip
 }
 
 fun thumbWidth(asked: Int) = ((maxOf(asked, THUMB_GRID) + THUMB_STEP - 1) / THUMB_STEP * THUMB_STEP).coerceAtMost(THUMB_MAX)
@@ -189,7 +200,7 @@ fun thumbnail(file: Path, width: Int): ByteArray? {
                 val full = reader.getWidth(0)
                 if (full <= width) return null
                 val param = reader.defaultReadParam
-                val skip = full / (width * 2)
+                val skip = imageIoSkip(full, reader.getHeight(0), width)
                 if (skip > 1) param.setSourceSubsampling(skip, skip, 0, 0)
                 reader.read(0, param)
             } finally {

@@ -16,9 +16,9 @@ repo=$(cd "$here/../../../.." && pwd); gates=$repo/.claude/perf/gates.json
   "$here/bench.sh" run "$label" "$tree" "$scen" "$size" "$reps" $mode || echo "FAILED: $dir"
 done
 bench=${MIHARCHY_BENCH_DIR:-$HOME/.cache/miharchy-bench}
-# The row stamps <tree>'s code hash, so every run judged must come from one revision whose code is <tree>'s: a label
+# The row stamps <tree>'s code hash, so every run judged, window and core, must come from one revision whose code is <tree>'s: a label
 # that mixes revisions, or ran on uncommitted code, or on other code, is refused.
-revs=$(cat "$bench/results/$label"/*/*.json 2>/dev/null | jq -rs 'map(.rev) | unique | .[]')
+revs=$(cat "$bench/results/$label"/*/*.json 2>/dev/null | jq -rs 'map(.rev, (.coreRev // empty)) | unique | .[]')
 if [ "$(printf '%s\n' "$revs" | grep -c .)" != 1 ] || [ "${revs%+dirty}" != "$revs" ] || \
    ! git -C "$tree" diff --quiet "$revs" -- window core native shell ':(exclude)window/tests' ':(exclude)core/*/src/test/*' ':(exclude)native/demo'; then
   echo "gate: $label's runs come from $(echo $revs), not from one clean revision with $tree's code" >&2; exit 2

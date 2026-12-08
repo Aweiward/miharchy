@@ -50,7 +50,10 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) : 
     /** Reads only, and sees every write committed before the call. A write still in flight is not visible yet. */
     suspend fun <T> read(block: (Connection) -> T): T = withContext(readers[0].thread) { block(readers[0].connection) }
 
-    /** [read] on a connection of its own, for the lookups a page fetch makes. Keep it to those: any other user brings back the wait. */
+    /**
+     * [read] on a connection of its own, for the reads a page fetch makes: page lookups, the local folder, the challenge
+     * settings. Keep long reads off it: one brings back the wait.
+     */
     suspend fun <T> readPage(block: (Connection) -> T): T = withContext(pageReader.thread) { block(pageReader.connection) }
 
     /**

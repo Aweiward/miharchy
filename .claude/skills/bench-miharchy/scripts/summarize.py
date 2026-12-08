@@ -105,13 +105,16 @@ def main():
         last = data[-1]
         for key, rules in json.load(open(gate)).items():
             scen, metric = key.split(".", 1)
-            a = agg(last.get(scen, []), metric)
+            reps = last.get(scen, [])
+            a = agg(reps, metric)
             for rule in rules if isinstance(rules, list) else [rules]:
-                if rule.get("native") and not all(r["_native"] for r in last.get(scen, [])):
+                if rule.get("native") and not all(r["_native"] for r in reps):
                     continue
                 worst = rule.get("of") == "worst"
                 if a["n"] == 0:
                     failed.append(f"{key}: no data")
+                elif a["n"] < len(reps):
+                    failed.append(f"{key}: {len(reps) - a['n']} of {len(reps)} reps lack it")
                 elif "max" in rule and a["max" if worst else "median"] > rule["max"]:
                     failed.append(f"{key}: {'worst' if worst else 'median'} {a['max' if worst else 'median']} > {rule['max']}")
                 elif "min" in rule and a["min" if worst else "median"] < rule["min"]:

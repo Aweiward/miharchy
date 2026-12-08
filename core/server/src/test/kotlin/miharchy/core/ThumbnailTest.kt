@@ -129,6 +129,15 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aTallNarrowCoverDecodesThroughImageIoWithinTheBudget() {
+        // 3000 x 65500 at the widest step: turbojpeg refuses it (83 MB native), and twice the width would decode it whole, 786 MB.
+        val skip = imageIoSkip(3000, 65500, THUMB_MAX)
+        assertTrue((3000 + skip - 1) / skip * ((65500 + skip - 1) / skip).toLong() * 4 <= 64L shl 20, "skip $skip")
+        assertEquals(1, imageIoSkip(2880, 4096, THUMB_MAX), "the fixtures' largest cover still decodes whole")
+        assertEquals(5, imageIoSkip(2880, 4096, 256), "a small step still skips down to twice its width")
+    }
+
+    @Test
     fun theStartUpLineSaysWhichPathCoversTake() {
         // The runtime here has java.lang.foreign final or preview-enabled; on one where it fails, the line names the failure.
         assertEquals("JPEG covers: libturbojpeg through java.lang.foreign; malloc thresholds pinned", coverDecodePath(null))
