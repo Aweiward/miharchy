@@ -383,6 +383,7 @@ PageSurface::PageSurface(QQuickItem *parent) : QQuickItem(parent), m_render(std:
     setObjectName(QStringLiteral("pageSurface"));
     m_render->owner = this;
     m_pool.setMaxThreadCount(2);
+    m_cut.setMaxThreadCount(1);
     m_fetch = new Fetcher;
     m_fetch->moveToThread(&m_io);
     connect(&m_io, &QThread::finished, m_fetch, &QObject::deleteLater);
@@ -394,6 +395,7 @@ PageSurface::~PageSurface() {
     disconnect(m_cBefore);
     m_io.quit(); m_io.wait();
     m_pool.waitForDone();
+    m_cut.waitForDone();
 }
 
 void PageSurface::setCore(const QString &url, const QString &secret) {
@@ -868,6 +870,7 @@ void PageSurface::look() {
 
 void PageSurface::buildTiles(int i, const QVector<int> &which) {
     Slot &s = m_slots[i];
+    QThreadPool *pool = inView(i) ? &m_cut : &m_pool;   // a page in view never waits behind a decode
     for (int k : which) {
         Tile &t = s.tiles[k];
         t.building = true;
@@ -875,7 +878,7 @@ void PageSurface::buildTiles(int i, const QVector<int> &which) {
         const QImage src = s.src;
         const int ep = s.epoch, y = t.y0 - t.pad, h = t.texH;
         const auto live = s.live;
-        m_pool.start([=] {
+        pool->start([=] {
             if (live && !*live) return;
             const QImage::Format f = src.format();
             QImage slab = mapped(src.width(), h, f == QImage::Format_RGBA8888_Premultiplied ? f : QImage::Format_RGBA8888);

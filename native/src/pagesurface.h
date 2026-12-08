@@ -271,5 +271,8 @@ private:
     QThread m_io;
     Fetcher *m_fetch = nullptr;
     QThreadPool m_pool;
+    // Strip: the slab cuts of a page in view, on a thread of their own. On m_pool they queued behind two 16,000-row
+    // decodes, and the first page showed 170 ms late.
+    QThreadPool m_cut;
     QMetaObject::Connection m_cBefore;
 };
