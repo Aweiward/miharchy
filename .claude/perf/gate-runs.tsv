@@ -21,3 +21,7 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-08T01:35:59Z	p2-fin2-gate-off	32c7d9f	02c9f354d6b0	119120ffa6a7	fail	3 failed
 2026-12-08T07:25:30Z	p2-fin3-gate-on	1168dcd	2613649f5999	d834a352961e	fail	3 failed
 2026-12-08T08:39:23Z	p2-fin3-gate-off	1168dcd	bc596b6391a9	d834a352961e	fail	3 failed
+2026-12-08T18:14:16Z	fc94ee2-gate-on	fc94ee2	2c3c527f4f5f	d834a352961e	fail	1 failed
+2026-12-08T19:02:41Z	fc94ee2-gate-off	fc94ee2	3074632247af	d834a352961e	fail	3 failed
+2026-12-08T19:57:33Z	fc94ee2-gate-on-r2	fc94ee2	2c3c527f4f5f	d834a352961e	fail	1 failed
+2026-12-08T20:45:53Z	fc94ee2-gate-on-r3	fc94ee2	2c3c527f4f5f	d834a352961e	fail	3 failed
