@@ -260,6 +260,7 @@ private:
     int m_fetches = 0, m_decodes = 0;               // since open
     // Since open: decodes that finished for a page no longer wanted, and decodes stopped because their page was dropped.
     int m_decodesStale = 0;
+    bool m_planQueued = false;                      // placeStrip's plan, posted once per event-loop pass
     std::shared_ptr<std::atomic<int>> m_decodesCancelled = std::make_shared<std::atomic<int>>(0);
     bool m_adopted = false;                         // open() took the preloaded page
     mutable QMutex m_wantMu;
