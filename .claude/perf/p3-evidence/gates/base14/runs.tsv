@@ -1,0 +1,18 @@
+label	verdict	key_failures	harness_failures	failures
+fc94ee2-gate-on	fail	1	0	strip-2000w.open.ms: worst 71.10844099521637 > 70
+fc94ee2-gate-on-r2	fail	0	1	opentrace-ltr-2000w: harness: core waited 138 ms on one fsync in 1 rep(s)
+fc94ee2-gate-on-r3	fail	3	0	paged-ltr-2000w.turns.paced.p99: worst 5.8065420389175415 > 4 | paged-rtl-2000w.turns.paced.p99: median 1.563651978969574 > 1.5 | paged-rtl-2000w.turns.paced.p99: worst 4.568006992340088 > 4
+p3-base-on-r01	fail	2	0	opentrace-ltr-2000w.opentrace.shown: median 65.38347297906876 > 60 | opentrace-webtoon-2000w.opentrace.shown: worst 82.29227501153946 > 77
+p3-base-on-r02	fail	2	0	opentrace-webtoon-2000w.opentrace.shown: worst 83.74026298522949 > 77 | paged-vertical-2000w.open.ms: worst 64.32944804430008 > 60
+p3-base-on-r03	fail	2	0	opentrace-webtoon-2000w.opentrace.shown: worst 84.75985902547836 > 77 | paged-ltr-2000w.turns.paced.p99: worst 5.399600028991699 > 4
+p3-base-on-r04	pass	0	0	
+p3-base-on-r05	pass	0	0	
+p3-base-on-r06	fail	2	0	transition-2000n.transition.ms: median 14.64677095413208 > 13 | paged-vertical-2000w.open.ms: worst 63.56910502910614 > 60
+p3-base-on-r07	fail	2	0	paged-rtl-2000w.open.ms: worst 60.897434055805206 > 60 | paged-vertical-2000w.open.ms: worst 60.76436299085617 > 60
+p3-base-on-r08	fail	4	0	paged-rtl-2000w.turns.paced.p99: median 1.6577889919281006 > 1.5 | paged-vertical-2000w.turns.paced.p99: worst 5.007187008857727 > 4 | strip-2000w.open.ms: worst 70.55391198396683 > 70 | transition-2000n.transition.ms: worst 19.534987032413483 > 17
+p3-base-on-r09	fail	1	0	opentrace-webtoon-2000w.opentrace.shown: worst 79.17133402824402 > 77
+p3-base-on-r10	fail	3	0	opentrace-webtoon-2000w.opentrace.shown: worst 84.03493797779083 > 77 | paged-ltr-2000w.open.ms: worst 60.11052197217941 > 60 | paged-ltr-2000.rss.all.core.max: median 467628 > 465000
+p3-base-on-r11	fail	2	0	opentrace-ltr-2000w.opentrace.shown: worst 81.32693600654602 > 77 | paged-vertical-2000w.open.ms: worst 60.40031796693802 > 60
+p3-base-on-r12	fail	3	0	opentrace-ltr-2000w.opentrace.shown: median 68.6105540394783 > 60 | paged-vertical-2000w.turns.jank.paced.p99: worst 10.84595900774002 > 10 | transition-2000n.transition.ms: worst 17.262616991996765 > 17
+p3-base-on-r13	fail	3	0	opentrace-webtoon-2000w.opentrace.shown: worst 79.40487098693848 > 77 | paged-rtl-2000w.turns.paced.p99: worst 5.389684975147247 > 4 | paged-rtl-2000w.open.ms: worst 61.66760802268982 > 60
+p3-base-on-r14	fail	3	0	transition-2000n.transition.ms: median 13.51135504245758 > 13 | transition-2000n.transition.ms: worst 20.687723994255066 > 17 | paged-vertical-2000w.open.ms: worst 62.49219399690628 > 60

@@ -25,3 +25,17 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-08T19:02:41Z	fc94ee2-gate-off	fc94ee2	3074632247af	d834a352961e	fail	3 failed
 2026-12-08T19:57:33Z	fc94ee2-gate-on-r2	fc94ee2	2c3c527f4f5f	d834a352961e	fail	1 failed
 2026-12-08T20:45:53Z	fc94ee2-gate-on-r3	fc94ee2	2c3c527f4f5f	d834a352961e	fail	3 failed
+2026-12-09T02:19:42Z	p3-base-on-r01	1df9de0	2c3c527f4f5f	d834a352961e	fail	2 failed
+2026-12-09T03:08:02Z	p3-base-on-r02	1df9de0	2c3c527f4f5f	d834a352961e	fail	2 failed
+2026-12-09T03:56:23Z	p3-base-on-r03	1df9de0	2c3c527f4f5f	d834a352961e	fail	2 failed
+2026-12-09T04:44:50Z	p3-base-on-r04	1df9de0	2c3c527f4f5f	d834a352961e	pass	0 failed
+2026-12-09T05:33:09Z	p3-base-on-r05	1df9de0	2c3c527f4f5f	d834a352961e	pass	0 failed
+2026-12-09T06:21:28Z	p3-base-on-r06	1df9de0	2c3c527f4f5f	d834a352961e	fail	2 failed
+2026-12-09T07:09:51Z	p3-base-on-r07	1df9de0	2c3c527f4f5f	d834a352961e	fail	2 failed
+2026-12-09T07:58:08Z	p3-base-on-r08	1df9de0	2c3c527f4f5f	d834a352961e	fail	4 failed
+2026-12-09T08:46:30Z	p3-base-on-r09	1df9de0	2c3c527f4f5f	d834a352961e	fail	1 failed
+2026-12-09T09:34:45Z	p3-base-on-r10	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
+2026-12-09T10:23:01Z	p3-base-on-r11	1df9de0	2c3c527f4f5f	d834a352961e	fail	2 failed
+2026-12-09T11:11:26Z	p3-base-on-r12	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
+2026-12-09T11:59:44Z	p3-base-on-r13	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
+2026-12-09T12:48:09Z	p3-base-on-r14	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
