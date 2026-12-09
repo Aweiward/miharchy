@@ -1,0 +1,26 @@
+design reps per scenario: 65 to 65; stalled strip-2000 reps 166 (6 over 150 ms); stalled first-start webtoon reps 335 (27 over 150 ms)
+
+P0 today: median of 5, worst of 5
+  boot: P(run fails) 0.8266; P(20 of 20 pass) 0.000; top: opentrace-webtoon-2000w 0.395, paged-vertical-2000w 0.340, paged-ltr-2000w 0.237, paged-rtl-2000w 0.186
+  replay held-out: r11:FAIL opentrace-ltr-2000w+paged-vertical-2000w; r12:FAIL opentrace-ltr-2000w+paged-vertical-2000w+transition-2000n; r13:FAIL opentrace-webtoon-2000w+paged-rtl-2000w; r14:FAIL paged-vertical-2000w+transition-2000n
+  stall via strip-2000 (5 reps): caught 0.198
+  stall via first-start webtoon probe, 5 reps, any rep > 150 ms fails: caught 0.343
+  stall via first-start webtoon probe, 20 reps, any rep > 150 ms fails: caught 0.823
+  stall via first-start webtoon probe, 40 reps, any rep > 150 ms fails: caught 0.966
+  stall via first-start webtoon probe, 55 reps, any rep > 150 ms fails: caught 0.990
+  stall via first-start webtoon probe, 70 reps, any rep > 150 ms fails: caught 0.998
+
+P1 rerun any failing scenario once, fail if the rerun fails too
+  boot: P(run fails) 0.3523; P(20 of 20 pass) 0.000; top: opentrace-webtoon-2000w 0.162, paged-vertical-2000w 0.115, paged-ltr-2000w 0.058, paged-rtl-2000w 0.036
+  replay held-out: r11:FAIL opentrace-ltr-2000w+paged-vertical-2000w; r12:pass; r13:pass; r14:FAIL paged-vertical-2000w
+  stall via strip-2000 (5 reps): caught 0.038
+
+P2 worst rules: fail at once on a rep over 1.5x the bound, else fail on 2+ reps over
+  boot: P(run fails) 0.4013; P(20 of 20 pass) 0.000; top: opentrace-webtoon-2000w 0.122, paged-vertical-2000w 0.109, paged-rtl-2000w 0.057, paged-ltr-2000w 0.054
+  replay held-out: r11:pass; r12:FAIL opentrace-ltr-2000w; r13:pass; r14:FAIL transition-2000n
+  stall via strip-2000 (5 reps): caught 0.170
+
+P3 P2, and a scenario under 1.5x but failing gets one rerun
+  boot: P(run fails) 0.0389; P(20 of 20 pass) 0.452; top: opentrace-webtoon-2000w 0.015, paged-vertical-2000w 0.012, paged-ltr-2000w 0.003, paged-rtl-2000w 0.003
+  replay held-out: r11:pass; r12:pass; r13:pass; r14:pass
+  stall via strip-2000 (5 reps): caught 0.167

@@ -1,0 +1,10 @@
+=== CEIL 1.25
+P3 P2, and a scenario under 1.5x but failing gets one rerun
+  boot: P(run fails) 0.2530; P(20 of 20 pass) 0.003; top: paged-ltr-2000w 0.154, paged-vertical-2000w 0.095, opentrace-webtoon-2000w 0.016, paged-rtl-2000w 0.003
+  replay held-out: r11:pass; r12:pass; r13:FAIL paged-rtl-2000w; r14:pass
+  stall via strip-2000 (5 reps): caught 0.167
+=== CEIL 2.0
+P3 P2, and a scenario under 1.5x but failing gets one rerun
+  boot: P(run fails) 0.0389; P(20 of 20 pass) 0.452; top: opentrace-webtoon-2000w 0.015, paged-vertical-2000w 0.012, paged-ltr-2000w 0.003, paged-rtl-2000w 0.003
+  replay held-out: r11:pass; r12:pass; r13:pass; r14:pass
+  stall via strip-2000 (5 reps): caught 0.167
