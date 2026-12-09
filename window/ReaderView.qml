@@ -94,6 +94,27 @@ Rectangle {
   // What the pager shows: Reader.spread(), null in the strip or while the
   // pages load.
   readonly property var shown: open && reader.state === "ok" && !inStrip ? Reader.spread(reader, layout, pageFit, { width: width, height: height }, zoom) : null
+  // A slot off screen takes its new page only once the shown pages have drawn:
+  // the fetch and the garbage its bytes make then land after the turn's frames,
+  // not inside them (#433).
+  property bool aheadOk: false
+  property int aheadSwaps: 0
+  function shownDrawn() {
+    for (var i = 0; i < slots.count; i++) {
+      var s = slots.itemAt(i)
+      if (s && s.item !== null && slotImages[i].status !== Image.Ready) return false
+    }
+    return true
+  }
+  Connections {
+    target: view.Window.window
+    enabled: view.shown !== null && !view.nativeChapter && !view.aheadOk
+    function onFrameSwapped() {
+      if (!view.shownDrawn()) return
+      if (++view.aheadSwaps >= 2) view.aheadOk = true
+      else view.Window.window.update()
+    }
+  }
   // A new page or half, its size known, a fit, a window size or spreads
   // turning on start the page over at its start; a zoom keeps the spot
   // (zoomTo).
@@ -114,7 +135,11 @@ Rectangle {
   property bool nativeInStrip: false
   property var nativeShown: null
   onNativeChapterChanged: nativeShow()
-  onShownChanged: if (pageSurface) nativeShow()
+  onShownChanged: {
+    aheadOk = false
+    aheadSwaps = 0
+    if (pageSurface) nativeShow()
+  }
   onInStripChanged: if (pageSurface) nativeShow()
   // At once, inside the key's handler: the surface starts the page this frame.
   function nativeShow() {
@@ -921,6 +946,16 @@ Rectangle {
         Component.onCompleted: view.slotImages[index] = image
         readonly property var held: view.shown && !view.nativeChapter ? Reader.slots(view.reader)[index] : null
         readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
+        readonly property string want: held ? held.url : ""
+        function sync() {
+          if (want === "" || item !== null || view.aheadOk) image.url = want
+        }
+        onWantChanged: sync()
+        onItemChanged: sync()
+        Connections {
+          target: view
+          function onAheadOkChanged() { slot.sync() }
+        }
         // A page out of view decodes at the size it would show alone.
         readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
         x: item ? item.x : 0
@@ -949,7 +984,6 @@ Rectangle {
           onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
           onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
           config: view.config
-          url: slot.held ? slot.held.url : ""
           keepIdle: false
           hold: view.scanning && !(url in view.scans)
           // Decoded at the size shown, not the scan's: six full-size scans
