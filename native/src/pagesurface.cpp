@@ -471,10 +471,13 @@ void PageSurface::placeStrip(int session, int page, qreal y, qreal height) {
     if (sp.y == y && sp.h == height) return;
     sp.y = y; sp.h = height;
     // A new delegate places itself at y 0 before the strip moves it, so every page it makes at once read as in view and
-    // started urgent. One plan per event-loop pass, once the strip has placed them all.
-    if (m_planQueued) return;
-    m_planQueued = true;
-    QMetaObject::invokeMethod(this, [this] { m_planQueued = false; plan(); update(); }, Qt::QueuedConnection);
+    // started urgent. The plan waits for the polish pass: the strip's own polish places its delegates, and this one runs
+    // after it in the same pass, before the frame syncs, so the fetch starts no later than before.
+    polish();
+}
+
+void PageSurface::updatePolish() {
+    plan(); update();
 }
 
 void PageSurface::goTo(int page) {
