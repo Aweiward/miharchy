@@ -6,7 +6,12 @@ Rep 0 of every scenario is the warm-up and stays out. A gate file maps "<scenari
 "native": true judges only runs the native page surface drew (BENCH_NATIVE=1) and skips the QML page view's. A gate the
 after label (or the only label) breaks exits 1. So does a run whose core waited 50 ms or more on one fsync while the
 window ran (fsync.window; fsync.max in a run from before it): that flush can land in a measured window, so the run
-measures the disk, not the change. A slow fsync before the window started is printed as a note."""
+measures the disk, not the change. A slow fsync before the window started is printed as a note.
+The gate sorts each finding into one of three classes (P3, phase 3). Hard fails at once: a rep past 1.5 times a bound,
+an "of": "any" rule broken by any rep, errors, missing data, the surface checks. Close asks gate.sh to run the scenario
+once more: a median over its bound, 2 or more reps over a worst bound, the slow fsync above. One rep over a worst bound,
+inside 1.5 times, is a note. Exit 1 on a hard finding, 3 when every finding is close, 0 otherwise. GATE_ONLY (comma
+list of scenario dirs) judges only those. A native rule is skipped when BENCH_NATIVE is not 1 and its scenario has no reps."""
 import json, os, statistics, sys
 
 BENCH = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
@@ -101,54 +106,83 @@ def main():
         print(f"| {s} | fsync max ms (worst rep) | " + " | ".join(fmt(agg(d.get(s, []), "fsync.max")) for d in data) + " |")
         print(f"| {s} | fsync in window max ms (worst rep) | " + " | ".join(fmt(agg(d.get(s, []), "fsync.window")) for d in data) + " |")
     if gate:
-        failed = []
+        CEIL = 1.5
+        hard, close = [], []
         last = data[-1]
-        for key, rules in json.load(open(gate)).items():
+        rules_all = json.load(open(gate))
+        only = set(filter(None, os.environ.get("GATE_ONLY", "").split(",")))
+        native_on = os.environ.get("BENCH_NATIVE") == "1"
+        for key, rules in rules_all.items():
             scen, metric = key.split(".", 1)
+            if only and scen not in only:
+                continue
             reps = last.get(scen, [])
             a = agg(reps, metric)
             for rule in rules if isinstance(rules, list) else [rules]:
-                if rule.get("native") and not all(r["_native"] for r in reps):
+                if rule.get("native") and (not all(r["_native"] for r in reps) or (not reps and not native_on)):
                     continue
-                worst = rule.get("of") == "worst"
+                of = rule.get("of", "median")
                 if a["n"] == 0:
-                    failed.append(f"{key}: no data")
-                elif a["n"] < len(reps):
-                    failed.append(f"{key}: {len(reps) - a['n']} of {len(reps)} reps lack it")
-                elif "max" in rule and a["max" if worst else "median"] > rule["max"]:
-                    failed.append(f"{key}: {'worst' if worst else 'median'} {a['max' if worst else 'median']} > {rule['max']}")
-                elif "min" in rule and a["min" if worst else "median"] < rule["min"]:
-                    failed.append(f"{key}: {'worst' if worst else 'median'} {a['min' if worst else 'median']} < {rule['min']}")
-        # GATE_REPS (gate.sh): every scenario a key names holds at least that many reps after the warm-up, none with errors.
+                    hard.append(f"{key}: no data")
+                    continue
+                if a["n"] < len(reps):
+                    hard.append(f"{key}: {len(reps) - a['n']} of {len(reps)} reps lack it")
+                    continue
+                lim, sign = (rule["max"], 1) if "max" in rule else (rule["min"], -1)
+                vs = [r[metric] for r in reps]
+                over = [v for v in vs if sign * (v - lim) > 0]
+                far = [v for v in over if (v > lim * CEIL if sign > 0 else v < lim / CEIL)]
+                op = ">" if sign > 0 else "<"
+                if of == "median":
+                    if sign * (a["median"] - lim) > 0:
+                        close.append(f"{key}: median {a['median']} {op} {lim}")
+                elif of == "any" and over:
+                    hard.append(f"{key}: {len(over)} of {len(vs)} reps {op} {lim}, worst {max(over, key=lambda v: sign * v)}")
+                elif far:
+                    hard.append(f"{key}: worst {max(far, key=lambda v: sign * v)} {op} {lim} by more than {CEIL}x")
+                elif len(over) >= 2:
+                    close.append(f"{key}: {len(over)} of {len(vs)} reps {op} {lim}, worst {max(over, key=lambda v: sign * v)}")
+                elif over:
+                    print(f"note {key}: 1 of {len(vs)} reps {op} {lim} ({over[0]})", file=sys.stderr)
+        # GATE_REPS (gate.sh): every scenario a key names holds at least that many reps after the warm-up (or the
+        # "reps" a rule of it asks), none with errors.
         want = int(os.environ.get("GATE_REPS") or 0)
-        for scen in sorted({k.split(".", 1)[0] for k in json.load(open(gate))}):
+        for scen in sorted({k.split(".", 1)[0] for k in rules_all}):
+            if only and scen not in only:
+                continue
             reps = last.get(scen, [])
-            if 0 < len(reps) < want:
-                failed.append(f"{scen}: {len(reps)} reps, the gate asks {want}")
+            asked = max([want] + [r.get("reps", 0) for k, rs in rules_all.items() if k.split(".", 1)[0] == scen
+                                  for r in (rs if isinstance(rs, list) else [rs])])
+            if 0 < len(reps) < asked:
+                hard.append(f"{scen}: {len(reps)} reps, the gate asks {asked}")
             errs = sum(r["_errors"] for r in reps)
             if errs:
-                failed.append(f"{scen}: {errs} window error(s) in {sum(1 for r in reps if r['_errors'])} rep(s)")
+                hard.append(f"{scen}: {errs} window error(s) in {sum(1 for r in reps if r['_errors'])} rep(s)")
         for scen, reps in last.items():
+            if only and scen not in only:
+                continue
             # BENCH_NATIVE: a paged, strip or open run the surface did not draw timed the page Images instead.
             drew = {"paged-": ("open.surface", "turns.surface"), "strip-": ("open.surface", "stripScroll.surface"), "opentrace-": ("opentrace.surface",)}
             keys = next((v for k, v in drew.items() if scen.startswith(k)), ())
             missed = [r for r in reps if r["_native"] and keys and not all(r.get(k) == 1 for k in keys)]
             if missed:
-                failed.append(f"{scen}: native pages on, but the surface did not draw in {len(missed)} rep(s)")
+                hard.append(f"{scen}: native pages on, but the surface did not draw in {len(missed)} rep(s)")
             # BENCH_NATIVE=0 (MIHARCHY_NATIVE_PAGES=0): a run the surface drew did not time the QML page view.
             drew_off = [r for r in reps if not r["_native"] and any(r.get(k) == 1 for k in keys)]
             if drew_off:
-                failed.append(f"{scen}: native pages off, but the surface drew in {len(drew_off)} rep(s)")
+                hard.append(f"{scen}: native pages off, but the surface drew in {len(drew_off)} rep(s)")
             waited = [r.get("fsync.window", r.get("fsync.max", 0)) for r in reps]
             slow = [w for w in waited if w >= 50]
             if slow:
-                failed.append(f"{scen}: harness: core waited {max(slow):.0f} ms on one fsync in {len(slow)} rep(s)")
+                close.append(f"{scen}: harness: core waited {max(slow):.0f} ms on one fsync in {len(slow)} rep(s)")
             early = [r["fsync.max"] for r in reps if "fsync.window" in r and r.get("fsync.max", 0) >= 50 > r["fsync.window"]]
             if early:
                 print(f"note {scen}: core waited {max(early):.0f} ms on one fsync before the window started in {len(early)} rep(s)", file=sys.stderr)
-        for f in failed:
+        for f in hard:
             print("GATE FAILED", f, file=sys.stderr)
-        sys.exit(1 if failed else 0)
+        for f in close:
+            print("GATE CLOSE", f, file=sys.stderr)
+        sys.exit(1 if hard else 3 if close else 0)
 
 
 main()

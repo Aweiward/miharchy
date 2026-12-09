@@ -18,6 +18,8 @@ python3 $s/summarize.py base after                  # medians (min-max) side by 
 $s/gate.sh after .claude/worktrees/perf 5          # runs what .claude/perf/gates.json names; exits 1 on a broken gate
 ```
 
+The gate reads each rule in three classes (P3, `.claude/perf/05-phase3.md`). Hard fails at once: a rep past 1.5 times a bound, an `"of": "any"` rule broken by any rep, errors, missing data. Close runs the scenario once more as `<label>-rerun`, and the gate passes only if the rerun is clean: a median over its bound, 2 or more reps over a worst bound, a slow core fsync in the window. One rep over a worst bound, inside 1.5 times, is a note. A rule's `"reps"` raises its scenario's reps: the first-start webtoon stall probe (`opentrace-webtoon-2000`, native only) takes 55.
+
 `BENCH_NATIVE=1` before `bench.sh run` or `gate.sh` draws the pages with the native page surface (`native/`, built from the tree under test into `$TMPDIR/miharchy-bench/native-<source hash>`), with exactly what the launcher sets for it (the tree's `window/native.sh`: the module on `QML_IMPORT_PATH`, `QV4_GC_TIMELIMIT=1`). Without it the window runs with `MIHARCHY_NATIVE_PAGES=0`: the QML page view, which the window draws only where the module is missing or that flag asks for it. A label holds runs of one flag only; the gate row's code hash covers `native/` and the flag. A native paged, strip or open run the surface did not draw fails the gate, and so does a run without the flag that the surface drew.
 
 Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`: `window.log` (every `DRIVER BENCH` line), `rss.tsv` (every 200 ms: ms, window Rss kB, Pss kB, VRAM kB, image-folder bytes, core RSS kB) and `core/core.log`. `results/<label>/` holds one JSON per rep.

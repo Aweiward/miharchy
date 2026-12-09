@@ -646,5 +646,11 @@
       "max": 515000,
       "of": "worst"
     }
-  ]
+  ],
+  "opentrace-webtoon-2000.opentrace.shown": {
+    "max": 150,
+    "of": "any",
+    "native": true,
+    "reps": 55
+  }
 }
