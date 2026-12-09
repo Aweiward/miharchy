@@ -3,6 +3,7 @@
 Branch `perf/p2-stack2`, tip `1168dcd` (107 commits from `e327a78`). The final table measured `32c7d9f` (101 commits). Six commits landed after it ("After the table" below). Baselines are base-v2 (`61a02ae`) and `e327a78`.
 
 **Update 2026-12-08 (replaces earlier statements below).** The first-start webtoon stall in the native surface has a proven cause and a fix. The cause is the 2-thread decode pool. Two decodes held both threads when page 0's in-view slab cut was queued. The fix is `fc94ee2`: the cuts run on their own 1-thread pool. First-start native webtoon stalls went from 7 in 75 opens to 0 in 75. Older statements below that call the cause unknown, or the first-start webtoon open worse than base-v2, describe `1168dcd` and are kept as history. Each one carries a "superseded" mark. Details are in "After the table", the section dated 2026-12-08.
+
 Every number comes from the fixed bench (section 1) unless a row says "old harness". Raw runs are in
 `~/.cache/miharchy-bench/results/<label>/`. Marks. [M] measured, [I] inferred, [G] guess.
 "Decisions row N" means line N of `decisions.tsv` (the header is line 1). "Rep 0" is the warm-up and is never counted.
@@ -198,7 +199,7 @@ This section replaces every earlier statement that the first-start webtoon stall
 6. **The fix, `fc94ee2` [M].** In-view slab cuts run on their own 1-thread pool, `m_cut`. First-start native webtoon stalls went from 7 in 75 opens to 0 in 75. The worst scanned-to-shown time went from 192.5 ms to 14.2 ms.
 7. **Native gate on `fc94ee2` [M].** Three runs (`fc94ee2-gate-on`, `-on-r2`, `-on-r3`) exit 1, each on a different key. Run 1 fails `strip-2000w.open.ms`, one rep at 71.1 ms against a bound of 70. The unfixed parent `13ac3cf` reads 73.6 ms on the same key (`parent-gate-on-r2`). Reps over 70 ms: 1 of 15 on `fc94ee2`, 1 of 10 on `13ac3cf`. Medians stay between 52.5 and 57.2 ms. So that failure is noise. The native gate is flaky on this machine, on both trees. No bound or rule changed. The three rows are in `gate-runs.tsv`.
 8. **QML-view gate [M].** `fc94ee2-gate-off` is still red on #433 jank keys. That arm runs with `MIHARCHY_NATIVE_PAGES=0` and never loads PageSurface. The fix does not touch it.
-9. **Pushed.** `perf/phase2` is on origin at `fc94ee2`.
+9. **Pushed.** The fix `fc94ee2` was pushed to origin on 2026-12-08.
 
 Still open:
 
