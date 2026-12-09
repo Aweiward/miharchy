@@ -44,10 +44,11 @@ QImage mapped(int w, int h, QImage::Format f) {
 // A PNG straight into its own mapping: Qt's reader decodes to its own format, then converts, and a 16000 px strip
 // pays for both. Opaque: 3 bytes a pixel (strips) or 4 (pages). With alpha or tRNS: 4, premultiplied, as the scene
 // graph blends. Plain C inside: it longjmps on a bad file.
-struct PngJob { const uchar *p; size_t n, pos; bool filler; int w, h, bpl; bool alpha; uchar *buf; size_t len; };
+struct PngJob { const uchar *p; size_t n, pos; bool filler; int w, h, bpl; bool alpha; uchar *buf; size_t len; const std::atomic<bool> *live; };
 void pngRead(png_structp png, png_bytep out, png_size_t len) {
     auto *j = static_cast<PngJob *>(png_get_io_ptr(png));
     if (j->pos + len > j->n) png_error(png, "short file");
+    if (j->live && !*j->live) png_error(png, "page dropped");
     memcpy(out, j->p + j->pos, len); j->pos += len;
 }
 void pngWarn(png_structp, png_const_charp) {}   // a stray profile warning is not worth a line on stderr
@@ -87,8 +88,8 @@ bool pngRun(PngJob *j) {
     return true;
 }
 // Null when the bytes are not a PNG; *bad when they are a PNG and libpng cannot read them.
-QImage decodePng(const QByteArray &b, bool filler, bool *bad) {
-    PngJob j{reinterpret_cast<const uchar *>(b.constData()), size_t(b.size()), 0, filler, 0, 0, 0, false, nullptr, 0};
+QImage decodePng(const QByteArray &b, bool filler, bool *bad, const std::atomic<bool> *live) {
+    PngJob j{reinterpret_cast<const uchar *>(b.constData()), size_t(b.size()), 0, filler, 0, 0, 0, false, nullptr, 0, live};
     if (b.size() < 8 || png_sig_cmp(j.p, 0, 8) != 0) return {};
     if (!pngRun(&j)) { *bad = true; return {}; }
     const QImage::Format f = j.alpha ? QImage::Format_RGBA8888_Premultiplied : filler ? QImage::Format_RGBA8888 : QImage::Format_RGB888;
@@ -169,7 +170,7 @@ void bake(QImage &img, Lv l) {
 // A damaged file (bad data, or cut short) is null and not refused. Other warnings are taken, as Qt's reader takes them.
 // With *sc to fill, the page is first read at the scale nearest the scan's picture, and the crop it finds sets the
 // decode size: one full decode, at the size the page shows.
-QImage decodeJpeg(const QByteArray &b, const Want &w, int page, Scanned *sc, bool scanNow, QSize *natural, bool *refused) {
+QImage decodeJpeg(const QByteArray &b, const Want &w, int page, Scanned *sc, bool scanNow, QSize *natural, bool *refused, const std::atomic<bool> *live) {
     tjhandle h = tj3Init(TJINIT_DECOMPRESS);
     if (!h) { *refused = true; return {}; }
     QImage img;
@@ -188,6 +189,7 @@ QImage decodeJpeg(const QByteArray &b, const Want &w, int page, Scanned *sc, boo
         if (small.size() != target) small = small.scaled(target, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
         *sc = scanOf(small, t);
     }
+    if (live && !*live) { tj3Destroy(h); return {}; }   // dropped during the scan: skip the full decode
     const tjscalingfactor s = hasBox(w) ? dctScale(w.drawnFor(page, *natural, *sc, known), *natural) : tjscalingfactor{1, 1};
     if (tj3SetScalingFactor(h, s) == 0) {
         // A strip is kept as 3 bytes a pixel while it waits to be cut into slabs; a page goes straight to texture format.
@@ -203,33 +205,36 @@ QImage decodeJpeg(const QByteArray &b, const Want &w, int page, Scanned *sc, boo
 // The page's pixels at fitFor's size: JPEG through turbojpeg, PNG through libpng, the rest (WebP, a JPEG turbojpeg
 // refuses) through Qt's readers. *jpeg: turbojpeg decoded it. Null with *err on a bad file. Paged with Crop borders
 // or Auto levels on: *sc is the page's scan (made here if not done yet) and *baked the levels in the pixels.
-QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *natural, bool *jpeg, Lv *baked, QString *err) {
+// live: the slot's flag; once false the decode stops at its next check and returns null.
+QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *natural, bool *jpeg, Lv *baked, QString *err, const std::atomic<bool> *live) {
     *jpeg = false;
     bool bad = false;
     QImage img;
     const bool known = sc->done, scanNow = (w.crop || w.levels) && !known;
     const auto finish = [&](QImage im) {
+        if (live && !*live) return QImage();
         *baked = w.levelsFor(page, *sc, known);
         if (baked->black >= 0) bake(im, *baked);
         return im;
     };
     if (b.size() > 2 && uchar(b[0]) == 0xFF && uchar(b[1]) == 0xD8) {
         bool refused = false;
-        img = decodeJpeg(b, w, page, sc, scanNow, natural, &refused);
+        img = decodeJpeg(b, w, page, sc, scanNow, natural, &refused, live);
         if (!img.isNull()) { *jpeg = true; return finish(img); }
         bad = !refused;
     } else {
-        img = decodePng(b, !w.webtoon, &bad);
+        img = decodePng(b, !w.webtoon, &bad, live);
     }
     if (img.isNull() && !bad) {
         QBuffer buf; buf.setData(b); buf.open(QIODevice::ReadOnly);
         QImageReader r(&buf);
         img = r.read();
     }
-    if (img.isNull()) { *err = QStringLiteral("damaged or unreadable image"); return {}; }
+    if (img.isNull() || (live && !*live)) { *err = QStringLiteral("damaged or unreadable image"); return {}; }
     *natural = img.size();
     if (scanNow) { QElapsedTimer t; t.start(); *sc = scanOf(img.scaled(scanSize(img.size()), Qt::IgnoreAspectRatio, Qt::SmoothTransformation), t); }
     const QSize fit = hasBox(w) ? fitTo(w.drawnFor(page, img.size(), *sc, known), img.size(), false) : img.size();
+    if (live && !*live) return {};
     if (fit != img.size()) img = img.scaled(fit, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     const QImage::Format f = img.format();
     if (f == QImage::Format_RGBA8888_Premultiplied || (w.webtoon && (f == QImage::Format_RGB888 || f == QImage::Format_Grayscale8)) || (!w.webtoon && f == QImage::Format_RGBA8888)) return finish(img);
@@ -527,7 +532,8 @@ void PageSurface::preload(int chapter, int page) {
                 Want w = self ? self->want() : Want{};
                 w.need.clear(); w.lv.clear();   // those are this chapter's pages
                 QSize natural = nat; bool jpeg = false; QString err; Scanned sc; Lv baked;
-                const QImage img = decode(bytes, w, page, &sc, &natural, &jpeg, &baked, &err);
+                const QImage img = decode(bytes, w, page, &sc, &natural, &jpeg, &baked, &err, live.get());
+                if (!*live) return;
                 QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, w.webtoon, sc, baked); }, Qt::QueuedConnection);
             });
         });
@@ -755,6 +761,7 @@ void PageSurface::startSlot(int i, bool urgent) {
     const int chapter = m_chapter;
     const Scanned scan0 = s.scan;
     QThreadPool *pool = &m_pool;
+    const auto cancelled = m_decodesCancelled;
     // Fetcher thread -> worker -> back here. The want is read when the bytes land, not now.
     Fetcher *f = m_fetch;
     QMetaObject::invokeMethod(f, [=] {
@@ -768,9 +775,10 @@ void PageSurface::startSlot(int i, bool urgent) {
             }
             QMetaObject::invokeMethod(self.data(), [=] { if (self) self->sized(i, ep, nat); }, Qt::QueuedConnection);
             pool->start([=] {
-                if (!*live) return;
+                if (!*live) { ++*cancelled; return; }
                 QSize natural = nat; bool jpeg = false; QString err; Scanned sc = scan0; Lv baked;
-                const QImage img = decode(bytes, self ? self->want() : Want{}, i, &sc, &natural, &jpeg, &baked, &err);
+                const QImage img = decode(bytes, self ? self->want() : Want{}, i, &sc, &natural, &jpeg, &baked, &err, live.get());
+                if (!*live) { ++*cancelled; return; }   // a dropped page posts nothing, so it can never reach fail()
                 QMetaObject::invokeMethod(self.data(), [=] { if (self) self->decoded(i, ep, img, natural, jpeg, err, sc, baked); }, Qt::QueuedConnection);
             });
         });
