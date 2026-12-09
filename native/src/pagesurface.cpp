@@ -435,7 +435,7 @@ void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
         m_adopted = true;
     }
     if (m_ahead.chapter == chapter) preload(-1, -1);
-    m_open = true; m_scrollY = 0; m_fetches = m_decodes = 0;
+    m_open = true; m_scrollY = 0; m_fetches = m_decodes = m_decodesStale = 0; *m_decodesCancelled = 0;
     QQuickItem *flick = parentItem();
     m_handed = webtoon && flick && flick->metaObject()->indexOfProperty("contentY") >= 0;
     if (m_handed) {
@@ -830,7 +830,7 @@ void PageSurface::sized(int i, int epoch, QSize natural) {
 
 void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked) {
     ++m_decodes;
-    if (i >= m_slots.size() || m_slots[i].epoch != epoch) return;
+    if (i >= m_slots.size() || m_slots[i].epoch != epoch) { ++m_decodesStale; return; }
     if (img.isNull()) { fail(i, err); return; }
     sized(i, epoch, natural);
     if (i >= m_slots.size() || m_slots[i].epoch != epoch) return;   // the new layout put it out of range
@@ -941,7 +941,8 @@ QVariantMap PageSurface::stats() const {
         bytes += s.bytes();
         for (const Tile &t : s.tiles) if (t.handed) ++textures;
     }
-    return {{"decodes", m_decodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}, {"preloaded", m_adopted ? 1 : 0}};
+    return {{"decodes", m_decodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}, {"preloaded", m_adopted ? 1 : 0},
+            {"decodesStale", m_decodesStale}, {"decodesCancelled", int(*m_decodesCancelled)}};
 }
 
 // ---- sync (render thread, GUI thread blocked) ----
