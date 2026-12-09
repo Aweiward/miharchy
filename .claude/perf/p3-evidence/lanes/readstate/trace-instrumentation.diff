@@ -1,0 +1,65 @@
+diff --git i/core/server/src/main/kotlin/miharchy/core/Browse.kt w/core/server/src/main/kotlin/miharchy/core/Browse.kt
+index 8d9353f..e1804f5 100644
+--- i/core/server/src/main/kotlin/miharchy/core/Browse.kt
++++ w/core/server/src/main/kotlin/miharchy/core/Browse.kt
+@@ -345,10 +345,17 @@ class Browse(
+     }
+ 
+     private suspend fun chapterPages(id: Long): JsonObject {
+-        val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false).size
++        val t0 = System.nanoTime()
++        val arc = archive(id)
++        val t1 = System.nanoTime()
++        val count = arc?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false).size
++        val t2 = System.nanoTime()
++        val st = readState(id)
++        val t3 = System.nanoTime()
++        System.err.println("PAGES t=${"%.1f".format(t0 / 1e6)} archive=${"%.2f".format((t1 - t0) / 1e6)} list=${"%.2f".format((t2 - t1) / 1e6)} readState=${"%.2f".format((t3 - t2) / 1e6)} total=${"%.2f".format((t3 - t0) / 1e6)}")
+         return buildJsonObject {
+             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
+-            put("chapter", readState(id))
++            put("chapter", st)
+         }
+     }
+ 
+diff --git i/core/server/src/main/kotlin/miharchy/core/Database.kt w/core/server/src/main/kotlin/miharchy/core/Database.kt
+index c395224..53f995b 100644
+--- i/core/server/src/main/kotlin/miharchy/core/Database.kt
++++ w/core/server/src/main/kotlin/miharchy/core/Database.kt
+@@ -45,7 +45,14 @@ class Database(file: Path, private val migrations: List<String> = MIGRATIONS) :
+     /** The number of migrations applied, kept in SQLite's `user_version`. */
+     val schema: Int get() = connection.createStatement().use { s -> s.executeQuery("PRAGMA user_version").use { it.getInt(1) } }
+ 
+-    suspend fun <T> run(block: (Connection) -> T): T = withContext(thread) { block(connection) }
++    suspend fun <T> run(block: (Connection) -> T): T {
++        val q = System.nanoTime()
++        val at = Throwable().stackTrace.firstOrNull { !it.className.contains("Database") && it.className.startsWith("miharchy") }?.let { "${it.fileName}:${it.lineNumber}" }
++        return withContext(thread) {
++            val s = System.nanoTime()
++            try { block(connection) } finally { val e = System.nanoTime(); System.err.println("DBRUN t=${"%.1f".format(q / 1e6)} wait=${"%.2f".format((s - q) / 1e6)} run=${"%.2f".format((e - s) / 1e6)} at=$at") }
++        }
++    }
+ 
+     /** Reads only, and sees every write committed before the call. A write still in flight is not visible yet. */
+     suspend fun <T> read(block: (Connection) -> T): T = withContext(readers[0].thread) { block(readers[0].connection) }
+diff --git i/window/Main.qml w/window/Main.qml
+index 81ed295..b6c8996 100644
+--- i/window/Main.qml
++++ w/window/Main.qml
+@@ -255,10 +255,16 @@ Scope {
+     var cfg = root.config
+     var seq = ++openSeq
+     var d = Browse.detail(target.mangaId, false)
++    var t0 = Date.now()
++    console.log("OPENT send " + t0)
+     Session.send(cfg, Browse.detailPayload(d), function(reply) {
+       if (seq !== root.openSeq) return
++      var t1 = Date.now()
+       d = Browse.reduceDetail(d, { type: "reply", reply: reply, config: cfg })
++      var t2 = Date.now()
+       root.closeOverlays()
++      var t3 = Date.now()
++      Qt.callLater(function() { console.log("OPENT reply=" + (t1 - t0) + " reduce=" + (t2 - t1) + " close=" + (t3 - t2) + " start=" + (Date.now() - t3)) })
+       if (!d.manga) {
+         root.view = "library"
+         return libraryView.fail(Browse.notice(d, root.configPath).title)
