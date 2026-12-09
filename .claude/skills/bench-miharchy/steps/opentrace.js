@@ -37,7 +37,7 @@
             if (!sc.failed) boxes[m[1]] = { page: r3(sc.page), strip: r3(sc.strip), levels: sc.levels && sc.levels.page ? [sc.levels.page.black, sc.levels.page.white] : null,
               stripLevels: sc.levels && sc.levels.strip ? [sc.levels.strip.black, sc.levels.strip.white] : null }
           }
-          B.result("opentrace", Object.assign({ mode: mode, scanning: reader.scanning, scans: scans, boxes: boxes, surface: B.surface() ? 1 : 0 }, seen))
+          B.result("opentrace", Object.assign({ mode: mode, scanning: reader.scanning, scans: scans, boxes: boxes, surface: B.surface() ? 1 : 0, native: B.surface() ? B.surface().stats() : null }, seen))
           B.later(500, done)
         })
       })
