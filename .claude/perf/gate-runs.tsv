@@ -45,3 +45,5 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-10T02:47:59Z	p3-fin-off-r01	590ac28	1460bd2b1bf3	a049dc3e46fb	fail	3 failed; reran library-scroll-2000w,library-scroll-5000w
 2026-12-10T15:31:14Z	p4-rv-on	c23e0e8	9d16aab6eff2	a049dc3e46fb	pass	0 failed; reran transition-2000n
 2026-12-10T16:17:12Z	p4-rv-off	c23e0e8	0e7f9c4d5d94	a049dc3e46fb	pass	0 failed
+2026-12-10T19:05:32Z	cbp-main-on	12281ac	65e1eff134c0	a049dc3e46fb	pass	0 failed
+2026-12-10T19:51:21Z	cbp-main-off	12281ac	4dbf3c627bd9	a049dc3e46fb	pass	0 failed

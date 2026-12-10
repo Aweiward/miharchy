@@ -1156,6 +1156,7 @@ The wins hold only when core's list cache hits (section 3). The same rows on HEA
 
 1. **Covers by path** (`perf/p2-covers-by-path`, `1307c5f`, `88369bc`). It amends "covers are GET routes". With it, library scroll p99 is 6.1 ms and window RSS
    298 / 358 MB (2000w / 5000w), n=5. Without it they are 9.4 / 9.2 ms and 429 / 563 MB. Cold start rows 670 against 635 ms. Core's folder is mode 700.
+   **Done:** landed as `473e074` and `12281ac`, and ADR 0010 is amended (05-phase3.md, "Covers-by-path on main").
 2. **`update.list` and `upNext.list` rows in the ADR table** (`3ab0e35` / `6c0d944`, `907dfc3`). A documentation edit that names two new routes. They carry
    Updates 745 to 116 ms on the stack (2000w, n=5, `p2-s5d-before` and `p2-s2-nohead`, not the same run), or to 95 ms with the head, which is off the stack. They carry Up next 9,675 to 155 ms (`p2-s5u-*`, n=5).
 3. **The columnar `update.list` reply** (`perf/p2-updates-columns`, `c863fe2`, on `cd38e73`). It breaks line 17's plain-array rule. It sends the chapters as one array per field.

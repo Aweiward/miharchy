@@ -418,6 +418,41 @@ Three results are not explained. Each is unproven:
 
 Further memory work should start by finding where the memory goes, not with allocator settings.
 
+### Covers-by-path on main
+
+`1307c5f` and `88369bc` from `perf/p2-covers-by-path` were cherry-picked onto `6244f73` as `473e074` and `12281ac`. Both gates passed on the first try on `12281ac` (`cbp-main-on`, `cbp-main-off`): exit 0, no failed keys, no rerun. The core suite passed 185 of 185 and the window suite 817 of 817.
+
+The pass rule, fixed before the runs, compares with `p4-rv-on` and `p4-rv-off` (`c23e0e8`, the same code as main):
+
+1. Both `gate.sh` runs exit 0.
+2. Library scroll p99 is at most 8 ms on 2000w and 5000w, on both arms.
+3. Window RSS max on library scroll is lower than in `p4-rv` on both sizes.
+4. Cold start rows (2000w) are no more than 50 ms slower than in `p4-rv`.
+
+Medians of 5 reps [M]. "On" is the native arm, "off" is the QML arm.
+
+| line | arm and size | p4-rv | cbp-main | result |
+|---|---|---|---|---|
+| 1. gate exit 0 | on | 0 (after a rerun) | 0 | pass |
+| | off | 0 | 0 | pass |
+| 2. scroll p99 <= 8 ms | on 2000w | 9.36 | 6.22 (worst 6.33) | pass |
+| | on 5000w | 9.05 | 6.11 (worst 6.12) | pass |
+| | off 2000w | 9.45 | 6.25 (worst 6.32) | pass |
+| | off 5000w | 10.10 | 6.10 (worst 6.14) | pass |
+| 3. scroll RSS max is lower, KB | on 2000w | 439,260 | 293,300 | pass |
+| | on 5000w | 559,664 | 364,488 | pass |
+| | off 2000w | 439,492 | 292,080 | pass |
+| | off 5000w | 556,156 | 362,904 | pass |
+| 4. cold start rows, 2000w, <= +50 ms | on | 519.4 | 552.1 (+32.7) | pass |
+| | off | 515.9 | 554.1 (+38.2) | pass |
+
+Known costs:
+
+- Cold start rows at 5000w are +55.0 ms on the QML arm (736.1 to 791.1) [M] and +28.7 ms on the native arm [M]. This is outside the rule, which covered 2000w only.
+- Other 2000w cold start timings are +10 to 28 ms [M].
+- The runs were not alternated with `p4-rv`, so drift between sessions isn't ruled out.
+- That the window reads the files by path is inferred from the code and the RSS drop [I], not from a request log.
+
 ## 10. Repository state
 
 This section was written just before the commit that adds this report, so that commit is not in the log below. The commit's message names this file.
