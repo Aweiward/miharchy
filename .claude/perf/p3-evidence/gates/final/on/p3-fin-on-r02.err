@@ -1,0 +1,9 @@
+note opentrace-webtoon-2000w.opentrace.shown: 1 of 5 reps > 77 (84.24548304080963)
+note paged-rtl-2000w.turns.paced.p99: 1 of 5 reps > 4 (5.253181040287018)
+note transition-2000n.transition.ms: 1 of 5 reps > 17 (18.54389101266861)
+GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.642347991466522 > 10.2
+GATE CLOSE opentrace-ltr-2000w.opentrace.shown: median 60.188612043857574 > 60
+GATE CLOSE opentrace-webtoon-2000w.opentrace.shown: median 65.22055399417877 > 65
+gate: close in library-scroll-2000w,opentrace-ltr-2000w,opentrace-webtoon-2000w; judging p3-fin-on-r02-rerun
+rerun: note opentrace-webtoon-2000w.opentrace.shown: 1 of 5 reps > 77 (78.77727997303009)
+rerun: GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.518011033535004 > 10.2

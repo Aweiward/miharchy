@@ -1,0 +1,11 @@
+note library-scroll-2000w.libraryScroll.interval.p99: 1 of 5 reps > 11 (11.028995990753174)
+note coldstart-5000w: core waited 51 ms on one fsync before the window started in 1 rep(s)
+note library-scroll-5000w: core waited 51 ms on one fsync before the window started in 1 rep(s)
+GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.509783029556274 > 10.2
+GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: median 11.215285003185272 > 10.5
+GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: 5 of 5 reps > 11, worst 11.48873096704483
+gate: close in library-scroll-2000w,library-scroll-5000w; judging p3-fin-off-r01-rerun
+rerun: note library-scroll-2000w.libraryScroll.interval.p99: 1 of 5 reps > 11 (11.347868978977203)
+rerun: GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.650339007377625 > 10.2
+rerun: GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: median 11.178333044052124 > 10.5
+rerun: GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: 5 of 5 reps > 11, worst 11.294691979885101

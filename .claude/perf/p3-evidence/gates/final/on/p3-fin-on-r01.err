@@ -1,0 +1,8 @@
+note library-scroll-2000w.libraryScroll.interval.p99: 1 of 5 reps > 11 (11.133282005786896)
+note library-scroll-5000w.libraryScroll.interval.p99: 1 of 5 reps > 11 (11.37318903207779)
+note paged-ltr-2000w.turns.paced.p99: 1 of 5 reps > 4 (4.022566020488739)
+GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.444480001926422 > 10.2
+GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: median 10.702176988124847 > 10.5
+GATE CLOSE opentrace-ltr-2000w.opentrace.shown: median 60.107128977775574 > 60
+gate: close in library-scroll-2000w,library-scroll-5000w,opentrace-ltr-2000w; judging p3-fin-on-r01-rerun
+rerun: GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.322481036186218 > 10.2

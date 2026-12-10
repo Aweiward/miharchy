@@ -39,3 +39,7 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-09T11:11:26Z	p3-base-on-r12	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
 2026-12-09T11:59:44Z	p3-base-on-r13	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
 2026-12-09T12:48:09Z	p3-base-on-r14	1df9de0	2c3c527f4f5f	d834a352961e	fail	3 failed
+2026-12-09T23:37:11Z	p3-fin-on-r01	590ac28	b57773a4efb4	a049dc3e46fb	fail	1 failed; reran library-scroll-2000w,library-scroll-5000w,opentrace-ltr-2000w
+2026-12-10T00:46:04Z	p3-fin-on-r02	590ac28	b57773a4efb4	a049dc3e46fb	fail	1 failed; reran library-scroll-2000w,opentrace-ltr-2000w,opentrace-webtoon-2000w
+2026-12-10T01:55:35Z	p3-fin-on-r03	590ac28	b57773a4efb4	a049dc3e46fb	fail	2 failed; reran library-scroll-2000w,library-scroll-5000w
+2026-12-10T02:47:59Z	p3-fin-off-r01	590ac28	1460bd2b1bf3	a049dc3e46fb	fail	3 failed; reran library-scroll-2000w,library-scroll-5000w

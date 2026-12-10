@@ -1,0 +1,7 @@
+note coldstart-5000w: core waited 51 ms on one fsync before the window started in 1 rep(s)
+note opentrace-webtoon-2000: core waited 122 ms on one fsync before the window started in 2 rep(s)
+GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.582579970359802 > 10.2
+GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: median 10.510131001472473 > 10.5
+gate: close in library-scroll-2000w,library-scroll-5000w; judging p3-fin-on-r03-rerun
+rerun: GATE CLOSE library-scroll-2000w.libraryScroll.interval.p99: median 10.648840010166168 > 10.2
+rerun: GATE CLOSE library-scroll-5000w.libraryScroll.interval.p99: median 10.672169983386993 > 10.5
