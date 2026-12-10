@@ -1,0 +1,24 @@
+You are an outside reviewer of a performance-engineering decision trail. You are a different model family from the author. Be adversarial and concrete. You have read-only access.
+
+Repository: the current directory (a git worktree of the Miharchy manga reader, branch perf/phase3, baseline commit 1df9de0).
+
+Read these first:
+1. .claude/perf/decisions.tsv: the decision trail. Columns: time, phase, decision, why, evidence, result. Line 1 is the header. "Row N" means line N.
+2. .claude/perf/05-phase3.md: the phase 3 report written from the trail. It is uncommitted.
+3. Evidence: .claude/perf/p3-evidence/ (scripts and saved outputs), .claude/perf/gate-runs.tsv, .claude/perf/gates.json, .claude/skills/bench-miharchy/ (the bench and gate scripts and steps), and `git log --oneline 1df9de0..HEAD` plus `git show <commit>` for the code.
+4. Raw bench results are JSON files in ~/.cache/miharchy-bench/results/<label>/<scenario>/<rep>.json (rep 0 is a warm-up, never counted) and run logs in ~/.cache/miharchy-bench/runs/<label>/. If your sandbox cannot read them, say so once and judge from the repository files.
+
+Task A. Give a verdict for EVERY row from 251 to the last row of decisions.tsv. No row may be skipped. For each row:
+- verdict: SUPPORTED (the cited evidence exists and says what the row says), WEAK (evidence exists but the claim goes further than it, e.g. a measured label on an inferred claim, small n, missing interleaving, a pre-stated rule changed after the data), WRONG (the evidence contradicts it, or a number does not match its source), or UNCHECKABLE (the evidence is not in the repository or not readable).
+- one sentence of reason, naming the file or command you checked.
+Recompute numbers where a script or a saved output lets you (for example keys.py, compare.py, rules.py outputs, the JSON results). Spot-check at least 10 numbers against raw JSON if you can read it.
+
+Task B. Review 05-phase3.md against the trail and the evidence:
+- every number that does not match its source (quote the report line and the source value)
+- every claim marked [M] that is really inferred, and every causal claim without evidence
+- anything the report hides or softens: a failed target reported as met, a regression not named, a rule changed after its result
+- whether the gate procedure P3 and the 55-rep stall probe can hide a real regression, and whether the allocator decision (section 4 and section 9) is honest about the trade
+
+Task C. The three most important problems, ranked, each with the fix.
+
+Output format: Markdown. Section "Rows" with a table | row | verdict | reason |, covering every row from 251 to the end. Then "Report findings" as a numbered list. Then "Top 3". Be terse. Do not edit any file.
