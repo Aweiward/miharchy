@@ -381,7 +381,7 @@ The larger move is design B, the library unload. It frees 44 MiB more, but it ne
 
 1. **The allocator value.** HEAD has decay 0 and fails library scroll in every gate run. The choices:
    1. Keep decay 0 and move the library scroll bounds (10.2 / 10.5 / 11 ms). Reading keeps 47 MiB while turning (the paired A/B; 53 MiB in the gate table) and 86 MiB at rest. Library scroll pays 1.3 ms of p99, covers 37 ms, updates 5 ms, opentrace ltr 3.4 ms and paced p99 0.08 ms [M].
-   2. Use decay 1 s with the background thread (arm d). No timing key is more than 2.8% slower than the default, and first frame is 9.2% faster [M]. An idle chapter keeps the full 84 MiB win, and a sweep keeps 9 MiB [M]. It failed my rule on the sweep number.
+   2. Use decay 1 s with the background thread (arm d). No timing key in its rule is more than 1.7% slower than the default (library scroll 5000w), and first frame is 9.2% faster, which the symmetric rule text counts as outside 3% [M]. Outside the rule, burst p99 is 7.0% slower (0.797 → 0.853 ms) and paged open 2.8% slower [M]. An idle chapter keeps the full 84 MiB win, and a sweep keeps 9 MiB [M]. It failed my rule on the sweep number, and on first frame through the symmetric clause.
    3. Revert `9ed9375`. The gate goes back to the baseline.
    4. Build the `mallctl` switch from section 8, about half a day with its A/B [G].
    5. Change P3 so a close key is compared with the baseline distribution too (section 1). Grok's review proposed it after P3 passed the opentrace ltr cost. It is a rule change.
@@ -391,6 +391,32 @@ The larger move is design B, the library unload. It frees 44 MiB more, but it ne
 4. **The scheduler for in-view work first.** Not built. I recommend against it for now. The first-page misses come from a late page list, not from queued work [I].
 5. **Gate bounds.** P3 and the stall probe are adopted. The bounds that still flake are opentrace webtoon 2000w (65 / 77 ms) and paged vertical. No bound was changed.
 6. **Earlier calls still open:** when the QML page view dies, covers before show, ADR 0010, the first-frame trade, and the `8dace0e` merge. This phase changes none of them. The QML view now passes its #433 keys, so "it draws worse than base" no longer argues for removing it.
+
+### Option 4, measured: the reader switch failed, and 9ed9375 is reverted
+
+Built after this report, on your choice of option 4. The native module set every jemalloc arena to decay 0 from 1 s after a chapter opened, and gave each arena its own setting back when the chapter closed. `window/native.sh` no longer set `MALLOC_CONF`. The pass rule was fixed before the runs: every gate key passes on its first attempt, at least 75% of 9ed9375's memory saving while turning pages (47 MiB) and at rest (86 MiB), and 0 first-start webtoon opens over 150 ms. The change was never committed. It is saved outside the repository as `~/miharchy-patches/p4-reader-switch.patch`.
+
+`gate.sh` refused both gate labels because they ran on uncommitted code, so the gate's judge (`summarize.py --gate`) judged the saved runs. The memory rows are 2 interleaved rounds x 5 reps against a clean `4865164` with `MALLOC_CONF=` empty, the same as arm a [M].
+
+| pass-rule line | measured | verdict |
+|---|---|---|
+| Native gate, first attempt (`p4-sw-on-r01`) | hard: strip slices blankFrames worst 1 > 0. Close: opentrace ltr shown median 65.8 ms > 60, transition median 13.42 > 13, updates.ms median 157.0 > 127, updates.full median 141.9 > 111 | fail |
+| Library scroll p99, native | 2000w median 9.25 ms, 5000w 9.03 ms | pass |
+| QML gate (`p4-sw-off-r01`) | no findings | pass |
+| Sweep window RSS max, need 35.25 MiB saved | 361.0 → 322.6 MiB, 38.5 MiB (82% of 47) | pass |
+| memprobe p0 window RSS, need 64.5 MiB saved | 365.2 → 283.8 MiB, 81.4 MiB (95% of 86) | pass |
+| First-start webtoon opens over 150 ms | 0 of 55, worst 75.4 ms (one gate run, not 165) | pass |
+
+Three results are not explained. Each is unproven:
+1. Opentrace ltr shown reads 65.8 ms, slower than the default (56.3) and than global decay 0 (59.7), although the open runs on the start-up setting. A guess is that the purge or the restore of one open lands in the next warm open [G].
+2. Paced turn p99 in the A/B rises from 1.148 to 1.382 ms (+20%), against +6.6% for global decay 0 [M]. The cause is not traced.
+3. Updates 2000w reps 1 to 5 read 122 to 172 ms, though updates opens no chapter and the QML gate's updates reps read 115 to 125 ms [M]. The cause is not traced; machine noise is not ruled in or out.
+
+**The revert.** Every allocator setting tried traded speed for memory: decay 0, decay 1 s, decay 1 s with the background thread, and the reader switch. As agreed before the switch was tested, `c23e0e8` reverts `9ed9375`, and the window runs the jemalloc default again.
+
+**The baseline proof on `c23e0e8` is not a clean first-attempt pass.** The QML gate (`p4-rv-off`) passed on its first attempt with no findings, exit 0. The native gate (`p4-rv-on`) exited 0 only after `gate.sh`'s automatic rerun. Its first pass closed on transition-2000n.transition.ms: median 14.01 ms against the bound of 13 (phase 3 baseline median 11.05, worst rep 20.69). The rerun was clean but for one note (1 of 5 reps over 17 ms, 19.84). You accepted the close as gate noise; that is unproven. The first pass also noted that core waited 162 ms on one fsync before the window started, in 1 rep of the stall probe. `npm test` in `window/`: 817 of 817 pass.
+
+Further memory work should start by finding where the memory goes, not with allocator settings.
 
 ## 10. Repository state
 
