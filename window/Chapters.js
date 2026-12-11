@@ -112,6 +112,28 @@ var SORTS = [
   { id: "uploadDate", label: "By upload date", value: function(c) { return c.uploadDate } }
 ]
 
+// How a chapter is named: its source title, or "Chapter N" (Mihon's
+// display mode), kept per manga as chapterDisplay.
+var DISPLAYS = [
+  { id: "title", label: "Source title" },
+  { id: "number", label: "Chapter number" }
+]
+
+// name unless mode is "number" and number is a recognized one: Mihon takes
+// any number from 0 up, and core sends -1 for none. 12 reads "Chapter 12",
+// 12.5 "Chapter 12.5".
+function label(name, number, mode) {
+  var n = number === null || number === undefined || String(number).trim() === "" ? NaN : Number(number)
+  if (mode !== "number" || !isFinite(n) || n < 0) return name
+  return "Chapter " + Math.round(n * 100) / 100
+}
+
+// The mode a manga's metas (core's [{ key, value }]) pick, else fallback.
+function displayOf(metas, fallback) {
+  var m = (metas || []).filter(function(x) { return x.key === Prefs.PREFIX + "chapterDisplay" })[0]
+  return m && DISPLAYS.some(function(d) { return d.id === m.value }) ? m.value : fallback
+}
+
 function filterKey(f) {
   return "chapterFilter" + f.id.charAt(0).toUpperCase() + f.id.slice(1)
 }
@@ -120,7 +142,8 @@ function filterKey(f) {
 // default for every manga. Source order, newest first, as Mihon starts.
 var PREFS = FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: Prefs.TRI_STATE } }).concat([
   { key: "chapterSort", default: "source", options: SORTS.map(function(s) { return s.id }) },
-  { key: "chapterSortDirection", default: "desc", options: ["asc", "desc"] }
+  { key: "chapterSortDirection", default: "desc", options: ["asc", "desc"] },
+  { key: "chapterDisplay", default: "title", options: DISPLAYS.map(function(d) { return d.id }) }
 ])
 
 // Mihon's excluded scanlators: per manga only, so never a default and
@@ -202,8 +225,8 @@ function readingOrder(chapters, prefs, chapterId, skip) {
 
 // The panel: each filter with its state, each of the manga's scanlators
 // ("exclude" or "off"), each sort with "asc" or "desc" on the chosen one
-// and "" on the rest, then the two ways to save as default. names:
-// scanlators().
+// and "" on the rest, the two chapter labels ("on" for the chosen), then
+// the two ways to save as default. names: scanlators().
 function rows(prefs, names) {
   var gone = excluded(prefs)
   return FILTERS.map(function(f) {
@@ -212,6 +235,8 @@ function rows(prefs, names) {
     return { kind: "scanlator", id: n, label: n, state: gone.indexOf(n) === -1 ? "off" : "exclude" }
   })).concat(SORTS.map(function(s) {
     return { kind: "sort", id: s.id, label: s.label, state: s === sortOf(prefs) ? prefs.chapterSortDirection : "" }
+  })).concat(DISPLAYS.map(function(d) {
+    return { kind: "display", id: d.id, label: d.label, state: d.id === prefs.chapterDisplay ? "on" : "" }
   })).concat([
     { kind: "default", id: "default", label: "Save as default", state: "" },
     { kind: "default", id: "defaultAll", label: "Save as default for every manga in the library", state: "" }
@@ -226,6 +251,7 @@ function choose(prefs, row) {
     return [{ key: "excludedScanlators", value: JSON.stringify(row.state === "exclude" ? rest : rest.concat([row.id])) }]
   }
   if (row.kind === "filter") return [{ key: filterKey(row), value: Prefs.TRI_STATE[(Prefs.TRI_STATE.indexOf(row.state) + 1) % Prefs.TRI_STATE.length] }]
+  if (row.kind === "display") return [{ key: "chapterDisplay", value: row.id }]
   if (row.kind !== "sort") return []
   if (row.state) return [{ key: "chapterSortDirection", value: row.state === "asc" ? "desc" : "asc" }]
   return [{ key: "chapterSort", value: row.id }, { key: "chapterSortDirection", value: "asc" }]
@@ -297,6 +323,9 @@ function resumeLabel(chapters, next) {
 if (typeof module !== "undefined") {
   module.exports = {
     PREFS: PREFS,
+    DISPLAYS: DISPLAYS,
+    label: label,
+    displayOf: displayOf,
     SCANLATOR_PREFS: SCANLATOR_PREFS,
     scanlators: scanlators,
     excluded: excluded,

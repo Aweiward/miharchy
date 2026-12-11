@@ -382,6 +382,11 @@ Rectangle {
     })
   }
 
+  // A chapter's name as the manga's display mode (Chapters.label) shows it.
+  function chapterLabel(c) {
+    return Chapters.label(c.name, c.number, source ? source.prefs.chapterDisplay : "title")
+  }
+
   // The chapter open now, which a quick ] may have moved, is the one kept.
   function relist() {
     if (reader) reader = Reader.reduce(reader, { type: "chapters", chapters: Chapters.readingOrder(source.chapters, source.prefs, Reader.chapterId(reader), skip) })
@@ -1134,7 +1139,7 @@ Rectangle {
               wrapMode: Text.Wrap
               maximumLineCount: 5
               elide: Text.ElideRight
-              text: line.modelData.chapter ? line.modelData.chapter.name : line.modelData.manga || line.modelData.caughtUp || line.modelData.warning || line.modelData.none
+              text: line.modelData.chapter ? view.chapterLabel(line.modelData.chapter) : line.modelData.manga || line.modelData.caughtUp || line.modelData.warning || line.modelData.none
               color: line.modelData.warning ? view.theme.urgent : line.modelData.caughtUp ? view.theme.accent : line.modelData.none ? view.theme.muted : view.theme.foreground
               font.family: view.theme.fontFamily
               font.pixelSize: line.modelData.chapter || line.modelData.manga || line.modelData.caughtUp ? view.theme.fontSize * 1.3 : view.theme.fontSize
@@ -1348,7 +1353,7 @@ Rectangle {
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.Wrap
     visible: text !== ""
-    text: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.nativeProblem ? view.nativeProblem : view.reader.state === "loading" ? "Loading " + Reader.chapterName(view.reader) : ""
+    text: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.nativeProblem ? view.nativeProblem : view.reader.state === "loading" ? "Loading " + view.chapterLabel(view.reader.chapters[view.reader.index]) : ""
     color: view.problem || view.nativeProblem ? view.theme.urgent : view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSize
@@ -1372,7 +1377,7 @@ Rectangle {
     anchors.left: incognitoMark.visible ? incognitoMark.right : parent.left
     anchors.bottom: parent.bottom
     anchors.margins: view.theme.fontSize
-    text: view.reader ? Reader.chapterName(view.reader) + (view.reader.chapters[view.reader.index].bookmarked ? "   bookmarked" : "") + ({ first: "   no previous chapter", last: "   no next chapter" }[view.reader.edge] || "") + (view.original ? "   original page" : "") + (view.note ? "   " + view.note : "") : ""
+    text: view.reader ? view.chapterLabel(view.reader.chapters[view.reader.index]) + (view.reader.chapters[view.reader.index].bookmarked ? "   bookmarked" : "") + ({ first: "   no previous chapter", last: "   no next chapter" }[view.reader.edge] || "") + (view.original ? "   original page" : "") + (view.note ? "   " + view.note : "") : ""
     color: view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSmall

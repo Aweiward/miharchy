@@ -183,7 +183,7 @@ function load(send, now, done) {
     if (list.state !== "ok") return done(list)
     send({ route: "update.status" }, function(st) {
       if (st.state !== "ok") return done(st)
-      var keys = SKIP_FILTERS.map(function(f) { return Prefs.PREFIX + f[0] })
+      var keys = SKIP_FILTERS.map(function(f) { return Prefs.PREFIX + f[0] }).concat(Prefs.PREFIX + "chapterDisplay")
       send({ route: "meta.get", body: { scope: "global", keys: keys } }, function(meta) {
         if (meta.state !== "ok") return done(meta)
         // update.list's reply holds the manga and the chapters both.
@@ -203,10 +203,11 @@ function fromCore(lib, ch, st, meta, now) {
   })
   var settings = {}
   SKIP_FILTERS.forEach(function(f) { settings[f[0]] = true })
-  meta.metas.forEach(function(m) { settings[m.key.slice(Prefs.PREFIX.length)] = m.value === "true" })
+  meta.metas.forEach(function(m) { if (m.key !== Prefs.PREFIX + "chapterDisplay") settings[m.key.slice(Prefs.PREFIX.length)] = m.value === "true" })
+  var display = Chapters.displayOf(meta.metas, "title")
   var cut = since(now)
   return {
-    chapters: { nodes: ch.chapters.filter(function(c) { return Number(c.uploadDate) > cut && manga[c.mangaId] }).map(function(c) { c.manga = manga[c.mangaId]; return c }) },
+    chapters: { nodes: ch.chapters.filter(function(c) { return Number(c.uploadDate) > cut && manga[c.mangaId] }).map(function(c) { c.manga = manga[c.mangaId]; c.display = Chapters.displayOf(c.manga.meta, display); return c }) },
     libraryUpdateStatus: { jobsInfo: st },
     lastUpdateTimestamp: { timestamp: st.lastUpdateTimestamp },
     settings: settings
@@ -255,7 +256,7 @@ function toRows(list, config, now) {
       mangaId: c.manga.id,
       title: String(c.manga.title || ""),
       cover: covers[c.manga.id] || (covers[c.manga.id] = Model.coverUrl(config, c.manga.thumbnailUrl)),
-      chapter: String(c.name || ""),
+      chapter: Chapters.label(String(c.name || ""), c.chapterNumber, c.display),
       date: Browse.day(c.uploadDate),
       header: day === last ? "" : day,
       read: c.isRead === true,

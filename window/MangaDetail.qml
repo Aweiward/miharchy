@@ -805,7 +805,7 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         elide: Text.ElideRight
         // Mihon marks a bookmark with an icon and the accent color.
-        text: (row.modelData.bookmarked ? "★ " : "") + row.modelData.name
+        text: (row.modelData.bookmarked ? "★ " : "") + Chapters.label(row.modelData.name, row.modelData.number, view.prefs.chapterDisplay)
         color: row.current ? view.theme.selectedText : row.modelData.read ? view.theme.muted : row.modelData.bookmarked ? view.theme.accent : view.theme.foreground
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSize
@@ -1035,7 +1035,7 @@ Rectangle {
           textFormat: Text.PlainText
           visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
           topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-          text: ({ filter: "Filter", scanlator: "Scanlators (exclude)", sort: "Sort", "default": "Default" })[option.modelData.kind]
+          text: ({ filter: "Filter", scanlator: "Scanlators (exclude)", sort: "Sort", display: "Chapter label", "default": "Default" })[option.modelData.kind]
           color: view.theme.muted
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.fontSmall
@@ -1045,7 +1045,7 @@ Rectangle {
           textFormat: Text.PlainText
           width: parent.width
           elide: Text.ElideRight
-          text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  " })[option.modelData.state] + option.modelData.label
+          text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", on: " *  " })[option.modelData.state] + option.modelData.label
           color: option.current ? view.theme.accent : option.on || option.modelData.kind === "default" ? view.theme.foreground : view.theme.muted
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.fontSize

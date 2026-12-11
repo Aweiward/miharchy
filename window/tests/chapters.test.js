@@ -89,7 +89,7 @@ test("apply never reorders the chapters it is given, which the reader reads in s
 test("choosing a filter row moves it to the next state; a new sort starts ascending, the same sort flips (Mihon)", () => {
   const rows = Ch.rows(prefs(), []);
   const row = (id) => rows.find((r) => r.id === id);
-  assert.deepEqual(rows.map((r) => r.kind), ["filter", "filter", "filter", "sort", "sort", "sort", "default", "default"]);
+  assert.deepEqual(rows.map((r) => r.kind), ["filter", "filter", "filter", "sort", "sort", "sort", "display", "display", "default", "default"]);
   assert.equal(row("source").state, "desc");
   assert.equal(row("number").state, "");
   assert.deepEqual(Ch.choose(prefs(), row("unread")), [{ key: "chapterFilterUnread", value: "include" }]);
@@ -256,4 +256,34 @@ test("downloaded only drops chapters not on disk from the reader, whatever skip 
   assert.deepEqual(ids(Ch.readingOrder(list, prefs({}), 4, only)), [4, 3, 2], "4 is opened, so it stays");
   assert.deepEqual(ids(Ch.readingOrder(list, prefs({}), 3, only)), [3, 2]);
   assert.deepEqual(ids(Ch.readingOrder(list, prefs({}), 3, noSkip)), [4, 3, 2, 1]);
+});
+
+test("label: Chapter N in number mode, whole numbers bare, decimals kept", () => {
+  assert.equal(Ch.label("Vol 1 Ch 12", 12, "number"), "Chapter 12");
+  assert.equal(Ch.label("x", 12.0, "number"), "Chapter 12");
+  assert.equal(Ch.label("x", 12.5, "number"), "Chapter 12.5");
+  assert.equal(Ch.label("x", 0, "number"), "Chapter 0", "Mihon counts 0 as a number");
+  assert.equal(Ch.label("x", "7", "number"), "Chapter 7");
+});
+
+test("label: the source title shows in title mode and when the number is missing or not recognized", () => {
+  assert.equal(Ch.label("Vol 1 Ch 12", 12, "title"), "Vol 1 Ch 12");
+  assert.equal(Ch.label("Vol 1 Ch 12", 12, undefined), "Vol 1 Ch 12");
+  [-1, -0.5, null, undefined, "", "  ", NaN, Infinity, "abc"].forEach((n) => assert.equal(Ch.label("Oneshot", n, "number"), "Oneshot", String(n)));
+});
+
+test("display mode: one row per mode in the panel, Enter picks it, and it saves per manga and as default", () => {
+  const rows = Ch.rows(prefs(), []).filter((r) => r.kind === "display");
+  assert.deepEqual(rows.map((r) => [r.id, r.state]), [["title", "on"], ["number", ""]]);
+  const choice = Ch.choose(prefs(), rows[1]);
+  assert.deepEqual(choice, [{ key: "chapterDisplay", value: "number" }]);
+  assert.deepEqual(Ch.rows(prefs({ chapterDisplay: "number" }), []).filter((r) => r.kind === "display").map((r) => r.state), ["", "on"]);
+  assert.ok(Ch.PREFS.some((p) => p.key === "chapterDisplay"), "in PREFS, so save as default copies it and resets each manga");
+  const payload = P.savePayload("chapterDisplay", "number", 9);
+  assert.deepEqual(payload.body.metas[0], { scope: "manga", owner: 9, key: "miharchy.chapterDisplay", value: "number" });
+  const read = (data) => P.read(Ch.PREFS, data, P.defaults(Ch.PREFS)).chapterDisplay;
+  assert.equal(read({ metas: [] }), "title");
+  assert.equal(read({ metas: [{ scope: "global", key: "miharchy.chapterDisplay", value: "number" }] }), "number");
+  assert.equal(read({ metas: [{ scope: "global", key: "miharchy.chapterDisplay", value: "number" }, { scope: "manga", owner: 9, key: "miharchy.chapterDisplay", value: "title" }] }), "title", "the manga's own wins");
+  assert.equal(read({ metas: [{ scope: "manga", key: "miharchy.chapterDisplay", value: "bogus" }] }), "title", "a stored value outside the options reads as unset");
 });

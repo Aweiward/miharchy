@@ -508,7 +508,7 @@ test("on core, History loads the cleared cutoff and history.list, hides and clea
   };
   let reply;
   H.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, (r) => { reply = r; });
-  assert.deepEqual(sent, [{ route: "meta.get", body: { scope: "global", keys: [H.CLEARED_KEY] } }, { route: "history.list", body: { limit: 500 } }]);
+  assert.deepEqual(sent, [{ route: "meta.get", body: { scope: "global", keys: [H.CLEARED_KEY, "miharchy.chapterDisplay"] } }, { route: "history.list", body: { limit: 500 } }]);
   const h = H.reduce(H.initial(), { type: "reply", reply, config: core });
   assert.deepEqual(h.entries.map((e) => [e.mangaId, e.chapterId, e.page, e.at]), [[3, 12, 4, 300]]);
   assert.equal(h.entries[0].cover, "http://127.0.0.1:4591/api/cover/3");

@@ -370,3 +370,13 @@ test("the last run's failures show first, with the source and core's message, an
   assert.equal(U.notice(loaded([], status({ failed })), "/s.json"), null, "failures alone still show the list");
   assert.deepEqual(loaded([], status()).rows, [], "no failures, no rows");
 });
+
+test("update rows follow each manga's chapter display mode over the global default", () => {
+  const m = (id, mode) => ({ id, title: "M" + id, thumbnailUrl: "", inLibraryAt: 0, categories: [], meta: mode ? [{ key: "miharchy.chapterDisplay", value: mode }] : [] });
+  const c = (id, mangaId, n) => ({ id, mangaId, name: "Ch." + id, chapterNumber: n, uploadDate: at(2026, 10, 4, 8), fetchedAt: Number(sec(at(2026, 10, 4, 10))), sourceOrder: id, isRead: false });
+  const list = { mangas: [m(1, "number"), m(2, "title"), m(3)], chapters: [c(1, 1, 3), c(2, 2, 4), c(3, 3, 5.5), c(4, 1, -1)] };
+  const st = { isRunning: false, finishedJobs: 0, totalJobs: 0, skippedMangasCount: 0, lastUpdateTimestamp: 0, failed: [] };
+  const chapters = (metas) => U.rows(U.fromCore(list, list, st, { metas }, now), config, now).map((r) => r.chapter).sort();
+  assert.deepEqual(chapters([]), ["Ch.2", "Ch.3", "Ch.4", "Chapter 3"]);
+  assert.deepEqual(chapters([{ key: "miharchy.chapterDisplay", value: "number" }]), ["Ch.2", "Ch.4", "Chapter 3", "Chapter 5.5"]);
+});
