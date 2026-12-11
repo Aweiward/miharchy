@@ -281,4 +281,38 @@ class UpdatesTest {
             }
         }
     }
+
+    @Test
+    fun aFailureKeepsItsSourceAndReasonAcrossARestartUntilTheNextRun() = runBlocking {
+        Database(file).use { db ->
+            val bad = manga(db, "Bad", source = 7)
+            val gone = manga(db, "Gone", source = 9)
+            // Skipped on purpose by the default filters: never refreshed, so never failed, though its source would throw.
+            manga(db, "Unread", unread = 2, source = 7)
+            manga(db, "Done", source = 8)
+            val throwing = setOf(bad, gone)
+            val names = mapOf(7L to "MangaDex (EN)")
+            fun failedOf(s: JsonObject) = s["failed"]!!.jsonArray.map { it.jsonObject }.sortedBy { it["mangaId"]!!.jsonPrimitive.long }
+            Updates(db, { id, _ -> if (id in throwing) throw ApiError(Kind.network, "The site answered HTTP 500.") }, tick = 3_600_000, sourceName = { names[it] }).use { u ->
+                u.routes.call("update.start")
+                val failed = failedOf(u.idle())
+                assertEquals(listOf(bad, gone), failed.map { it["mangaId"]!!.jsonPrimitive.long }, "the skipped manga is never listed")
+                assertEquals(listOf("Bad", "MangaDex (EN)", "network", "The site answered HTTP 500."),
+                    listOf("title", "source", "kind", "message").map { failed[0][it]!!.jsonPrimitive.content })
+                assertEquals("9", failed[1]["source"]!!.jsonPrimitive.content, "a source that is not installed shows its id")
+            }
+            // A restart keeps them; the next run replaces them with its own.
+            Updates(db, { id, _ -> if (id == gone) throw ApiError(Kind.source, "Gone for good.") }, tick = 3_600_000).use { u ->
+                assertEquals(listOf(bad, gone), failedOf(u.routes.call("update.status")).map { it["mangaId"]!!.jsonPrimitive.long })
+                u.routes.call("update.start")
+                assertEquals(listOf("Gone for good."), failedOf(u.idle()).map { it["message"]!!.jsonPrimitive.content })
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u ->
+                assertEquals(1, failedOf(u.routes.call("update.status")).size)
+                u.routes.call("update.start")
+                assertEquals(0, failedOf(u.idle()).size, "a clean run clears them")
+            }
+            Updates(db, { _, _ -> }, tick = 3_600_000).use { u -> assertEquals(0, failedOf(u.routes.call("update.status")).size) }
+        }
+    }
 }

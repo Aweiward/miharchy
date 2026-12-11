@@ -52,7 +52,9 @@ fun main() {
     val library = Library(db, extensions, data.resolve("covers"))
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
-    val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local)
+    val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->
+        extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
+    })
     val trackerStore = TrackerStore(db)
     val http = okhttp3.OkHttpClient()
     val clients = listOf(

@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -29,6 +30,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.JsonUnquotedLiteral
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
@@ -37,8 +40,9 @@ import java.sql.Connection
 /**
  * Library update runs (#368, ADR 0010): [refresh] fetches each manga's chapters, one source at a time per source and up
  * to [SOURCES] sources at once, as Suwayomi's `Updater`. Every route answers with the status,
- * `{ isRunning, stopped, finishedJobs, totalJobs, skippedMangasCount, lastUpdateTimestamp (ms), failed: [{ mangaId, kind, message }] }`,
- * and the `updates` topic sends it on each change. Unlike Suwayomi, a stop keeps the counts until the next run.
+ * `{ isRunning, stopped, finishedJobs, totalJobs, skippedMangasCount, lastUpdateTimestamp (ms), failed: [{ mangaId, title, source, kind, message }] }`,
+ * and the `updates` topic sends it on each change. Unlike Suwayomi, a stop keeps the counts until the next run. The last
+ * run's `failed` is kept in a global meta (#435), so it survives a restart until the next run starts.
  *
  * The choices are core's settings (#375, `Settings.kt`): the three skip filters and `globalUpdateInterval` in hours, 0 for off. [hour] and [tick] are
  * there for tests.
@@ -47,6 +51,8 @@ class Updates(
     private val db: Database, private val refresh: suspend (Long, Boolean) -> Unit, private val hour: Long = 3_600_000, tick: Long = 60_000,
     /** Local manga whose folder is gone are skipped, not failed (#374). */
     private val local: Local? = null,
+    /** A source's display name, or null when it is not installed; the failure then names the source id. */
+    private val sourceName: suspend (Long) -> String? = { null },
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Starts and stops one at a time; the counts change under [lock], from several sources at once.
@@ -60,6 +66,8 @@ class Updates(
     private var finished = 0
     private var skipped = 0
     private val failed = mutableListOf<JsonObject>()
+    // Writes of [failed] one at a time, so the last write holds the newest list.
+    private val saving = Mutex()
     @Volatile private var last = 0L
     // With no run yet, the schedule counts from core's start, as Suwayomi's first scheduling waits one interval.
     private val born = System.currentTimeMillis()
@@ -70,6 +78,8 @@ class Updates(
 
     init {
         last = runBlocking { setting(LAST)?.toLongOrNull() ?: 0 }
+        // Unreadable JSON counts as no failures.
+        runBlocking { setting(FAILED) }?.let { runCatching { Json.parseToJsonElement(it).jsonArray.map { e -> e.jsonObject } }.getOrNull() }?.let { failed += it }
         publish()
         scope.launch {
             while (true) {
@@ -180,6 +190,7 @@ class Updates(
             val now = System.currentTimeMillis()
             db.run { c ->
                 c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value", LAST, now.toString())
+                c.update("DELETE FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", FAILED)
             }
             synchronized(lock) { last = now; running = true; stopped = false; total = todo.size; finished = 0; skipped = skip; failed.clear() }
             publish()
@@ -193,7 +204,7 @@ class Updates(
         try {
             val permits = Semaphore(SOURCES)
             coroutineScope {
-                for (ids in todo.groupBy({ it.second }, { it.first }).values) launch { permits.withPermit { ids.forEach { one(it) } } }
+                for ((source, ids) in todo.groupBy({ it.second }, { it.first })) launch { permits.withPermit { ids.forEach { one(it, source) } } }
             }
         } finally {
             withContext(NonCancellable) { synchronized(lock) { running = false }; publish() }
@@ -210,7 +221,7 @@ class Updates(
     }
 
     /** A failed manga counts as finished, with its reason, and the run goes on. */
-    private suspend fun one(id: Long) {
+    private suspend fun one(id: Long, source: Long) {
         val error = try {
             refresh(id, details(id))
             null
@@ -221,11 +232,24 @@ class Updates(
             currentCoroutineContext().ensureActive()
             (e as? ApiError)?.let { it.kind to it.message.orEmpty() } ?: (Kind.`internal` to "${e::class.java.simpleName}: ${e.message}")
         }
+        val entry = error?.let { (kind, message) ->
+            val title = db.run { c -> c.query("SELECT remote_title FROM manga WHERE id = ?", id) { it.getString(1) }.firstOrNull() }.orEmpty()
+            val name = try { sourceName(source) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
+            buildJsonObject { put("mangaId", id); put("title", title); put("source", name ?: source.toString()); put("kind", kind.name); put("message", message) }
+        }
         synchronized(lock) {
             finished++
-            if (error != null) failed += buildJsonObject { put("mangaId", id); put("kind", error.first.name); put("message", error.second) }
+            if (entry != null) failed += entry
         }
         publish()
+        if (entry != null) saveFailed()
+    }
+
+    private suspend fun saveFailed() = saving.withLock {
+        val json = synchronized(lock) { JsonArray(failed.toList()).toString() }
+        db.run { c ->
+            c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value", FAILED, json)
+        }
     }
 
     /**
@@ -298,5 +322,7 @@ class Updates(
         const val COMPLETED = 2
         // The start of the last run, kept so the schedule survives a restart; Suwayomi's lastUpdateTimestamp.
         const val LAST = "miharchy.lastUpdateTimestamp"
+        // The last run's failures, as the status's `failed`.
+        const val FAILED = "miharchy.lastUpdateFailed"
     }
 }
