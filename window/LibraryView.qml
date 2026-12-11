@@ -13,7 +13,7 @@ import "NextChapters.js" as NextChapters
 
 // The Library view: the category switcher with the search field and a note
 // of the search, filters and sort in use, then the shown category as a cover
-// grid or a list (Library.PREFS libraryDisplay) with its cursor, or a notice
+// grid in its style and size or a list (Library.PREFS) with its cursor, or a notice
 // in its place, and the sort, filter and display panel or the change
 // categories panel over it. The view owns its state (Library.initial()),
 // its prefs and its lists, and sends its own changes to the server.
@@ -86,8 +86,10 @@ Item {
   readonly property alias searchField: field
 
   readonly property bool listed: prefs.libraryDisplay === "list"
-  // How far j and k move the cursor.
-  readonly property int columns: listed ? 1 : Math.max(1, Math.floor(grid.width / grid.cellWidth))
+  // How far j and k move the cursor: GridView's own column count.
+  readonly property int columns: Library.columns(prefs, grid.width, theme.fontSize)
+  // The grid style (Library.GRID_STYLES): where the title shows.
+  readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
   readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1 })
@@ -122,6 +124,8 @@ Item {
   // turn as the rows change, in either order.
   onCursorChanged: Qt.callLater(show)
   onListedChanged: show()
+  // A resize or a cover size change moves the cursor's row.
+  onColumnsChanged: Qt.callLater(show)
 
   PrefStore {
     id: store
@@ -284,8 +288,7 @@ Item {
       case "library.right":
       case "library.up":
       case "library.down":
-        var step = ({ "library.left": -1, "library.right": 1, "library.up": -columns, "library.down": columns })[id]
-        reduce({ type: "move", by: step, count: manga.length })
+        reduce({ type: "move", by: Library.step(id, columns), count: manga.length })
         break
       case "library.nextCategory":
       case "library.previousCategory":
@@ -467,8 +470,8 @@ Item {
     visible: view.notice === null && !view.listed
     clip: true
     model: view.listed ? [] : rows
-    cellWidth: view.theme.fontSize * 13
-    cellHeight: cellWidth * 1.5 + view.theme.fontSize * 3
+    cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize)
+    cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize)
 
     delegate: Item {
       id: cell
@@ -507,10 +510,40 @@ Item {
         badge: badges.unread
         downloads: badges.downloads
         lang: badges.lang
+
+        // Compact: the title over the cover's foot. Cover only: just the
+        // armed note there.
+        Rectangle {
+          readonly property bool armedOnly: view.gridStyle === "covers"
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: coverBox.border.width
+          height: overlay.implicitHeight + view.theme.fontSize * 0.6
+          visible: view.gridStyle === "compact" || armedOnly && cell.armed
+          color: Qt.alpha(view.theme.background, 0.8)
+
+          Text {
+            id: overlay
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: view.theme.fontSize * 0.3
+            text: cell.armed ? view.armedText : cell.modelData.title
+            color: cell.armed ? view.theme.urgent : cell.current || cell.chosen ? view.theme.accent : view.theme.foreground
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.fontSmall
+            elide: Text.ElideRight
+            maximumLineCount: 2
+            wrapMode: Text.Wrap
+          }
+        }
       }
 
       Text {
         textFormat: Text.PlainText
+        visible: view.gridStyle === "comfortable"
         anchors.top: coverBox.bottom
         anchors.topMargin: view.theme.fontSize / 2
         anchors.left: coverBox.left
@@ -738,7 +771,7 @@ Item {
             textFormat: Text.PlainText
             visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
             topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-            text: ({ filter: "Filter", sort: "Sort", display: "Display", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
+            text: ({ filter: "Filter", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
             color: view.theme.muted
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSmall

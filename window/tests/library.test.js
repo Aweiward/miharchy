@@ -21,6 +21,7 @@ const shelf = [
 test("the defaults sort by title ascending with every filter off", () => {
   assert.deepEqual(P.defaults(L.PREFS), {
     librarySort: "title", librarySortDirection: "asc", libraryDisplay: "grid",
+    libraryGridStyle: "comfortable", libraryCoverSize: "medium",
     libraryFilterDownloaded: "off", libraryFilterUnread: "off", libraryFilterStarted: "off",
     libraryFilterBookmarked: "off", libraryFilterCompleted: "off", libraryFilterTracked: "off",
     libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off",
@@ -83,6 +84,7 @@ test("the panel lists the filters, then the sorts, then the display modes, with 
   const rows = L.rows(prefs({ libraryFilterUnread: "exclude", librarySort: "added", librarySortDirection: "desc" }));
   assert.deepEqual(rows.map((r) => r.label), ["Downloaded", "Unread", "Started", "Bookmarked", "Completed", "Tracked",
     "Title", "Total chapters", "Last read", "Last update", "Unread count", "Latest chapter", "Date added", "Cover grid", "List",
+    "Comfortable", "Compact", "Cover only", "Small", "Medium", "Large",
     "Downloaded chapters", "Language", "Number of items", "Sort per category"]);
   assert.deepEqual(rows.filter((r) => r.kind === "display").map((r) => r.state), ["picked", "unpicked"]);
   assert.deepEqual(rows.filter((r) => r.kind === "filter").map((r) => r.state), ["off", "exclude", "off", "off", "off", "off"]);
@@ -117,6 +119,75 @@ test("a display row picks its mode, and the toggle key switches between grid and
   assert.deepEqual(L.toggleDisplay(prefs()), { key: "libraryDisplay", value: "list" });
   assert.deepEqual(L.toggleDisplay(prefs({ libraryDisplay: "list" })), { key: "libraryDisplay", value: "grid" });
   assert.deepEqual(L.apply(shelf, prefs({ libraryDisplay: "list" }), ""), L.apply(shelf, prefs(), ""), "the display mode hides nothing");
+});
+
+test("a grid style or cover size row picks it, and the panel marks the picked one", () => {
+  const p = prefs({ libraryGridStyle: "compact", libraryCoverSize: "large" });
+  const of = (kind) => L.rows(p).filter((r) => r.kind === kind);
+  assert.deepEqual(of("style").map((r) => r.state), ["unpicked", "picked", "unpicked"]);
+  assert.deepEqual(of("size").map((r) => r.state), ["unpicked", "unpicked", "picked"]);
+  assert.deepEqual(L.choose(p, of("style")[2]), { key: "libraryGridStyle", value: "covers" });
+  assert.deepEqual(L.choose(p, of("size")[0]), { key: "libraryCoverSize", value: "small" });
+});
+
+test("each grid style and cover size survives a restart, and a bad stored value falls back to the default", () => {
+  const meta = (pairs) => ({ metas: Object.entries(pairs).map(([k, value]) => ({ scope: "global", key: P.PREFIX + k, value })) });
+  for (const style of ["comfortable", "compact", "covers"]) {
+    for (const size of ["small", "medium", "large"]) {
+      const read = P.read(L.PREFS, meta({ libraryGridStyle: style, libraryCoverSize: size }), P.defaults(L.PREFS));
+      assert.equal(read.libraryGridStyle, style);
+      assert.equal(read.libraryCoverSize, size);
+    }
+  }
+  const bad = P.read(L.PREFS, meta({ libraryGridStyle: "huge", libraryCoverSize: "9" }), P.defaults(L.PREFS));
+  assert.equal(bad.libraryGridStyle, "comfortable");
+  assert.equal(bad.libraryCoverSize, "medium");
+  assert.equal(L.toggleDisplay(prefs({ libraryGridStyle: "covers", libraryDisplay: "list" })).value, "grid", "L keeps the style: it lives in its own key");
+});
+
+test("the cover size changes the cell and so the column count; the list has one column", () => {
+  const fs = 12, width = 1000;
+  const cols = (extra) => L.columns(prefs(extra), width, fs);
+  assert.deepEqual(["small", "medium", "large"].map((s) => L.cellWidth(prefs({ libraryCoverSize: s }), fs)), [120, 156, 204]);
+  assert.deepEqual(["small", "medium", "large"].map((s) => cols({ libraryCoverSize: s })), [8, 6, 4]);
+  for (const style of ["comfortable", "compact", "covers"]) {
+    assert.equal(cols({ libraryGridStyle: style }), 6, style + " keeps the medium columns");
+    assert.equal(cols({ libraryGridStyle: style, libraryDisplay: "list" }), 1, style + " list");
+  }
+  assert.equal(L.cellHeight(prefs(), fs), (156 - 12) * 1.5 + 54, "comfortable: the cover and two title lines");
+  assert.equal(L.cellHeight(prefs({ libraryGridStyle: "compact" }), fs), (156 - 12) * 1.5 + 12);
+  assert.equal(L.cellHeight(prefs({ libraryGridStyle: "covers" }), fs), (156 - 12) * 1.5 + 12);
+  assert.equal(L.columns(prefs({ libraryCoverSize: "bogus" }), width, fs), 6, "an unknown size is medium");
+});
+
+test("the column count stays at least 1 for a view not yet sized or narrower than one cell", () => {
+  for (const width of [0, -50, 100, NaN, undefined]) assert.equal(L.columns(prefs(), width, 12), 1, String(width));
+  assert.equal(L.columns(prefs(), 1000, 0), 1, "no font size yet");
+  assert.equal(L.columns(prefs(), 156 * 3, 12), 3, "an exact fit");
+  assert.equal(L.columns(prefs(), 156 * 3 - 1, 12), 2);
+});
+
+test("h j k l move the cursor by one and by the visible columns in every mode", () => {
+  const count = 20;
+  const modes = [
+    { libraryDisplay: "list" },
+    ...["comfortable", "compact", "covers"].flatMap((style) =>
+      ["small", "medium", "large"].map((size) => ({ libraryGridStyle: style, libraryCoverSize: size })))
+  ];
+  for (const mode of modes) {
+    const cols = L.columns(prefs(mode), 1000, 12);
+    const move = (from, id) => L.reduce({ ...L.initial(), cursor: from }, { type: "move", by: L.step(id, cols), count }).cursor;
+    const label = JSON.stringify(mode);
+    assert.equal(move(5, "library.right"), 6, label);
+    assert.equal(move(5, "library.left"), 4, label);
+    assert.equal(move(5, "library.down"), Math.min(count - 1, 5 + cols), label);
+    assert.equal(move(10, "library.up"), Math.max(0, 10 - cols), label);
+    assert.equal(move(0, "library.up"), 0, label + " stops at the top");
+    assert.equal(move(0, "library.left"), 0, label);
+    assert.equal(move(count - 1, "library.down"), count - 1, label + " stops at the end");
+    assert.equal(move(count - 1, "library.right"), count - 1, label);
+  }
+  assert.equal(L.step("library.open", 4), 0, "other commands do not move");
 });
 
 test("a badge or the tab count row turns it on and off", () => {

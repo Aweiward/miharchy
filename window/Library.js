@@ -178,12 +178,55 @@ function filterKey(f) {
   return "libraryFilter" + f.id.charAt(0).toUpperCase() + f.id.slice(1)
 }
 
-// Mihon's display modes, its three cover grids folded into one; the grid's
-// columns follow the window width.
+// Mihon's display modes: the cover grid, in one of GRID_STYLES, or the list.
 var DISPLAYS = [
   { id: "grid", label: "Cover grid" },
   { id: "list", label: "List" }
 ]
+
+// Mihon's three cover grids: the title under the cover, over its foot, or
+// not at all.
+var GRID_STYLES = [
+  { id: "comfortable", label: "Comfortable" },
+  { id: "compact", label: "Compact" },
+  { id: "covers", label: "Cover only" }
+]
+
+// The grid's cell width in font sizes; the columns follow the window width
+// (columns()). Large stays within core's 512 px grid file at 2x (ADR 0010).
+var COVER_SIZES = [
+  { id: "small", label: "Small", width: 10 },
+  { id: "medium", label: "Medium", width: 13 },
+  { id: "large", label: "Large", width: 17 }
+]
+
+function coverSize(prefs) {
+  return COVER_SIZES.filter(function(s) { return s.id === prefs.libraryCoverSize })[0] || COVER_SIZES[1]
+}
+
+// A grid cell's width and height in pixels. The cover is the cell less one
+// font size, at 2:3; comfortable adds two title lines under it.
+function cellWidth(prefs, fontSize) {
+  return coverSize(prefs).width * fontSize
+}
+
+function cellHeight(prefs, fontSize) {
+  var cover = (cellWidth(prefs, fontSize) - fontSize) * 1.5
+  return cover + (prefs.libraryGridStyle === "comfortable" ? fontSize * 4.5 : fontSize)
+}
+
+// How many manga one row shows, as GridView lays them out: never below 1,
+// for a view not yet sized too.
+function columns(prefs, width, fontSize) {
+  if (prefs.libraryDisplay === "list") return 1
+  var cell = cellWidth(prefs, fontSize)
+  return cell > 0 ? Math.max(1, Math.floor(width / cell) || 0) : 1
+}
+
+// How far a library.left, right, up or down command moves the cursor.
+function step(id, columns) {
+  return ({ "library.left": -1, "library.right": 1, "library.up": -columns, "library.down": columns })[id] || 0
+}
 
 // Mihon's overlay badges and tab item count, each on or off; all start
 // off, as in Mihon. The unread badge always shows.
@@ -205,7 +248,9 @@ var PREFS = [
   { key: "librarySortDirection", default: "asc", options: DIRECTIONS },
   { key: "libraryAllSort", default: "", options: SORT_IDS },
   { key: "libraryAllSortDirection", default: "", options: DIRECTIONS },
-  { key: "libraryDisplay", default: "grid", options: DISPLAYS.map(function(d) { return d.id }) }
+  { key: "libraryDisplay", default: "grid", options: DISPLAYS.map(function(d) { return d.id }) },
+  { key: "libraryGridStyle", default: "comfortable", options: GRID_STYLES.map(function(s) { return s.id }) },
+  { key: "libraryCoverSize", default: "medium", options: COVER_SIZES.map(function(s) { return s.id }) }
 ].concat(FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: STATES } }))
   .concat(TOGGLES.map(function(t) { return { key: t.key, default: "off", options: ["off", "on"] } }))
 
@@ -307,16 +352,24 @@ function pendingSorts(saves, categoryMeta) {
 
 // The panel: each filter with its state, then each sort with "asc" or
 // "desc" on the chosen one and "" on the rest, then each display mode with
-// "picked" on the chosen one and "unpicked" on the rest, then the badges
-// and the tab count, "on" or "off".
+// "picked" on the chosen one and "unpicked" on the rest, the grid styles
+// and the cover sizes the same way, then the badges and the tab count, "on"
+// or "off".
+function picks(kind, list, chosen) {
+  return list.map(function(d) {
+    return { kind: kind, id: d.id, label: d.label, state: d.id === chosen ? "picked" : "unpicked" }
+  })
+}
+
 function rows(prefs) {
   return FILTERS.map(function(f) {
     return { kind: "filter", id: f.id, label: f.label, state: prefs[filterKey(f)] }
   }).concat(SORTS.map(function(s) {
     return { kind: "sort", id: s.id, label: s.label, state: s === sortOf(prefs) ? prefs.librarySortDirection : "" }
-  })).concat(DISPLAYS.map(function(d) {
-    return { kind: "display", id: d.id, label: d.label, state: d.id === prefs.libraryDisplay ? "picked" : "unpicked" }
-  })).concat(TOGGLES.map(function(t) {
+  })).concat(picks("display", DISPLAYS, prefs.libraryDisplay))
+    .concat(picks("style", GRID_STYLES, prefs.libraryGridStyle))
+    .concat(picks("size", COVER_SIZES, coverSize(prefs).id))
+    .concat(TOGGLES.map(function(t) {
     return { kind: t.kind, id: t.key, label: t.label, state: prefs[t.key] }
   }))
 }
@@ -331,6 +384,8 @@ function toggleDisplay(prefs) {
 function choose(prefs, row) {
   if (row.kind === "filter") return { key: filterKey(row), value: STATES[(STATES.indexOf(row.state) + 1) % STATES.length] }
   if (row.kind === "display") return { key: "libraryDisplay", value: row.id }
+  if (row.kind === "style") return { key: "libraryGridStyle", value: row.id }
+  if (row.kind === "size") return { key: "libraryCoverSize", value: row.id }
   if (row.kind === "badge" || row.kind === "tabs") return { key: row.id, value: row.state === "on" ? "off" : "on" }
   if (row.state) return { key: "librarySortDirection", value: row.state === "asc" ? "desc" : "asc" }
   return { key: "librarySort", value: row.id }
@@ -462,6 +517,10 @@ if (typeof module !== "undefined") {
     pendingSorts: pendingSorts,
     rows: rows,
     toggleDisplay: toggleDisplay,
+    cellWidth: cellWidth,
+    cellHeight: cellHeight,
+    columns: columns,
+    step: step,
     badges: badges,
     CHAPTER_PREFS: CHAPTER_PREFS,
     chapterPrefs: chapterPrefs,
