@@ -30,6 +30,7 @@ miharchy-core is the only server since #373, and `stable` ships `core/` and `syn
 
 - A listing writes each manga into Mihon's `manga` table, so every manga has a core id before the user opens it. A listing never overwrites details a refresh loaded.
 - `manga.refresh` matches chapters by URL, so read state survives. A source that returns no chapters is an error and changes nothing.
+- `manga.setCover { id, path }` copies an image file (an absolute path, up to 32 MB) to `covers/custom/<id>`, as Mihon keeps a custom cover, and answers `{ manga }`; a file that is no image is `invalid`. `manga.resetCover { id }` drops it, so the source's cover shows again (#437). A custom cover names its grid file and its cover URL (`?v=`) by its time, so no image cache shows an old one; a refresh, a library update and `cache.clear` keep it.
 - A source that opens a WebView fails with the kind `webview`, because `Protocol.out` is never set in core. A Cloudflare challenge fails with `cloudflare`, unless FlareSolverr passes it.
 - FlareSolverr (#361, `FlareSolverr` in the host's `Network.kt`): with `flareSolverrEnabled` on, a challenged GET goes to the solver at `flareSolverrUrl` (`request.get`, 60 s). Core reads the three keys on each challenge, so a change works at once.
   - The solver's cookies go into the host's cookie jar and its user agent becomes the site's override, both kept on disk. Core then sends the request again. On a site that accepts them, the reply is the site's own, with its status and content type, and later requests skip the solver.
