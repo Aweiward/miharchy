@@ -462,26 +462,50 @@ Item {
             font.pixelSize: view.theme.fontSize
           }
 
+          // The whole row height takes the click, and the underline shows
+          // where to paste.
           TextInput {
             id: loginField
-            anchors.verticalCenter: parent.verticalCenter
+            objectName: "loginField"
             width: parent.width - loginPrompt.width - parent.spacing - parent.leftPadding * 2
+            height: parent.height
+            verticalAlignment: TextInput.AlignVCenter
             clip: true
             echoMode: view.loginStep === "password" ? TextInput.Password : TextInput.Normal
             color: view.theme.selectedText
             selectionColor: view.theme.accent
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSize
-            Keys.onPressed: function(event) { view.key(event) }
+            // Ctrl+C with nothing selected here copies the note's selection.
+            Keys.onPressed: function(event) {
+              if (event.matches(StandardKey.Copy) && !loginField.selectedText && loginNote.selectedText) {
+                loginNote.copy()
+                event.accepted = true
+                return
+              }
+              view.key(event)
+            }
+
+            Rectangle {
+              anchors.bottom: parent.bottom
+              anchors.bottomMargin: view.theme.fontSize * 0.4
+              width: parent.width
+              height: 1
+              color: loginField.activeFocus ? view.theme.accent : view.theme.muted
+            }
           }
         }
 
         // Selectable, so the login link can be copied when no browser opens.
+        // A click here never takes focus from the field, so Enter and
+        // Ctrl+V stay in the field.
         TextEdit {
           id: loginNote
+          objectName: "loginNote"
           textFormat: TextEdit.PlainText
           width: parent.width
           visible: text !== ""
+          activeFocusOnPress: false
           onTextChanged: if (text && (view.trackers.login || view.trackers.error)) Qt.callLater(view.reveal, loginNote)
           leftPadding: view.theme.fontSize * 0.75
           topPadding: view.theme.fontSize * 0.5

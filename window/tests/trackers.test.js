@@ -61,7 +61,21 @@ test("the pasted address must carry the key the provider answers with", () => {
   }
 });
 
-const pasting = () => T.reduce(T.reduce(T.reduce(T.begin(listed(), 1), { type: "sent" }), { type: "link", reply: ok({ trackers: nodes }) }), { type: "commit", text: "" });
+const linked = (i) => T.reduce(T.reduce(T.begin(listed(), i), { type: "sent" }), { type: "link", reply: ok({ trackers: nodes }) });
+const pasting = () => T.reduce(linked(1), { type: "commit", text: "https://tracker.example/tracker-oauth" });
+
+// Kevin's bug: Enter with nothing pasted showed "That address has no code="
+// in place of the instructions.
+test("an empty Enter in the address field keeps the field and its instructions", () => {
+  const s = linked(0);
+  for (const text of ["", "  \n"]) {
+    const after = T.reduce(s, { type: "commit", text });
+    assert.equal(after, s, JSON.stringify(text));
+    assert.equal(T.editing(after), true);
+    assert.equal(T.loginPayload(after), null, "nothing goes to the server");
+    assert.match(T.note(after), /^Allow access in the browser/);
+  }
+});
 
 test("a bad paste stays in the field with the reason; a good one goes to the server whole", () => {
   let s = pasting();

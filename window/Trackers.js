@@ -115,6 +115,8 @@ function reduce(s, event) {
       if (!l) return s
       var text = String(event.text).trim()
       if (l.step === "paste") {
+        // An empty Enter keeps the note's instructions, not a "no code=" error.
+        if (!text) return s
         var bad = callbackError(text, l.url)
         return copy(s, { login: copy(l, bad ? { error: bad } : { step: "send", callback: text, error: "" }) })
       }
