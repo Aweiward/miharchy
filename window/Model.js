@@ -167,8 +167,8 @@ function sourceLabel(n, names) {
   return name ? name + " (not installed)" : "Unknown source " + n.sourceId
 }
 
-// core's library.list: plain arrays, with chapterCount, trackCount and the
-// category ids on each manga.
+// core's library.list: plain arrays, with chapterCount, trackCount, the
+// tracks and the category ids on each manga.
 function fromResponse(r, config) {
   if (r.state !== "ok") return conn(r.state, { message: r.message })
   var data = r.data
@@ -201,6 +201,8 @@ function fromResponse(r, config) {
         downloads: n.downloadCount || 0,
         bookmarks: n.bookmarkCount || 0,
         tracks: n.trackCount || 0,
+        // Each track's tracker and score on Mihon's 10 points (#445).
+        trackers: (n.tracks || []).map(function(t) { return { id: Number(t.trackerId), score: Number(t.score) || 0 } }),
         lastRead: time(n.lastReadChapter, "lastReadAt"),
         latestUpload: time(n.latestUploadedChapter, "uploadDate"),
         // Mihon's last update is when the chapter list last changed.

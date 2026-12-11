@@ -54,6 +54,8 @@ var commands = [
   { id: "migrate.batch", title: "Migrate a source", keys: [] },
   { id: "nextChapters.upNext", title: "Download next chapters of Up next", keys: [] },
   { id: "readingCard.open", title: "Reading card", keys: [] },
+  // Mihon's random entry: a manga from the Library's shown tab, as filtered.
+  { id: "library.random", title: "Open a random manga", keys: [] },
   // Before library.reload and window.quit: on these screens r and Esc mean
   // something else.
   { id: "extensions.refresh", title: "Refresh extensions", keys: ["r"], view: "extensions", hidden: true },

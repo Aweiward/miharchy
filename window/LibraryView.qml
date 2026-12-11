@@ -10,6 +10,7 @@ import "Downloads.js" as Downloads
 import "Browse.js" as Browse
 import "Updates.js" as Updates
 import "NextChapters.js" as NextChapters
+import "Trackers.js" as Trackers
 
 // The Library view: the category switcher with the search field and a note
 // of the search, filters and sort in use, then the shown category as a cover
@@ -57,7 +58,12 @@ Item {
 
   // The sort and filters, as server meta holds them. Downloaded only forces
   // the Downloaded filter on, as in Mihon.
-  readonly property var prefs: Prefs.force(store.values, "libraryFilterDownloaded", "include", downloadedOnly)
+  // The logged-in trackers ride along for the tracker filter and sort.
+  readonly property var prefs: Object.assign({ loggedInTrackers: trackers }, Prefs.force(store.values, "libraryFilterDownloaded", "include", downloadedOnly))
+  // Library.loggedInTrackers(): read at start, on a reload and as F opens,
+  // so a login in Settings shows.
+  property var trackers: []
+  onConfigChanged: loadTrackers()
   // Model.switcher(); one entry means no categories, so it hides.
   readonly property var switcher: Model.switcher({ manga: Library.apply(connection.manga, prefs, query), categories: connection.categories })
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
@@ -236,6 +242,25 @@ Item {
 
   function reload() {
     store.load()
+    loadTrackers()
+  }
+
+  // A list that did not change keeps the rows, so the panel cursor stays.
+  function loadTrackers() {
+    if (!config) return
+    send(Trackers.listPayload(), function(reply) {
+      if (reply.state !== "ok") return
+      var next = Library.loggedInTrackers(reply.data)
+      if (JSON.stringify(next) !== JSON.stringify(view.trackers)) view.trackers = next
+    })
+  }
+
+  // The panel scrolls so the cursor's row shows whole.
+  onOptionsCursorChanged: Qt.callLater(showOption)
+  onOptionsOpenChanged: if (optionsOpen) Qt.callLater(showOption)
+  function showOption() {
+    var item = optionItems.itemAt(optionsCursor)
+    if (item) optionsFlick.contentY = Library.scrollTo(optionsFlick.contentY, optionsFlick.height, item.y, item.height, options.implicitHeight)
   }
 
   // Mihon's continue reading: the reader opens on the manga's next unread
@@ -335,6 +360,7 @@ Item {
         break
       case "library.options":
         reduce({ type: "options", open: true })
+        loadTrackers()
         break
       case "library.optionsClose":
         reduce({ type: "options", open: false })
@@ -346,8 +372,15 @@ Item {
       case "library.display":
         store.set([Library.toggleDisplay(prefs)])
         break
+      // The rows change with the trackers, so the cursor may be past them.
       case "library.optionsChoose":
-        saveOption(Library.save(tabbed, optionRows[optionsCursor], shownId))
+        if (optionRows[optionsCursor]) saveOption(Library.save(tabbed, optionRows[optionsCursor], shownId))
+        break
+      // From the palette: a manga of the shown tab, as searched and filtered.
+      case "library.random":
+        const lucky = Library.randomPick(manga, Math.random())
+        if (lucky) openManga(lucky.id)
+        else reduce({ type: "note", text: "No manga in this tab to pick from." })
         break
       case "library.disarm":
         break
@@ -738,59 +771,69 @@ Item {
     }
   }
 
+  // The sort, filter and display panel scrolls once its rows pass the
+  // window's height.
   Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    height: options.implicitHeight + view.theme.fontSize * 2
+    height: Math.min(options.implicitHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
     visible: view.optionsOpen
     color: view.theme.background
     border.width: 1
     border.color: view.theme.muted
 
-    Column {
-      id: options
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
+    Flickable {
+      id: optionsFlick
+      anchors.fill: parent
+      anchors.margins: view.theme.fontSize
+      contentHeight: options.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
 
-      Repeater {
-        model: view.optionRows
+      Column {
+        id: options
+        width: optionsFlick.width
 
-        Column {
-          id: option
-          required property var modelData
-          required property int index
-          readonly property bool current: index === view.optionsCursor
-          readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
-          width: options.width
+        Repeater {
+          id: optionItems
+          model: view.optionRows
 
-          // A heading before the first row of each kind.
-          Text {
-            textFormat: Text.PlainText
-            visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
-            topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-            text: ({ filter: "Filter", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
-            color: view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
-          }
+          Column {
+            id: option
+            required property var modelData
+            required property int index
+            readonly property bool current: index === view.optionsCursor
+            readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
+            width: options.width
 
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
-            color: option.current ? view.theme.accent : option.on ? view.theme.foreground : view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSize
+            // A heading before the first row of each kind.
+            Text {
+              textFormat: Text.PlainText
+              visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
+              topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
+              text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
+              color: view.theme.muted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSmall
+            }
 
-            MouseArea {
-              anchors.fill: parent
-              onClicked: view.reduce({ type: "optionsPoint", index: option.index })
-              onDoubleClicked: {
-                view.reduce({ type: "optionsPoint", index: option.index })
-                view.key(Commands.enter())
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
+              color: option.current ? view.theme.accent : option.on ? view.theme.foreground : view.theme.muted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSize
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: view.reduce({ type: "optionsPoint", index: option.index })
+                onDoubleClicked: {
+                  view.reduce({ type: "optionsPoint", index: option.index })
+                  view.key(Commands.enter())
+                }
               }
             }
           }

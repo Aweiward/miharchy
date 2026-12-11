@@ -25,7 +25,8 @@ test("the defaults sort by title ascending with every filter off", () => {
     libraryFilterDownloaded: "off", libraryFilterUnread: "off", libraryFilterStarted: "off",
     libraryFilterBookmarked: "off", libraryFilterCompleted: "off", libraryFilterTracked: "off",
     libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off",
-    libraryPerCategorySort: "off", libraryAllSort: "", libraryAllSortDirection: ""
+    libraryPerCategorySort: "off", libraryAllSort: "", libraryAllSortDirection: "",
+    libraryRandomSeed: "0", libraryFilterTrackers: "{}"
   });
   assert.deepEqual(ids(L.apply(shelf, prefs(), "")), [2, 1, 3, 4], "title ignores case");
 });
@@ -83,12 +84,13 @@ test("ties fall back to title ascending, even when the sort is descending, then 
 test("the panel lists the filters, then the sorts, then the display modes, with their states", () => {
   const rows = L.rows(prefs({ libraryFilterUnread: "exclude", librarySort: "added", librarySortDirection: "desc" }));
   assert.deepEqual(rows.map((r) => r.label), ["Downloaded", "Unread", "Started", "Bookmarked", "Completed", "Tracked",
-    "Title", "Total chapters", "Last read", "Last update", "Unread count", "Latest chapter", "Date added", "Cover grid", "List",
+    "Title", "Total chapters", "Last read", "Last update", "Unread count", "Latest chapter", "Chapter fetch date", "Date added",
+    "Tracker mean score", "Random", "Cover grid", "List",
     "Comfortable", "Compact", "Cover only", "Small", "Medium", "Large",
     "Downloaded chapters", "Language", "Number of items", "Sort per category"]);
   assert.deepEqual(rows.filter((r) => r.kind === "display").map((r) => r.state), ["picked", "unpicked"]);
   assert.deepEqual(rows.filter((r) => r.kind === "filter").map((r) => r.state), ["off", "exclude", "off", "off", "off", "off"]);
-  assert.deepEqual(rows.filter((r) => r.kind === "sort").map((r) => r.state), ["", "", "", "", "", "", "desc"]);
+  assert.deepEqual(rows.filter((r) => r.kind === "sort").map((r) => r.state), ["", "", "", "", "", "", "", "desc", "", ""]);
 });
 
 test("choosing a filter cycles off, include, exclude, off", () => {
@@ -445,7 +447,7 @@ test("a tab with no valid sort of its own, or a deleted or unknown category, fal
   const p = prefs({ libraryPerCategorySort: "on", librarySort: "added", librarySortDirection: "desc" });
   assert.equal(L.tabPrefs(p, 9, undefined), p, "unknown category");
   assert.equal(L.tabPrefs(p, 4, {}), p, "no sort yet");
-  assert.equal(L.tabPrefs(p, 4, catSort("random", "asc")), p, "a sort Miharchy lacks");
+  assert.equal(L.tabPrefs(p, 4, catSort("shuffle", "asc")), p, "a sort Miharchy lacks");
   assert.equal(L.tabPrefs(p, 4, catSort("title", "sideways")), p, "a bad direction");
   assert.equal(L.tabPrefs(p, 4, { "miharchy.librarySort": "title" }), p, "half a sort");
   assert.equal(L.tabPrefs(p, ALL, undefined), p, "All with no sort yet");
@@ -493,4 +495,129 @@ test("a category sort saved this session stays over a load until a load brings i
   const meta = { 0: {}, 4: catSort("unread", "asc"), 5: catSort("title", "asc") };
   assert.deepEqual(L.pendingSorts(saves, meta), { 4: catSort("unread", "desc") }, "an older load keeps 4; 5 is back; 9 is gone");
   assert.deepEqual(L.pendingSorts({}, meta), {});
+});
+
+// #445: chapter fetch date, tracker mean score, random, the random pick and
+// the tracker filter.
+const AL = { id: 2, name: "AniList" }, MAL = { id: 1, name: "MyAnimeList" }, KITSU = { id: 3, name: "Kitsu" };
+const tracked = [
+  manga(1, "Berserk", { lastUpdate: 50, tracks: 2, trackers: [{ id: 1, score: 9 }, { id: 2, score: 7 }] }),
+  manga(2, "ajin", { lastUpdate: 70, tracks: 1, trackers: [{ id: 2, score: 6 }] }),
+  manga(3, "Chainsaw Man", { lastUpdate: 10, tracks: 1, trackers: [{ id: 3, score: 10 }] }),
+  manga(4, "Dorohedoro", { lastUpdate: 90, trackers: [] })
+];
+const logged = (extra) => prefs({ loggedInTrackers: [MAL, AL], ...extra });
+
+test("chapter fetch date orders by the newest chapter's fetch time", () => {
+  assert.deepEqual(ids(L.apply(tracked, prefs({ librarySort: "chapterFetch" }), "")), [3, 1, 2, 4]);
+  assert.deepEqual(ids(L.apply(tracked, prefs({ librarySort: "chapterFetch", librarySortDirection: "desc" }), "")), [4, 2, 1, 3]);
+});
+
+test("tracker mean score averages the logged-in trackers' scores; a manga with none sorts first ascending", () => {
+  // Berserk (9 + 7) / 2 = 8, ajin 6; Kitsu is logged out, so Chainsaw Man has none, as Dorohedoro.
+  assert.deepEqual(ids(L.apply(tracked, logged({ librarySort: "trackerMean" }), "")), [3, 4, 2, 1], "no score ties on title");
+  assert.deepEqual(ids(L.apply(tracked, logged({ librarySort: "trackerMean", librarySortDirection: "desc" }), "")), [1, 2, 3, 4]);
+  assert.deepEqual(ids(L.apply(tracked, prefs({ librarySort: "trackerMean", loggedInTrackers: [KITSU] }), "")), [2, 1, 4, 3], "only Kitsu counts");
+});
+
+test("random orders by the seed: one seed keeps one order, another shuffles it", () => {
+  const many = Array.from({ length: 30 }, (_, i) => manga(i + 1, "M" + String(i + 1).padStart(2, "0")));
+  const order = (seed) => ids(L.apply(many, prefs({ librarySort: "random", libraryRandomSeed: seed }), ""));
+  assert.deepEqual(order("17"), order("17"), "the same seed, the same order");
+  assert.notDeepEqual(order("17"), order("18"));
+  assert.notDeepEqual(order("17"), ids(many), "not the title order");
+  assert.deepEqual(order("17").slice().sort((a, b) => a - b), ids(many), "every manga stays");
+  assert.deepEqual(ids(L.apply(many, prefs({ librarySort: "random", libraryRandomSeed: "17", librarySortDirection: "desc" }), "")), order("17").reverse());
+});
+
+test("choosing Random picks it; choosing it again draws a new seed, also with sort per category on", () => {
+  const row = (p) => L.rows(p).find((r) => r.id === "random");
+  assert.deepEqual(L.choose(prefs(), row(prefs())), { key: "librarySort", value: "random" });
+  const p = prefs({ librarySort: "random", libraryRandomSeed: "5" });
+  const again = L.choose(p, row(p));
+  assert.equal(again.key, "libraryRandomSeed");
+  assert.match(again.value, /^[1-9][0-9]*$/);
+  const perTab = prefs({ librarySort: "random", libraryPerCategorySort: "on" });
+  assert.equal(L.save(perTab, row(perTab), 4).prefs[0].key, "libraryRandomSeed", "the seed is global, never a category's meta");
+  assert.ok(L.tabPrefs(prefs({ libraryPerCategorySort: "on" }), 4, catSort("random", "asc")).librarySort === "random", "a tab may sort at random");
+});
+
+test("the random pick takes one of the shown manga, and none from an empty tab", () => {
+  assert.equal(L.randomPick([], 0.5), null);
+  assert.equal(L.randomPick(tracked, 0).id, 1);
+  assert.equal(L.randomPick(tracked, 0.999999).id, 4);
+  assert.equal(L.randomPick(tracked, 0.5).id, 3);
+});
+
+test("the panel lists each logged-in tracker under Trackers, between the filters and the sorts", () => {
+  const rows = L.rows(logged({ libraryFilterTrackers: JSON.stringify({ 2: "exclude", 3: "include" }) }));
+  const kinds = rows.map((r) => r.kind);
+  assert.deepEqual(rows.filter((r) => r.kind === "tracker"), [
+    { kind: "tracker", id: 1, label: "MyAnimeList", state: "off" },
+    { kind: "tracker", id: 2, label: "AniList", state: "exclude" }
+  ], "a logged-out tracker's stored state shows no row");
+  assert.equal(kinds.indexOf("tracker"), kinds.lastIndexOf("filter") + 1);
+  assert.equal(kinds.lastIndexOf("tracker") + 1, kinds.indexOf("sort"));
+  assert.equal(L.rows(prefs()).filter((r) => r.kind === "tracker").length, 0, "no tracker logged in, no row");
+  assert.equal(L.rows(logged({ libraryFilterTrackers: "not json" })).filter((r) => r.state !== "off" && r.kind === "tracker").length, 0, "a bad stored value reads as off");
+});
+
+test("choosing a tracker row cycles off, include, exclude, off and keeps the other trackers", () => {
+  let p = logged({ libraryFilterTrackers: JSON.stringify({ 1: "include" }) });
+  const al = () => L.rows(p).find((r) => r.kind === "tracker" && r.id === 2);
+  for (const want of [{ 1: "include", 2: "include" }, { 1: "include", 2: "exclude" }, { 1: "include" }]) {
+    const change = L.save(p, al(), 4).prefs[0];
+    assert.equal(change.key, "libraryFilterTrackers");
+    assert.deepEqual(JSON.parse(change.value), want);
+    p = { ...p, libraryFilterTrackers: change.value };
+  }
+});
+
+test("the tracker filter: include keeps manga on any included tracker, exclude drops any on an excluded one", () => {
+  const by = (states, extra, query) => ids(L.apply(tracked, logged({ libraryFilterTrackers: JSON.stringify(states), ...extra }), query || ""));
+  assert.deepEqual(by({}), [2, 1, 3, 4]);
+  assert.deepEqual(by({ 2: "include" }), [2, 1]);
+  assert.deepEqual(by({ 1: "include", 2: "include" }), [2, 1], "includes join with or");
+  assert.deepEqual(by({ 1: "exclude" }), [2, 3, 4]);
+  assert.deepEqual(by({ 2: "include", 1: "exclude" }), [2], "an exclude wins over an include");
+  assert.deepEqual(by({ 3: "include" }), [2, 1, 3, 4], "a logged-out tracker's filter does nothing");
+  assert.deepEqual(by({ 2: "include" }, { libraryFilterTracked: "include" }, "ber"), [1], "with the other filters and the search");
+  assert.deepEqual(by({ 1: "exclude" }, { libraryFilterTracked: "exclude" }), [4]);
+});
+
+test("an active tracker filter narrows the library and shows in the header", () => {
+  const p = logged({ libraryFilterTrackers: JSON.stringify({ 1: "include", 2: "exclude" }) });
+  assert.equal(L.narrowed(p, ""), true);
+  assert.equal(L.narrowed(logged({ libraryFilterTrackers: JSON.stringify({ 3: "include" }) }), ""), false, "a logged-out tracker's does not");
+  assert.equal(L.summary(p, ""), "on MyAnimeList, not on AniList");
+});
+
+test("the logged-in trackers come from tracker.list", () => {
+  assert.deepEqual(L.loggedInTrackers({ trackers: [{ id: 1, name: "MyAnimeList", isLoggedIn: true }, { id: 2, name: "AniList", isLoggedIn: false }] }), [MAL]);
+  assert.deepEqual(L.loggedInTrackers(null), []);
+});
+
+test("the panel scroll shows the cursor's row whole, moving as little as it can", () => {
+  // A 100 px panel over 300 px of rows.
+  assert.equal(L.scrollTo(0, 100, 40, 20, 300), 0, "a shown row keeps the scroll");
+  assert.equal(L.scrollTo(0, 100, 120, 20, 300), 40, "a row below scrolls down to its foot");
+  assert.equal(L.scrollTo(150, 100, 60, 20, 300), 60, "a row above scrolls up to its top");
+  assert.equal(L.scrollTo(150, 100, 0, 20, 300), 0, "the first row goes back to the top");
+  assert.equal(L.scrollTo(0, 100, 290, 20, 300), 200, "never past the last row");
+  assert.equal(L.scrollTo(50, 400, 120, 20, 300), 0, "rows that fit never scroll");
+});
+
+test("a track with no score leaves the mean alone; only unscored tracks sort as none", () => {
+  const list = [
+    manga(1, "A", { trackers: [{ id: 1, score: 0 }, { id: 2, score: 8 }] }),
+    manga(2, "B", { trackers: [{ id: 1, score: 6 }] }),
+    manga(3, "C", { trackers: [{ id: 1, score: 0 }] })
+  ];
+  assert.deepEqual(ids(L.apply(list, logged({ librarySort: "trackerMean" }), "")), [3, 2, 1], "A means 8, not 4");
+});
+
+test("choosing a tracker row keeps a logged-out tracker's stored state", () => {
+  const p = logged({ libraryFilterTrackers: JSON.stringify({ 3: "exclude", 9: "sideways" }) });
+  const mal = L.rows(p).find((r) => r.kind === "tracker" && r.id === 1);
+  assert.deepEqual(JSON.parse(L.choose(p, mal).value), { 1: "include", 3: "exclude" }, "Kitsu's exclude stays; a bad state goes");
 });

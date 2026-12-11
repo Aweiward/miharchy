@@ -25,6 +25,8 @@ class Library(
     private val db: Database,
     private val extensions: Extensions,
     private val covers: java.nio.file.Path? = null,
+    /** A track's score on Mihon's 10-point scale (`get10PointScore`), from its tracker id and stored score (#445). */
+    private val tenPoint: (Long, Double) -> Double = { _, score -> score },
     /** The manga a `manga.update` just added to the library, after its save. */
     private val added: (List<Long>) -> Unit = {},
 ) {
@@ -96,12 +98,21 @@ class Library(
             val ids = rows.map { it["id"]!!.jsonPrimitive.content.toLong() }
             val cats = mangaCategories(c, ids)
             val metas = mangaMetas(c, ids)
+            val tracks = mangaTracks(c)
             buildJsonObject {
                 put("categories", JsonArray(categories(c)))
-                put("mangas", JsonArray(rows.mapIndexed { i, m -> JsonObject(m + ("categories" to cats[ids[i]]!!) + ("meta" to metas[ids[i]]!!)) }))
+                put("mangas", JsonArray(rows.mapIndexed { i, m ->
+                    JsonObject(m + ("categories" to cats[ids[i]]!!) + ("meta" to metas[ids[i]]!!) + ("tracks" to JsonArray(tracks[ids[i]].orEmpty())))
+                }))
             }.also { listed = key to it }
         }
     }
+
+    /** Each manga's tracks as `{ trackerId, score }`, the score on the 10-point scale, for the Library's tracker sort and filter (#445). */
+    private fun mangaTracks(c: Connection): Map<Long, List<JsonObject>> =
+        c.query("SELECT manga_id, tracker_id, score FROM manga_track ORDER BY manga_id, tracker_id") { r ->
+            r.getLong(1) to buildJsonObject { put("trackerId", r.getLong(2)); put("score", tenPoint(r.getLong(2), r.getDouble(3))) }
+        }.groupBy({ it.first }, { it.second })
 
     /**
      * Up next (GLOSSARY.md) over the whole library in one reply, `{ downloadedOnly? }` -> `{ entries }`, as `upNextEntries` ranks it.

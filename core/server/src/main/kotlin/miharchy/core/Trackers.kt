@@ -413,6 +413,10 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>, private va
         }
     }
 
+    /** Mihon's `get10PointScore` for a stored score; the score itself for an unknown tracker. */
+    fun tenPoint(trackerId: Long, score: Double): Double =
+        byId[trackerId]?.let { t -> runCatching { t.get10PointScore(Track.create(trackerId).also { it.score = score }) }.getOrNull() } ?: score
+
     private suspend fun tracksOf(mangaIds: List<Long>): List<Track> =
         db.run { c -> c.query("$SELECT WHERE ${among("manga_id")} ORDER BY manga_id, tracker_id", idList(mangaIds), map = ::row) }
 

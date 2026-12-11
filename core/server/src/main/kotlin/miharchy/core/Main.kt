@@ -62,7 +62,7 @@ fun main() {
     )
     val trackers = Trackers(db, clients, sources)
     // Komga and Kavita bind a manga added to the library (Mihon's bindEnhancedTrackers); the reply never waits for them.
-    val library = Library(db, extensions, data.resolve("covers")) { ids -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) } }
+    val library = Library(db, extensions, data.resolve("covers"), trackers::tenPoint) { ids -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) } }
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
     val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->

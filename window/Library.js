@@ -162,8 +162,10 @@ var FILTERS = [
   { id: "tracked", label: "Tracked", test: function(m) { return m.tracks > 0 } }
 ]
 
-// Mihon's order. Mihon's chapter fetch date, tracker score and random
-// sorts are left out.
+// Mihon's order. Chapter fetch date reads the newest chapter's fetch time,
+// as Last update does: core keeps no other time the chapter list changed.
+// Tracker mean reads the logged-in trackers' scores (meanScore()); random
+// orders by RANDOM_SEED, and choosing it again shuffles again, as in Mihon.
 var SORTS = [
   { id: "title", label: "Title" },
   { id: "total", label: "Total chapters", value: function(m) { return m.total } },
@@ -171,8 +173,82 @@ var SORTS = [
   { id: "lastUpdate", label: "Last update", value: function(m) { return m.lastUpdate } },
   { id: "unread", label: "Unread count" },
   { id: "latestChapter", label: "Latest chapter", value: function(m) { return m.latestUpload } },
-  { id: "added", label: "Date added", value: function(m) { return m.added } }
+  { id: "chapterFetch", label: "Chapter fetch date", value: function(m) { return m.lastUpdate } },
+  { id: "added", label: "Date added", value: function(m) { return m.added } },
+  { id: "trackerMean", label: "Tracker mean score" },
+  { id: "random", label: "Random" }
 ]
+
+var RANDOM_SEED = "libraryRandomSeed"
+var TRACKER_FILTERS = "libraryFilterTrackers"
+
+// The mean of a manga's scores (Mihon's 10 points) from the logged-in
+// trackers, or -1 with none, as Mihon: an untracked manga sorts first
+// ascending. A track with no score (0) leaves the mean alone. prefs.loggedInTrackers: [{ id, name }], set by the view.
+function meanScore(m, prefs) {
+  var on = (prefs.loggedInTrackers || []).map(function(t) { return t.id })
+  var scores = (m.trackers || []).filter(function(t) { return on.indexOf(t.id) !== -1 && t.score > 0 }).map(function(t) { return t.score })
+  return scores.length ? scores.reduce(function(a, b) { return a + b }, 0) / scores.length : -1
+}
+
+// A manga's place in the random order: a hash of its id and the seed, so
+// one seed keeps one order across loads.
+function scramble(id, seed) {
+  var h = Math.imul((id ^ seed) >>> 0, 2654435761) >>> 0
+  h = Math.imul(h ^ (h >>> 16), 2246822507) >>> 0
+  return (h ^ (h >>> 13)) >>> 0
+}
+
+// Mihon's tracker filter: each logged-in tracker with its state from the
+// stored { trackerId: state } JSON, "off" when it holds none.
+function storedTrackerFilters(prefs) {
+  var stored
+  try { stored = JSON.parse(prefs[TRACKER_FILTERS] || "{}") } catch (e) { stored = {} }
+  return stored && typeof stored === "object" && !Array.isArray(stored) ? stored : {}
+}
+
+function trackerRows(prefs) {
+  var stored = storedTrackerFilters(prefs)
+  return (prefs.loggedInTrackers || []).map(function(t) {
+    var state = STATES.indexOf(stored[t.id]) !== -1 ? stored[t.id] : "off"
+    return { kind: "tracker", id: t.id, label: t.name, state: state }
+  })
+}
+
+// As Mihon: a manga with an excluded tracker's track goes; with any tracker
+// included, a manga stays only with a track of one of them.
+function trackerTest(prefs) {
+  var rows = trackerRows(prefs)
+  var ids = function(state) { return rows.filter(function(r) { return r.state === state }).map(function(r) { return r.id }) }
+  var include = ids("include"), exclude = ids("exclude")
+  return function(m) {
+    var has = (m.trackers || []).map(function(t) { return t.id })
+    var any = function(list) { return list.some(function(id) { return has.indexOf(id) !== -1 }) }
+    return !any(exclude) && (!include.length || any(include))
+  }
+}
+
+// tracker.list's reply -> the logged-in trackers, [{ id, name }], for
+// prefs.loggedInTrackers.
+function loggedInTrackers(data) {
+  return ((data && data.trackers) || []).filter(function(n) { return n.isLoggedIn === true }).map(function(n) {
+    return { id: Number(n.id), name: String(n.name) }
+  })
+}
+
+// The panel's scroll (Flickable contentY) that shows the cursor's row
+// whole, moving as little as it can: top, the scroll now; view, the
+// panel's height; at and size, the row's place and height; content, every
+// row's height.
+function scrollTo(top, view, at, size, content) {
+  var next = at < top ? at : at + size > top + view ? at + size - view : top
+  return Math.max(0, Math.min(next, content - view))
+}
+
+// One of the manga, at rand in [0, 1), or null for none.
+function randomPick(manga, rand) {
+  return manga.length ? manga[Math.min(manga.length - 1, Math.floor(rand * manga.length))] : null
+}
 
 function filterKey(f) {
   return "libraryFilter" + f.id.charAt(0).toUpperCase() + f.id.slice(1)
@@ -250,7 +326,9 @@ var PREFS = [
   { key: "libraryAllSortDirection", default: "", options: DIRECTIONS },
   { key: "libraryDisplay", default: "grid", options: DISPLAYS.map(function(d) { return d.id }) },
   { key: "libraryGridStyle", default: "comfortable", options: GRID_STYLES.map(function(s) { return s.id }) },
-  { key: "libraryCoverSize", default: "medium", options: COVER_SIZES.map(function(s) { return s.id }) }
+  { key: "libraryCoverSize", default: "medium", options: COVER_SIZES.map(function(s) { return s.id }) },
+  { key: RANDOM_SEED, default: "0" },
+  { key: TRACKER_FILTERS, default: "{}" }
 ].concat(FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: STATES } }))
   .concat(TOGGLES.map(function(t) { return { key: t.key, default: "off", options: ["off", "on"] } }))
 
@@ -275,6 +353,11 @@ function comparator(prefs) {
   var dir = prefs.librarySortDirection === "desc" ? -1 : 1
   var primary = function(a, b) {
     if (sort.id === "title") return dir * byTitle(a, b)
+    if (sort.id === "trackerMean") return dir * (meanScore(a, prefs) - meanScore(b, prefs))
+    if (sort.id === "random") {
+      var seed = Number(prefs[RANDOM_SEED]) || 0
+      return dir * (scramble(a.id, seed) - scramble(b.id, seed))
+    }
     if (sort.id !== "unread") return dir * (sort.value(a) - sort.value(b))
     // Manga with nothing unread go last either way.
     if (a.unread === b.unread) return 0
@@ -288,10 +371,11 @@ function comparator(prefs) {
 // The manga that match the search and every active filter, sorted.
 function apply(manga, prefs, query) {
   var w = words(query)
+  var tracked = trackerTest(prefs)
   return manga.filter(function(m) {
     var text = w.length ? searchable(m) : ""
     for (var i = 0; i < w.length; i++) if (text.indexOf(w[i]) === -1) return false
-    return FILTERS.every(function(f) {
+    return tracked(m) && FILTERS.every(function(f) {
       var state = prefs[filterKey(f)]
       return state === "off" || f.test(m) === (state === "include")
     })
@@ -326,7 +410,7 @@ function tabPrefs(prefs, id, meta) {
 // new sort meta and the meta.set that keeps it. A tab saves its sort whole.
 function save(prefs, row, id) {
   var change = choose(prefs, row)
-  if (row.kind !== "sort" || prefs.libraryPerCategorySort !== "on") return { prefs: [change] }
+  if (row.kind !== "sort" || change.key === RANDOM_SEED || prefs.libraryPerCategorySort !== "on") return { prefs: [change] }
   var sort = { librarySort: prefs.librarySort, librarySortDirection: prefs.librarySortDirection }
   sort[change.key] = change.value
   if (id === Model.ALL) return { prefs: [{ key: "libraryAllSort", value: sort.librarySort }, { key: "libraryAllSortDirection", value: sort.librarySortDirection }] }
@@ -350,7 +434,8 @@ function pendingSorts(saves, categoryMeta) {
   return left
 }
 
-// The panel: each filter with its state, then each sort with "asc" or
+// The panel: each filter with its state, then each logged-in tracker with
+// its state, then each sort with "asc" or
 // "desc" on the chosen one and "" on the rest, then each display mode with
 // "picked" on the chosen one and "unpicked" on the rest, the grid styles
 // and the cover sizes the same way, then the badges and the tab count, "on"
@@ -364,7 +449,7 @@ function picks(kind, list, chosen) {
 function rows(prefs) {
   return FILTERS.map(function(f) {
     return { kind: "filter", id: f.id, label: f.label, state: prefs[filterKey(f)] }
-  }).concat(SORTS.map(function(s) {
+  }).concat(trackerRows(prefs)).concat(SORTS.map(function(s) {
     return { kind: "sort", id: s.id, label: s.label, state: s === sortOf(prefs) ? prefs.librarySortDirection : "" }
   })).concat(picks("display", DISPLAYS, prefs.libraryDisplay))
     .concat(picks("style", GRID_STYLES, prefs.libraryGridStyle))
@@ -386,6 +471,17 @@ function choose(prefs, row) {
   if (row.kind === "display") return { key: "libraryDisplay", value: row.id }
   if (row.kind === "style") return { key: "libraryGridStyle", value: row.id }
   if (row.kind === "size") return { key: "libraryCoverSize", value: row.id }
+  if (row.kind === "tracker") {
+    // A logged-out tracker's state stays for its next login.
+    var states = {}, stored = storedTrackerFilters(prefs)
+    for (var k in stored) if (STATES.indexOf(stored[k]) > 0) states[k] = stored[k]
+    var next = STATES[(STATES.indexOf(row.state) + 1) % STATES.length]
+    if (next === "off") delete states[row.id]
+    else states[row.id] = next
+    return { key: TRACKER_FILTERS, value: JSON.stringify(states) }
+  }
+  // Random chosen again shuffles again, as in Mihon.
+  if (row.id === "random" && row.state) return { key: RANDOM_SEED, value: String(Math.floor(Math.random() * 2147483647) + 1) }
   if (row.kind === "badge" || row.kind === "tabs") return { key: row.id, value: row.state === "on" ? "off" : "on" }
   if (row.state) return { key: "librarySortDirection", value: row.state === "asc" ? "desc" : "asc" }
   return { key: "librarySort", value: row.id }
@@ -483,6 +579,7 @@ function count(n) {
 // Whether the search or a filter may hide manga.
 function narrowed(prefs, query) {
   return words(query).length > 0 || FILTERS.some(function(f) { return prefs[filterKey(f)] !== "off" })
+    || trackerRows(prefs).some(function(r) { return r.state !== "off" })
 }
 
 // The category header's note: the search, the active filters, and the sort
@@ -493,7 +590,9 @@ function summary(prefs, query) {
   if (q) parts.push("/ " + q)
   var on = FILTERS.filter(function(f) { return prefs[filterKey(f)] !== "off" }).map(function(f) {
     return (prefs[filterKey(f)] === "exclude" ? "not " : "") + f.label.toLowerCase()
-  })
+  }).concat(trackerRows(prefs).filter(function(r) { return r.state !== "off" }).map(function(r) {
+    return (r.state === "exclude" ? "not on " : "on ") + r.label
+  }))
   if (on.length) parts.push(on.join(", "))
   var sort = sortOf(prefs)
   if (sort !== SORTS[0] || prefs.librarySortDirection !== "asc") parts.push(sort.label.toLowerCase() + (prefs.librarySortDirection === "desc" ? " ↓" : " ↑"))
@@ -516,6 +615,9 @@ if (typeof module !== "undefined") {
     save: save,
     pendingSorts: pendingSorts,
     rows: rows,
+    randomPick: randomPick,
+    loggedInTrackers: loggedInTrackers,
+    scrollTo: scrollTo,
     toggleDisplay: toggleDisplay,
     cellWidth: cellWidth,
     cellHeight: cellHeight,

@@ -146,6 +146,24 @@ class LibraryTest {
     }
 
     @Test
+    fun eachMangaListsItsTracksOnTheTenPointScale() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db)
+            // Tracker 2 keeps 100 points, as AniList does; the rest are already on 10.
+            val r = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")), tenPoint = { id, s -> if (id == 2L) s / 10 else s }).routes
+            r.call("manga.update", obj("ids" to listOf(a, b), "inLibrary" to true))
+            db.run { c ->
+                for ((tracker, score) in listOf(1L to 8.0, 2L to 70.0)) {
+                    c.update("INSERT INTO manga_track (manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, total_chapters, status, score) VALUES (?, ?, 1, '', '', 0, 0, 0, ?)", a, tracker, score)
+                }
+            }
+            val tracks = r.call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["tracks"].toString() }
+            assertEquals("""[{"trackerId":1,"score":8.0},{"trackerId":2,"score":7.0}]""", tracks[a])
+            assertEquals("[]", tracks[b], "a manga with no track lists none")
+        }
+    }
+
+    @Test
     fun readingProgressFeedsHistory() = runBlocking {
         Database(file).use { db ->
             val r = library(db)
