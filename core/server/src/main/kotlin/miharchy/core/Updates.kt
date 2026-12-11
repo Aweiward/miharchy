@@ -233,7 +233,8 @@ class Updates(
             (e as? ApiError)?.let { it.kind to it.message.orEmpty() } ?: (Kind.`internal` to "${e::class.java.simpleName}: ${e.message}")
         }
         val entry = error?.let { (kind, message) ->
-            val title = db.run { c -> c.query("SELECT remote_title FROM manga WHERE id = ?", id) { it.getString(1) }.firstOrNull() }.orEmpty()
+            // A lookup that fails never stops the run: the entry keeps its reason without the name.
+            val title = try { db.run { c -> c.query("SELECT remote_title FROM manga WHERE id = ?", id) { it.getString(1) }.firstOrNull() } } catch (e: CancellationException) { throw e } catch (e: Exception) { null }.orEmpty()
             val name = try { sourceName(source) } catch (e: CancellationException) { throw e } catch (e: Exception) { null }
             buildJsonObject { put("mangaId", id); put("title", title); put("source", name ?: source.toString()); put("kind", kind.name); put("message", message) }
         }
