@@ -537,7 +537,8 @@ class Browse(
         withContext(Dispatchers.IO) {
             val custom = customCover(covers, id)
             ownerOnlyDir(custom.parent)
-            val part = custom.resolveSibling("$id.part")
+            // Its own temporary file, so two sets at once never write into one.
+            val part = Files.createTempFile(custom.parent, "$id-", ".part")
             Files.write(part, bytes)
             dropCovers(id, custom = true)
             Files.move(part, custom, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
