@@ -84,9 +84,8 @@ test("turning FlareSolverr on also turns on the response fallback; off leaves it
   assert.equal(s.values.flareSolverrEnabled, true);
 });
 
-test("the server's WebView row saves kcefEnabled alone and promises no Chromium download", () => {
-  assert.deepEqual(S.savePayload(row("kcefEnabled"), false).body.settings, { kcefEnabled: false });
-  assert.equal(row("kcefEnabled").note, undefined, "core marks it unapplied; SettingsView adds that note");
+test("there is no server WebView row: miharchy-webview logs in to a source (#98)", () => {
+  assert.equal(S.ROWS.find((r) => r.key === "kcefEnabled" || /KCEF/.test(r.label || "")), undefined);
 });
 
 test("a failed request keeps the shown values and carries the error state", () => {
@@ -304,17 +303,17 @@ test("a meta row saves with meta.set", () => {
 });
 
 test("core's replies fill the values, and its unapplied rows stay across a failed save", () => {
-  let s = S.reduce(S.initial(), core(200, { settings: { globalUpdateInterval: 24, kcefEnabled: true }, unapplied: ["kcefEnabled"] }));
+  let s = S.reduce(S.initial(), core(200, { settings: { globalUpdateInterval: 24, excludeCompleted: true }, unapplied: ["excludeCompleted"] }));
   assert.equal(s.state, "ok");
   assert.equal(s.values.globalUpdateInterval, 24);
-  assert.deepEqual(s.unapplied, ["kcefEnabled"]);
+  assert.deepEqual(s.unapplied, ["excludeCompleted"]);
   s = S.reduce(s, core(200, { metas: [{ scope: "global", owner: 0, key: "miharchy.syncFolder", value: "/s" }] }));
   assert.equal(s.values.syncFolder, "/s");
-  assert.deepEqual(s.unapplied, ["kcefEnabled"], "a meta reply has no unapplied list");
+  assert.deepEqual(s.unapplied, ["excludeCompleted"], "a meta reply has no unapplied list");
   s = S.reduce(s, { type: "request" });
   s = S.reduce(s, { type: "response", reply: M.coreReply(0, "") });
   assert.equal(s.state, "down");
-  assert.deepEqual(s.unapplied, ["kcefEnabled"]);
+  assert.deepEqual(s.unapplied, ["excludeCompleted"]);
 });
 
 test("a value core refuses is the row's error, not the view's", () => {

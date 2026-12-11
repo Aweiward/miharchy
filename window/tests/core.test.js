@@ -198,7 +198,7 @@ test("on core, details come from the list with no request, and settings open on 
 // --- Browse on core ---
 
 const SOURCES = [
-  { id: "2499283573021220255", displayName: "MangaDex (EN)", name: "MangaDex", lang: "en", iconUrl: "https://raw.githubusercontent.com/k/icon.png", contentWarning: "MIXED", supportsLatest: true, isConfigurable: true },
+  { id: "2499283573021220255", displayName: "MangaDex (EN)", name: "MangaDex", lang: "en", iconUrl: "https://raw.githubusercontent.com/k/icon.png", contentWarning: "MIXED", supportsLatest: true, isConfigurable: true, baseUrl: "https://mangadex.org" },
   { id: "77", displayName: "Raw (JA)", name: "Raw", lang: "ja", iconUrl: null, contentWarning: "SAFE", supportsLatest: false, isConfigurable: false }
 ];
 
@@ -206,7 +206,7 @@ test("on core, the sources come from source.list and carry core", () => {
   assert.deepEqual(B.sourcesPayload(), { route: "source.list" });
   const s = B.sources(ok({ sources: SOURCES }), core, false, true);
   assert.equal(s.state, "ok");
-  assert.deepEqual(s.sources[0], { id: "2499283573021220255", name: "MangaDex (EN)", lang: "en", icon: "https://raw.githubusercontent.com/k/icon.png", warning: "MIXED", supportsLatest: true, configurable: true });
+  assert.deepEqual(s.sources[0], { id: "2499283573021220255", name: "MangaDex (EN)", lang: "en", icon: "https://raw.githubusercontent.com/k/icon.png", warning: "MIXED", supportsLatest: true, configurable: true, baseUrl: "https://mangadex.org" });
   assert.equal(B.sources(ok({ sources: SOURCES }), core, false, false).sources.length, 1, "the language rule holds");
 });
 
@@ -385,12 +385,13 @@ test("a WebView or Cloudflare failure names its cause in every view, and only on
   assert.equal(M.problem({ state: "ok", kind: "webview" }, "core.json"), null);
 });
 
-test("on core, a Cloudflare page says core cannot pass it yet", () => {
+test("on core, a Cloudflare or WebView page points to Open in WebView", () => {
   const n = B.notice({ state: "error", message: "x", kind: "cloudflare" }, "core.json");
+  assert.match(n.detail, /Press W on the source in Browse/);
   assert.match(n.detail, /FlareSolverr/);
   const w = B.notice({ state: "error", message: "x", kind: "webview" }, "core.json");
   assert.equal(w.title, "This source needs a WebView");
-  assert.match(w.detail, /#98/);
+  assert.match(w.detail, /Press W on the source in Browse/);
   assert.equal(B.notice({ state: "down" }, "core.json").title, "miharchy-core is not running");
 });
 

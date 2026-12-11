@@ -173,6 +173,8 @@ var commands = [
   // F, as on the Library: f is fullscreen everywhere.
   { id: "source.filters", title: "Filter this source", keys: ["F"], view: "source", hidden: true },
   { id: "source.settings", title: "Source settings", keys: ["S"], view: ["sources", "source"], hidden: true },
+  // Logs in or passes a challenge by hand in miharchy-webview (#98).
+  { id: "source.webview", title: "Open in WebView", keys: ["W"], view: ["sources", "source"], hidden: true },
   { id: "panel.up", title: "Previous row", keys: ["k", "Up"], view: ["source-filters", "source-settings"], hidden: true },
   { id: "panel.down", title: "Next row", keys: ["j", "Down"], view: ["source-filters", "source-settings"], hidden: true },
   { id: "panel.choose", title: "Change or open a row", keys: ["Enter", "Space"], view: ["source-filters", "source-settings"], hidden: true },

@@ -31,6 +31,8 @@ import kotlinx.serialization.json.put
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import yomi.host.Host
 import yomi.host.WebViewUnavailableException
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
@@ -113,6 +115,7 @@ class Browse(
             val accepted = call(buildJsonObject { put("op", "setSetting"); put("source", input.source()); put("key", input.text("key")); put("value", input["value"] ?: JsonNull) })
             buildJsonObject { put("accepted", accepted); put("settings", call(op("settings", input.source()))) }
         },
+        "source.setCookies" to { input -> setCookies(input) },
         "manga.get" to { input -> buildJsonObject { put("manga", detail(input.id("id"))) } },
         "manga.refresh" to { input -> refresh(input.id("id")) },
         "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
@@ -151,6 +154,26 @@ class Browse(
     /** Source 0 is the local folder (#374); the host has no such source. Its images never go through `download`, which deletes the file it returns. */
     private suspend fun call(req: JsonObject, seconds: Long = 120): JsonElement =
         if (req["source"]?.jsonPrimitive?.content == LOCAL_SOURCE) local.handle(req) else host.call(req, seconds)
+
+    /**
+     * What the WebView login (#98, `miharchy-webview`) brought back: [webCookies] for the site, and the user agent that
+     * earned them as the override for the site and its subdomains.
+     */
+    private suspend fun setCookies(input: JsonObject): JsonObject {
+        input.source()
+        val site = input.text("url").toHttpUrlOrNull() ?: throw ApiError(Kind.invalid, "url is an http or https address.")
+        val userAgent = input.text("userAgent").takeIf { it.isNotBlank() } ?: throw ApiError(Kind.invalid, "userAgent is empty.")
+        val cookies = (input["cookies"] as? JsonArray)?.map { it as? JsonObject ?: throw ApiError(Kind.invalid, "cookies holds objects.") }
+            ?: throw ApiError(Kind.invalid, "The request needs cookies, a list.")
+        val stored = webCookies(site, cookies)
+        // The host's setCookies parses each one against a URL on its own domain, so a login that went through
+        // auth.site.com keeps auth.site.com's host-only cookies there.
+        stored.groupBy { it.first }.forEach { (url, list) ->
+            host.call(buildJsonObject { put("op", "setCookies"); put("url", url); put("cookies", JsonArray(list.map { JsonPrimitive(it.second) })) })
+        }
+        host.call(buildJsonObject { put("op", "setUserAgent"); put("url", HttpUrl.Builder().scheme(site.scheme).host(site.topPrivateDomain() ?: site.host).build().toString()); put("userAgent", userAgent) })
+        return buildJsonObject { put("stored", stored.size) }
+    }
 
     private suspend fun listing(input: JsonObject, op: String): JsonObject {
         val source = input.source()
@@ -615,6 +638,28 @@ internal fun coverTag(covers: Path?, id: Long, url: String?): String? =
 internal fun coverRoute(tag: String?, id: Long): String? = tag?.let { if (it.startsWith(CUSTOM)) "/api/cover/$id?v=${it.removePrefix(CUSTOM)}" else "/api/cover/$id" }
 
 private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+
+/**
+ * The cookies of [site]'s registrable domain (site.com for www.site.com, so auth.site.com counts too) as
+ * (a URL on the cookie's own domain, its Set-Cookie value). A third party's cookie, or one okhttp refuses, is left out.
+ */
+internal fun webCookies(site: HttpUrl, cookies: List<JsonObject>): List<Pair<String, String>> {
+    val registrable = site.topPrivateDomain() ?: site.host
+    return cookies.mapNotNull { c ->
+        runCatching {
+            val raw = c.s("domain") ?: site.host
+            val domain = raw.trimStart('.').lowercase()
+            if (domain != registrable && !domain.endsWith(".$registrable")) return@mapNotNull null
+            val b = okhttp3.Cookie.Builder().name(c.s("name")!!).value(c.s("value")!!).path(c.s("path") ?: "/")
+            if (raw.startsWith(".")) b.domain(domain) else b.hostOnlyDomain(domain)
+            // No expires: a session cookie, which the host keeps for this core run only.
+            (c["expires"] as? JsonPrimitive)?.doubleOrNull?.let { b.expiresAt(it.toLong()) }
+            if ((c["secure"] as? JsonPrimitive)?.booleanOrNull == true) b.secure()
+            if ((c["httpOnly"] as? JsonPrimitive)?.booleanOrNull == true) b.httpOnly()
+            HttpUrl.Builder().scheme("https").host(domain).build().toString() to b.build().toString()
+        }.getOrNull()
+    }
+}
 
 private fun op(name: String, source: String) = buildJsonObject { put("op", name); put("source", source) }
 

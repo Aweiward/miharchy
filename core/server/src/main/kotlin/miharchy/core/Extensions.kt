@@ -138,6 +138,8 @@ class Extensions(private val db: Database, private val host: Host, private val d
                     put("name", s["name"]!!); put("lang", lang)
                     put("iconUrl", m.iconUrl); put("contentWarning", m.contentWarning)
                     put("supportsLatest", s["supportsLatest"]!!); put("isConfigurable", s["configurable"]!!)
+                    // Where Open in WebView goes (#98).
+                    s["baseUrl"]?.let { put("baseUrl", it) }
                 }
             }
         }

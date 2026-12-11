@@ -60,8 +60,6 @@ val SETTINGS: List<Setting> = listOf(
         Regex("^https?://\\S+$").matches(it.content)
     },
     bool("flareSolverrAsResponseFallback", false, applied = true),
-    // The host has no WebView.
-    bool("kcefEnabled", true, applied = false),
     // Suwayomi's rule: off, or at least 6 hours.
     Setting("globalUpdateInterval", JsonPrimitive(12), true, "0, or a number of hours of at least 6") { it.intOrNull.let { h -> h == 0 || h != null && h >= 6 } },
     bool("excludeUnreadChapters", true, applied = true),

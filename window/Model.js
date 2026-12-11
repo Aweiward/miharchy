@@ -250,11 +250,13 @@ function notice(connection, configPath, shown, narrowed) {
 }
 
 // What a failure says when core cannot reach the source at all, by core's
-// error kind. FlareSolverr (#361) passes many Cloudflare sites; ponytail: no WebView (#98)
-// in core yet.
+// error kind. FlareSolverr (#361) passes many Cloudflare sites; Open in
+// WebView (W on the source in Browse, #98) passes a challenge or a login by
+// hand. ponytail: core runs no WebView for a source's own scripts, so a
+// webview source loads only if the cookies are enough.
 var BLOCKED = {
-  cloudflare: { title: "This source sits behind Cloudflare", detail: "Turn FlareSolverr on in Setup or Settings. When it is on, it could not pass this site." },
-  webview: { title: "This source needs a WebView", detail: "miharchy-core has no WebView yet, so this source cannot load (#98)." }
+  cloudflare: { title: "This source sits behind Cloudflare", detail: "Press W on the source in Browse to pass the challenge in a WebView, or turn FlareSolverr on in Setup or Settings." },
+  webview: { title: "This source needs a WebView", detail: "Press W on the source in Browse to open it in a WebView and log in. miharchy-core runs no WebView of its own, so some sources still cannot load." }
 }
 
 // { title, detail } for a failed connection, null for "loading" and "ok".

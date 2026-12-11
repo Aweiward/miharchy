@@ -19,7 +19,8 @@ import java.util.zip.ZipOutputStream
 
 /** One host for the whole test JVM, as in core. Each test uses its own source ids. */
 object TestHost {
-    val host: Host by lazy { startHost(Files.createTempDirectory("test-host").toFile()) }
+    val dir: java.io.File by lazy { Files.createTempDirectory("test-host").toFile() }
+    val host: Host by lazy { startHost(dir) }
 }
 
 /** A local HTTP server. [handle] answers a path, or null for 404. */

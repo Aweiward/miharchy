@@ -46,7 +46,9 @@ function sources(reply, config, showNsfw, allLanguages) {
         icon: Model.coverUrl(config, n.iconUrl),
         warning: String(n.contentWarning || "SAFE"),
         supportsLatest: n.supportsLatest === true,
-        configurable: n.isConfigurable === true
+        configurable: n.isConfigurable === true,
+        // The site Open in WebView opens (#98); "" for the local source.
+        baseUrl: String(n.baseUrl || "")
       }
     })
   list.sort(function(a, b) { return a.name.localeCompare(b.name) })
@@ -197,6 +199,39 @@ function listing(source, mode, query, filters, filterCount) {
     message: "",
     kind: ""
   }
+}
+
+// Open in WebView (#98): Setup's "WebView login" step builds miharchy-webview here, under $HOME.
+var WEBVIEW_HELPER = ".local/share/miharchy/native/miharchy-webview"
+
+// The argv that opens url in miharchy-webview. Its output ends with the
+// helper's exit status on a line of its own, "missing" when it is not built,
+// because Process gives no order between its exit and the end of its output.
+function webviewCommand(url) {
+  return ["/bin/sh", "-c", "h=\"$HOME/" + WEBVIEW_HELPER + "\"\n[ -x \"$h\" ] || { printf '\\nmissing\\n'; exit 0; }\n\"$h\" \"$1\"\nprintf '\\n%s\\n' \"$?\"", "sh", url]
+}
+
+// webviewCommand's output -> { result: { url, userAgent, cookies } } or
+// { message } saying what went wrong.
+function webviewResult(text) {
+  var lines = String(text).replace(/\s+$/, "").split("\n")
+  var code = lines.pop()
+  if (code === "missing") return { message: "Open in WebView needs the WebView helper. Build it with the Setup step \"WebView login\"." }
+  // The helper prints one JSON line on stdout as the window closes; a whole
+  // one counts even if Qt's teardown failed after it.
+  var line = lines.filter(function(l) { return l.charAt(0) === "{" }).pop()
+  try {
+    var r = JSON.parse(line)
+    if (r && typeof r.userAgent === "string" && Array.isArray(r.cookies)) return { result: r }
+  } catch (e) {}
+  if (code !== "0") return { message: "The WebView helper stopped with status " + (/^\d+$/.test(code) ? code : "unknown") + "; no cookies were saved." + (code === "127" ? " Its Qt libraries may be missing: run the Setup step \"WebView login\" again." : "") }
+  return { message: "The WebView helper sent no cookies Miharchy can read." }
+}
+
+// The route that hands a WebView login to miharchy-core: the cookies and
+// the user agent that earned them, for the source's site.
+function setCookiesPayload(source, result) {
+  return { route: "source.setCookies", body: { source: source.id, url: source.baseUrl, userAgent: result.userAgent, cookies: result.cookies } }
 }
 
 // The payload for the next page, or null while a page is in flight, after
@@ -492,6 +527,10 @@ function notice(s, configPath, localFolder) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    WEBVIEW_HELPER: WEBVIEW_HELPER,
+    webviewCommand: webviewCommand,
+    webviewResult: webviewResult,
+    setCookiesPayload: setCookiesPayload,
     gridChanges: gridChanges,
     toChapters: toChapters,
     nearEnd: nearEnd,

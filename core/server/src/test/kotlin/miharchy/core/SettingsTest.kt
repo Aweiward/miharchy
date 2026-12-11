@@ -56,18 +56,16 @@ class SettingsTest {
         c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value", key, value)
     }
 
-    @Test fun `every server row reads its default, and core names the ones it does not act on`() = runBlocking {
+    @Test fun `every server row reads its default, and core acts on each one`() = runBlocking {
         Database(work.resolve("core.db")).use { db ->
             val reply = Settings(db, work.resolve("covers")).routes.call("settings.get")
             val s = reply.getValue("settings").jsonObject
-            assertEquals(22, s.size)
+            assertEquals(21, s.size)
             assertEquals(listOf("12", "true", "00:00", "14", ""), listOf("globalUpdateInterval", "excludeUnreadChapters", "backupTime", "backupTTL", "backupPath").map { s.getValue(it).jsonPrimitive.content })
             assertTrue(s.getValue("backupTime").jsonPrimitive.isString)
             assertFalse(s.getValue("backupTTL").jsonPrimitive.isString)
-            assertEquals(
-                listOf("kcefEnabled"),
-                reply.getValue("unapplied").jsonArray.map { it.jsonPrimitive.content },
-            )
+            assertEquals(emptyList(), reply.getValue("unapplied").jsonArray.map { it.jsonPrimitive.content })
+            assertFalse("kcefEnabled" in s, "the WebView is miharchy-webview's (#98), not a core setting")
         }
     }
 
