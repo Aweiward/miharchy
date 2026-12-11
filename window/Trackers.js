@@ -23,8 +23,19 @@ function initial() {
   return { state: "loading", message: "", list: [], login: null, error: "" }
 }
 
+// An enhanced tracker (Komga, Kavita, #439) has no account: Enter turns it
+// on or off. sourceIds: its sources that are installed.
 function toTracker(n) {
-  return { id: n.id, name: String(n.name), loggedIn: n.isLoggedIn === true, authUrl: n.authUrl ? String(n.authUrl) : "" }
+  return {
+    id: n.id, name: String(n.name), loggedIn: n.isLoggedIn === true, authUrl: n.authUrl ? String(n.authUrl) : "",
+    enhanced: n.enhanced === true, sourceIds: (n.sourceIds || []).map(String)
+  }
+}
+
+// Settings lists an enhanced tracker only once one of its sources is
+// installed, as Mihon does, or while it is on, so it can be turned off.
+function listed(t) {
+  return !t.enhanced || t.loggedIn || t.sourceIds.length > 0
 }
 
 function listPayload() {
@@ -55,10 +66,10 @@ function callbackError(text, authUrl) {
 function begin(s, i) {
   var t = s.list[i]
   if (!t || s.login) return s
-  var oauth = t.authUrl !== ""
+  var oauth = !t.enhanced && t.authUrl !== ""
   return copy(s, { error: "", login: {
-    trackerId: t.id, name: t.name, oauth: oauth, logout: t.loggedIn,
-    step: t.loggedIn ? "logout" : oauth ? "link" : "username",
+    trackerId: t.id, name: t.name, oauth: oauth, enhanced: t.enhanced, logout: t.loggedIn,
+    step: t.loggedIn ? "logout" : t.enhanced ? "send" : oauth ? "link" : "username",
     url: "", callback: "", username: "", password: "", error: ""
   } })
 }
@@ -70,6 +81,7 @@ function loginPayload(s) {
   if (l.step === "link") return { route: "tracker.list" }
   if (l.step === "logout") return { route: "tracker.logout", body: { trackerId: l.trackerId } }
   if (l.step !== "send") return null
+  if (l.enhanced) return { route: "tracker.login", body: { trackerId: l.trackerId } }
   if (l.oauth) return { route: "tracker.login", body: { trackerId: l.trackerId, callbackUrl: l.callback } }
   return { route: "tracker.login", body: { trackerId: l.trackerId, username: l.username, password: l.password } }
 }
@@ -98,7 +110,7 @@ function reduce(s, event) {
       return copy(s, { state: "loading", message: "" })
     case "list":
       if (event.reply.state !== "ok") return copy(s, { state: event.reply.state, message: event.reply.message })
-      return copy(s, { state: "ok", message: "", list: (event.reply.data.trackers || []).map(toTracker) })
+      return copy(s, { state: "ok", message: "", list: (event.reply.data.trackers || []).map(toTracker).filter(listed) })
     case "sent":
       if (!l) return s
       return copy(s, { login: copy(l, { step: l.step === "link" ? "linking" : "sending" }) })
@@ -129,7 +141,8 @@ function reduce(s, event) {
       if (!l) return s
       if (event.reply.state !== "ok") {
         var why = event.reply.message || event.reply.state
-        if (l.logout) return copy(s, { login: null, error: "Could not log out of " + l.name + ": " + why })
+        if (l.logout) return copy(s, { login: null, error: "Could not " + (l.enhanced ? "turn off " : "log out of ") + l.name + ": " + why })
+        if (l.enhanced) return copy(s, { login: null, error: "Could not turn on " + l.name + ": " + why })
         // Core's refusal already names the tracker and ends in a full stop.
         var refused = String(why).indexOf(l.name) === 0 ? String(why).replace(/\.$/, "") : l.name + " did not accept the login: " + why
         return copy(s, { login: retry(l, refused + (l.oauth ? ". Press Esc, then Enter for a fresh link." : "")) })
@@ -146,6 +159,7 @@ function reduce(s, event) {
 function status(s, i) {
   var t = s.list[i]
   var l = s.login && s.login.trackerId === t.id ? s.login : null
+  if (t.enhanced) return l ? (l.logout ? "turning off" : "turning on") : t.loggedIn ? "on" : "off"
   if (l && (l.step === "link" || l.step === "linking")) return "opening the browser"
   if (l && l.step === "logout") return "logging out"
   if (l && (l.step === "send" || l.step === "sending")) return t.loggedIn ? "logging out" : "logging in"
@@ -177,8 +191,8 @@ function note(s) {
 // value }], cursor }. busy: a write is in flight. refreshing: track.refresh
 // is reading the tracks from the trackers; no write starts meanwhile, so its
 // reply never covers a newer write's.
-function panel(mangaId, title) {
-  return { mangaId: mangaId, title: String(title || ""), state: "loading", message: "", rows: [], cursor: 0, mode: "list", pick: null, busy: false, refreshing: false, error: "" }
+function panel(mangaId, title, sourceId) {
+  return { mangaId: mangaId, title: String(title || ""), sourceId: String(sourceId || ""), state: "loading", message: "", rows: [], cursor: 0, mode: "list", pick: null, busy: false, refreshing: false, error: "" }
 }
 
 // The panel's data: done(reply), whose data { trackers: { nodes }, manga: {
@@ -226,16 +240,19 @@ function parseDate(text) {
   return { ms: ms }
 }
 
-function toRows(data) {
+// sourceId: the manga's. An enhanced tracker shows only on a manga of one
+// of its sources, unless it already holds a track.
+function toRows(data, sourceId) {
   var records = {}
   ;((data.manga && data.manga.trackRecords && data.manga.trackRecords.nodes) || []).forEach(function(n) { records[n.trackerId] = toRecord(n) })
   return ((data.trackers && data.trackers.nodes) || []).filter(function(t) {
-    return t.isLoggedIn === true || records[t.id]
+    if (records[t.id]) return true
+    return t.isLoggedIn === true && (t.enhanced !== true || (t.sourceIds || []).map(String).indexOf(String(sourceId)) !== -1)
   }).map(function(t) {
     return {
       tracker: {
         id: t.id, name: String(t.name), loggedIn: t.isLoggedIn === true, statuses: t.statuses || [], scores: t.scores || [],
-        dates: t.supportsReadingDates === true, privacy: t.supportsPrivateTracking === true
+        dates: t.supportsReadingDates === true, privacy: t.supportsPrivateTracking === true, enhanced: t.enhanced === true
       },
       record: records[t.id] || null
     }
@@ -253,7 +270,7 @@ function statusName(tracker, value) {
 
 // What a row shows right of the tracker's name.
 function summary(row) {
-  if (!row.tracker.loggedIn) return "log in under Settings to change it"
+  if (!row.tracker.loggedIn) return row.tracker.enhanced ? "turn it on under Settings to change it" : "log in under Settings to change it"
   var r = row.record
   if (!r) return "not tracked"
   var parts = [statusName(row.tracker, r.status), number(r.read) + " / " + (r.total || "?") + " chapters"]
@@ -308,7 +325,7 @@ function act(p, event) {
   switch (event.type) {
     case "loaded":
       if (event.reply.state !== "ok") return stay(copy(p, { state: event.reply.state, message: event.reply.message }))
-      var rows = toRows(event.reply.data)
+      var rows = toRows(event.reply.data, p.sourceId)
       var loaded = copy(p, { state: "ok", message: "", rows: rows, cursor: Math.max(0, Math.min(rows.length - 1, p.cursor)) })
       // The stored tracks show at once; the trackers' own values follow.
       if (!rows.some(function(x) { return x.tracker.loggedIn && x.record })) return stay(loaded)
@@ -343,10 +360,12 @@ function act(p, event) {
       }))
   }
   if (p.busy || p.refreshing || !row) return stay(p)
-  if (!row.tracker.loggedIn) return stay(copy(p, { error: "Log in to " + row.tracker.name + " under Settings first." }))
+  if (!row.tracker.loggedIn) return stay(copy(p, { error: (row.tracker.enhanced ? "Turn on " : "Log in to ") + row.tracker.name + " under Settings first." }))
   var r = row.record
   switch (event.type) {
     case "search":
+      // An enhanced tracker finds the manga on its source's server itself.
+      if (row.tracker.enhanced) return write(p, { route: "track.bind", body: { mangaId: p.mangaId, trackerId: row.tracker.id } })
       return stay(copy(p, { mode: "query", error: "" }))
     case "query":
       var q = String(event.text).trim()
@@ -417,6 +436,12 @@ function fieldStart(p) {
   return p.title
 }
 
+// Whether a turned-on enhanced tracker sits in the panel: its refresh and
+// bind can mark the manga's chapters read, so the detail reads them again.
+function marksChapters(p) {
+  return !!p && p.rows.some(function(x) { return x.tracker.enhanced && x.tracker.loggedIn })
+}
+
 // The tracker's page for the track under the cursor, or "". Mihon offers
 // it on a logged-out tracker's track too.
 function link(p) {
@@ -442,6 +467,7 @@ if (typeof module !== "undefined") {
     act: act,
     fieldStart: fieldStart,
     link: link,
+    marksChapters: marksChapters,
     parseDate: parseDate
   }
 }

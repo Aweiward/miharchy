@@ -1060,6 +1060,7 @@ Scope {
           active: mangaDetail.open
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
+          onChaptersChanged: mangaDetail.reload()
         }
 
         MigrateView {

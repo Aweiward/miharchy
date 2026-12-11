@@ -21,7 +21,13 @@ private val SCOPES = setOf("global", "manga", "category")
  * The library state (#366): which manga are in the library, categories and their order, read, bookmark and last
  * page per chapter, History, and metas. Lists are plain arrays and counts are `<name>Count` (ADR 0010).
  */
-class Library(private val db: Database, private val extensions: Extensions, private val covers: java.nio.file.Path? = null) {
+class Library(
+    private val db: Database,
+    private val extensions: Extensions,
+    private val covers: java.nio.file.Path? = null,
+    /** The manga a `manga.update` just added to the library, after its save. */
+    private val added: (List<Long>) -> Unit = {},
+) {
     val routes: Map<String, Route> = mapOf(
         "library.list" to { _ -> list() },
         "manga.update" to { input -> updateMangas(input) },
@@ -118,6 +124,7 @@ class Library(private val db: Database, private val extensions: Extensions, priv
         val clear = (input["clearCategories"] as? JsonPrimitive)?.booleanOrNull == true
         val add = if ("addToCategories" in input) input.longs("addToCategories").filter { it != 0L } else emptyList()
         val remove = if ("removeFromCategories" in input) input.longs("removeFromCategories") else emptyList()
+        val fresh = mutableListOf<Long>()
         return db.run { c ->
             c.transaction {
                 requireMangas(c, ids)
@@ -125,7 +132,7 @@ class Library(private val db: Database, private val extensions: Extensions, priv
                 (add - known).firstOrNull()?.let { throw ApiError(Kind.notFound, "There is no category $it.") }
                 val now = System.currentTimeMillis()
                 for (id in ids) {
-                    if (inLibrary == true) c.update("UPDATE manga SET user_favorite_at = coalesce(user_favorite_at, ?) WHERE id = ?", now, id)
+                    if (inLibrary == true && c.update("UPDATE manga SET user_favorite_at = ? WHERE id = ? AND user_favorite_at IS NULL", now, id) > 0) fresh += id
                     if (inLibrary == false) c.update("UPDATE manga SET user_favorite_at = NULL WHERE id = ?", id)
                     if (clear) c.update("DELETE FROM manga_category WHERE manga_id = ?", id)
                     for (cat in remove) c.update("DELETE FROM manga_category WHERE manga_id = ? AND category_id = ?", id, cat)
@@ -137,7 +144,7 @@ class Library(private val db: Database, private val extensions: Extensions, priv
                     put("mangas", JsonArray(ids.map { id -> buildJsonObject { put("id", id); put("inLibrary", favorite[id]!!); put("categories", cats[id]!!) } }))
                 }
             }
-        }
+        }.also { if (fresh.isNotEmpty()) added(fresh.toList()) }
     }
 
     /** `isRead`, `isBookmarked` and `lastPageRead` for many chapters. Saving a page stamps History, as on Suwayomi. */

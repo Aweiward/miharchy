@@ -377,3 +377,65 @@ test("a failed refresh keeps the stored tracks and says which tracker failed", (
   assert.equal(T.summary(none.rows[0]), "Reading   12 / 380 chapters   score 8");
   assert.match(none.error, /^Could not refresh from the trackers: /);
 });
+
+// --- enhanced trackers: Komga and Kavita (#439) ---
+
+const komga = (o) => Object.assign({ id: 6, name: "Komga", isLoggedIn: false, authUrl: null, enhanced: true, sourceIds: ["111"], statuses: [{ value: 1, name: "Unread" }, { value: 2, name: "Reading" }, { value: 3, name: "Completed" }], scores: [] }, o);
+const kavita = (o) => Object.assign(komga({ id: 8, name: "Kavita", sourceIds: [] }), o);
+
+test("Settings lists an enhanced tracker once its source is installed, or while it is on", () => {
+  const s = listed(nodes.concat([komga(), kavita()]));
+  assert.equal(at(s, "Komga"), 6);
+  assert.equal(at(s, "Kavita"), -1, "no Kavita source installed");
+  assert.equal(T.status(s, at(s, "Komga")), "off");
+  const on = listed([kavita({ isLoggedIn: true })]);
+  assert.equal(T.status(on, 0), "on", "a tracker that is on stays listed, so it can be turned off");
+});
+
+test("Enter turns an enhanced tracker on with no login field, and off again", () => {
+  let s = T.begin(listed([komga()]), 0);
+  assert.equal(T.editing(s), false);
+  assert.deepEqual(T.loginPayload(s), { route: "tracker.login", body: { trackerId: 6 } });
+  s = T.reduce(s, { type: "sent" });
+  assert.equal(T.status(s, 0), "turning on");
+  s = T.reduce(s, { type: "reply", reply: ok({ tracker: komga({ isLoggedIn: true }) }) });
+  assert.equal(s.login, null);
+  assert.equal(T.status(s, 0), "on");
+  s = T.begin(s, 0);
+  assert.deepEqual(T.loginPayload(s), { route: "tracker.logout", body: { trackerId: 6 } });
+  const failed = T.reduce(T.begin(listed([komga()]), 0), { type: "reply", reply: err("Komga is busy.") });
+  assert.equal(failed.login, null, "a failure opens no password field");
+  assert.equal(T.note(failed), "Could not turn on Komga: Komga is busy.");
+});
+
+const enhancedPanel = (sourceId, records, trackers) => {
+  let out;
+  T.panelLoad((payload, done) => done(payload.route === "tracker.list" ? ok({ trackers }) : ok({ tracks: records })), T.panel(5, "Blame!", sourceId), (r) => { out = r; });
+  return T.act(T.panel(5, "Blame!", sourceId), { type: "loaded", reply: out });
+};
+
+test("the panel shows an enhanced tracker only on a manga of its own source", () => {
+  const trackers = [trackersNode(2, "AniList", true), komga({ isLoggedIn: true }), kavita({ isLoggedIn: true, sourceIds: ["222"] })];
+  assert.deepEqual(enhancedPanel("111", [], trackers).panel.rows.map((r) => r.tracker.name), ["AniList", "Komga"]);
+  assert.deepEqual(enhancedPanel("999", [], trackers).panel.rows.map((r) => r.tracker.name), ["AniList"]);
+  // A track it already holds still shows, as for any tracker.
+  const held = enhancedPanel("999", [record({ id: 50, trackerId: 8, title: "Vagabond" })], trackers).panel;
+  assert.deepEqual(held.rows.map((r) => r.tracker.name), ["AniList", "Kavita"]);
+  const off = enhancedPanel("111", [record({ id: 51, trackerId: 6 })], [komga()]).panel;
+  assert.equal(T.summary(off.rows[0]), "turn it on under Settings to change it");
+  assert.equal(run(off, { type: "search" }).panel.error, "Turn on Komga under Settings first.");
+  assert.equal(T.marksChapters(off), false);
+});
+
+test("Enter on an enhanced tracker binds the manga with no search", () => {
+  const loaded = enhancedPanel("111", [], [komga({ isLoggedIn: true })]);
+  assert.equal(loaded.payload, null, "no track yet, so no refresh");
+  assert.equal(T.marksChapters(loaded.panel), true);
+  const r = run(loaded.panel, { type: "search" });
+  assert.equal(r.panel.mode, "list", "no search field");
+  assert.deepEqual(r.payload, { route: "track.bind", body: { mangaId: 5, trackerId: 6 } });
+  const p = run(r.panel, { type: "written", trackerId: 6, reply: ok({ track: record({ trackerId: 6, status: 2, lastChapterRead: 2, totalChapters: 5, displayScore: "" }) }) }).panel;
+  assert.equal(T.summary(p.rows[0]), "Reading   2 / 5 chapters");
+  const failed = run(r.panel, { type: "written", trackerId: 6, reply: err("Komga: No Komga source is set up for this manga's server.") }).panel;
+  assert.equal(failed.error, "Komga: No Komga source is set up for this manga's server.");
+});

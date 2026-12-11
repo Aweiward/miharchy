@@ -34,6 +34,8 @@ Rectangle {
 
   signal key(var event)
   signal editEnded()
+  // An enhanced tracker's refresh or bind may have marked chapters read.
+  signal chaptersChanged()
 
   visible: open
   color: Qt.alpha(theme.panel, 1)
@@ -50,14 +52,16 @@ Rectangle {
 
   function show(manga) {
     if (!manga || !config) return
-    panel = Trackers.panel(manga.id, manga.title)
+    panel = Trackers.panel(manga.id, manga.title, manga.sourceId)
     var seq = ++loadSeq
     Trackers.panelLoad(send, panel, function(reply) {
       if (seq !== view.loadSeq || !view.panel) return
       var r = Trackers.act(view.panel, { type: "loaded", reply: reply })
       view.panel = r.panel
       if (r.payload) view.send(r.payload, function(fresh) {
-        if (seq === view.loadSeq && view.panel) view.panel = Trackers.act(view.panel, { type: "refreshed", reply: fresh }).panel
+        if (seq !== view.loadSeq || !view.panel) return
+        view.panel = Trackers.act(view.panel, { type: "refreshed", reply: fresh }).panel
+        if (fresh.state === "ok" && Trackers.marksChapters(view.panel)) view.chaptersChanged()
       })
     })
   }
@@ -79,6 +83,7 @@ Rectangle {
     send(r.payload, function(reply) {
       if (!view.panel || view.panel.mangaId !== mangaId) return
       view.panel = Trackers.act(view.panel, { type: answer, trackerId: row.tracker.id, reply: reply }).panel
+      if (reply.state === "ok" && row.tracker.enhanced && r.payload.route === "track.bind") view.chaptersChanged()
     })
   }
 

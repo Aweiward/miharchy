@@ -1,10 +1,12 @@
 package miharchy.core
 
 import eu.kanade.tachiyomi.data.track.BaseTracker
+import eu.kanade.tachiyomi.data.track.EnhancedTracker
 import eu.kanade.tachiyomi.data.track.TrackerPrefs
 import eu.kanade.tachiyomi.data.track.model.Track
 import eu.kanade.tachiyomi.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.HttpException
+import eu.kanade.tachiyomi.source.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -57,7 +59,7 @@ class TrackerStore(private val db: Database) {
  * Trackers (#371, ADR 0010): logins, searches, a manga's tracks, and progress pushes, as Suwayomi's `Track.kt`
  * does them with Mihon's tracker clients. A track's reply keeps Suwayomi's TrackRecord fields; dates are in ms.
  */
-class Trackers(private val db: Database, trackers: List<BaseTracker>) {
+class Trackers(private val db: Database, trackers: List<BaseTracker>, private val sources: () -> Collection<Source> = { emptyList() }) {
     private val byId = trackers.associateBy { it.id }
     // One login, logout or token use at a time per tracker, so a refresh never races another.
     private val locks = byId.mapValues { Mutex() }
@@ -132,6 +134,10 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
         put("statuses", JsonArray(t.getStatusList().map { s -> buildJsonObject { put("value", s); put("name", t.getStatus(s)) } }))
         put("supportsReadingDates", t.supportsReadingDates)
         put("supportsPrivateTracking", t.supportsPrivateTracking)
+        // An enhanced tracker (Komga, Kavita) has no account: it turns on with no login and tracks only manga of its
+        // own source, which it finds with no search. sourceIds: those of its sources that are installed.
+        put("enhanced", t is EnhancedTracker)
+        if (t is EnhancedTracker) put("sourceIds", JsonArray(sources().filter(t::accept).map { JsonPrimitive(it.id.toString()) }))
     }
 
     /**
@@ -140,6 +146,11 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
      */
     private suspend fun login(input: JsonObject): JsonObject {
         val t = tracker(input)
+        // `{ trackerId }` alone turns an enhanced tracker on: the source's own settings hold its server and login.
+        if (t is EnhancedTracker) {
+            locks.getValue(t.id).withLock { t.loginNoop() }
+            return buildJsonObject { put("tracker", trackerJson(t)) }
+        }
         val callback = input.text("callbackUrl")
         val username = input.text("username")
         val password = input.text("password")
@@ -186,6 +197,7 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
         if ("recordId" in input) return copy(input.long("mangaId"), input.long("recordId"))
         val t = loggedIn(input.long("trackerId"))
         val mangaId = input.long("mangaId")
+        if (t is EnhancedTracker && "remoteId" !in input) return buildJsonObject { put("track", recordJson(bindEnhanced(t, mangaId))) }
         val remoteId = input.long("remoteId")
         if (db.run { c -> c.query("SELECT 1 FROM manga WHERE id = ?", mangaId) { 1 } }.isEmpty()) throw ApiError(Kind.notFound, "There is no manga $mangaId.")
         val known = synchronized(found) { found[t.id to remoteId] }
@@ -209,6 +221,76 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
             chapter?.let { put("lastChapterRead", it) }
             start?.let { put("startDate", it) }
         })
+    }
+
+    /**
+     * Mihon's `bindEnhancedTrackers`, on adding manga to the library: each turned-on enhanced tracker that takes the
+     * manga's source binds it with no search. A failure is logged, as Mihon does, and the manga stays in the library.
+     */
+    suspend fun bindEnhanced(mangaIds: List<Long>) {
+        for (mangaId in mangaIds.distinct()) {
+            val source = mangaSource(mangaId)?.first ?: continue
+            for (t in byId.values) {
+                if (t !is EnhancedTracker || !t.isLoggedIn || !t.accept(source)) continue
+                try {
+                    bindEnhanced(t, mangaId)
+                } catch (e: ApiError) {
+                    System.err.println("miharchy-core: ${t.name} did not bind manga $mangaId: ${e.message}")
+                }
+            }
+        }
+    }
+
+    /** The manga's loaded source, or null when it is not installed, and the manga's URL; null with no such manga. */
+    private suspend fun mangaSource(mangaId: Long): Pair<Source?, String>? {
+        val (sourceId, url) = db.run { c -> c.query("SELECT source_id, remote_url FROM manga WHERE id = ?", mangaId) { it.getLong(1) to it.getString(2) }.firstOrNull() } ?: return null
+        return sources().firstOrNull { it.id == sourceId } to url
+    }
+
+    /** An enhanced tracker finds the manga by its URL on its source's server; then the chapters and the server catch up. */
+    private suspend fun bindEnhanced(t: BaseTracker, mangaId: Long): Track {
+        val (source, url) = mangaSource(mangaId) ?: throw ApiError(Kind.notFound, "There is no manga $mangaId.")
+        if (source == null || !(t as EnhancedTracker).accept(source)) throw ApiError(Kind.invalid, "${t.name} tracks only manga from a ${t.name} source.")
+        return locked(t) {
+            val found = t.match(url)
+            val track = Track.create(t.id).apply {
+                manga_id = mangaId
+                remote_id = found.remote_id
+                title = found.title
+                total_chapters = found.total_chapters
+                tracking_url = found.tracking_url
+                copyPersonalFrom(found)
+                score = 0.0
+            }
+            t.bind(track)
+            save(track)
+            catchUp(t, track)
+            track
+        }
+    }
+
+    /**
+     * Mihon's `SyncChapterProgressWithTrack`, under the tracker's lock: the chapters up to the server's last read one are
+     * marked read, and when the chapters read here in a row from the first go further, the server takes that number.
+     */
+    private suspend fun catchUp(t: BaseTracker, track: Track) {
+        val chapters = db.run { c ->
+            c.query("SELECT id, remote_chapter_number, user_read FROM chapter WHERE manga_id = ? AND remote_chapter_number >= 0 ORDER BY remote_chapter_number", track.manga_id) {
+                Triple(it.getLong(1), it.getDouble(2), it.getInt(3) == 1)
+            }
+        }
+        val unread = chapters.filter { (_, number, read) -> number <= track.last_chapter_read && !read }.map { listOf(it.first) }
+        val localLast = chapters.takeWhile { it.third }.lastOrNull()?.second ?: 0.0
+        if (localLast > track.last_chapter_read) {
+            track.last_chapter_read = localLast
+            t.update(track)
+        }
+        db.run { c ->
+            c.transaction {
+                if (unread.isNotEmpty()) c.batch("UPDATE chapter SET user_read = 1 WHERE id = ?", unread)
+                c.update("UPDATE manga_track SET last_chapter_read = ?, status = ? WHERE id = ?", track.last_chapter_read, track.status, track.id)
+            }
+        }
     }
 
     /**
@@ -298,7 +380,8 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
     /**
      * Mihon's `RefreshTracks` (#438): each track of each manga on a logged-in tracker takes the tracker's own status,
      * score, chapters read and dates. It writes the track only, never a chapter's read state, so a tracker that is ahead
-     * changes nothing the user read. A failed track is reported and the rest go on.
+     * changes nothing the user read; an enhanced tracker's server is the exception, and its read chapters mark the
+     * chapters read here ([catchUp]). A failed track is reported and the rest go on.
      */
     suspend fun refresh(mangaIds: List<Long>): JsonObject {
         val failed = mutableListOf<JsonObject>()
@@ -307,10 +390,10 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
             try {
                 // Read, refreshed and written under the tracker's lock, so a track.update's call never lands between.
                 locked(t) {
-                    val fresh = db.run { c -> c.query("$SELECT WHERE id = ?", track.id, map = ::row).firstOrNull() } ?: return@locked 0
+                    val fresh = db.run { c -> c.query("$SELECT WHERE id = ?", track.id, map = ::row).firstOrNull() } ?: return@locked
                     t.refresh(fresh)
                     // UPDATE, never an insert: a track unbound meanwhile stays unbound.
-                    db.run { c ->
+                    val written = db.run { c ->
                         c.update(
                             """UPDATE manga_track SET remote_id = ?, remote_url = ?, library_id = ?, title = ?, last_chapter_read = ?, total_chapters = ?,
                                  status = ?, score = ?, start_date = ?, finish_date = ?, private = ? WHERE id = ?""",
@@ -318,6 +401,7 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
                             fresh.status, fresh.score, fresh.started_reading_date, fresh.finished_reading_date, if (fresh.private) 1 else 0, fresh.id,
                         )
                     }
+                    if (written > 0 && t is EnhancedTracker) catchUp(t, fresh)
                 }
             } catch (e: ApiError) {
                 failed += buildJsonObject { put("recordId", track.id); put("kind", e.kind.name); put("message", e.message) }

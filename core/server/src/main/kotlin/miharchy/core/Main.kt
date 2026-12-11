@@ -4,7 +4,9 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
 import eu.kanade.tachiyomi.data.track.bangumi.Bangumi
+import eu.kanade.tachiyomi.data.track.kavita.Kavita
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
+import eu.kanade.tachiyomi.data.track.komga.Komga
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 import eu.kanade.tachiyomi.data.track.mangaupdates.MangaUpdates
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeList
@@ -50,16 +52,19 @@ fun main() {
     val browse = Browse(db, host, extensions, data.resolve("covers"), folder, local)
     val quiet = Quiet()
     CoroutineScope(Dispatchers.IO).launch { browse.shrinkCovers(quiet::await) }
-    val library = Library(db, extensions, data.resolve("covers"))
-    val downloads = Downloads(db, browse, extensions, folder)
-    browse.autoDownload = downloads::auto
     val trackerStore = TrackerStore(db)
     val http = okhttp3.OkHttpClient()
+    val sources = { host.loaded }
     val clients = listOf(
         MyAnimeList(http, trackerStore.of(1)), Anilist(http, trackerStore.of(2)), Kitsu(http, trackerStore.of(3)), Shikimori(http, trackerStore.of(4)),
-        Bangumi(http, trackerStore.of(5)), MangaUpdates(http, trackerStore.of(7)), MangaBaka(http, trackerStore.of(11)),
+        Bangumi(http, trackerStore.of(5)), Komga(http, trackerStore.of(6), sources), MangaUpdates(http, trackerStore.of(7)),
+        Kavita(http, trackerStore.of(8), sources), MangaBaka(http, trackerStore.of(11)),
     )
-    val trackers = Trackers(db, clients)
+    val trackers = Trackers(db, clients, sources)
+    // Komga and Kavita bind a manga added to the library (Mihon's bindEnhancedTrackers); the reply never waits for them.
+    val library = Library(db, extensions, data.resolve("covers")) { ids -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) } }
+    val downloads = Downloads(db, browse, extensions, folder)
+    browse.autoDownload = downloads::auto
     val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->
         extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
     }, refreshTracks = { id ->
