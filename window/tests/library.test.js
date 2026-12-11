@@ -23,7 +23,8 @@ test("the defaults sort by title ascending with every filter off", () => {
     librarySort: "title", librarySortDirection: "asc", libraryDisplay: "grid",
     libraryFilterDownloaded: "off", libraryFilterUnread: "off", libraryFilterStarted: "off",
     libraryFilterBookmarked: "off", libraryFilterCompleted: "off", libraryFilterTracked: "off",
-    libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off"
+    libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off",
+    libraryPerCategorySort: "off", libraryAllSort: "", libraryAllSortDirection: ""
   });
   assert.deepEqual(ids(L.apply(shelf, prefs(), "")), [2, 1, 3, 4], "title ignores case");
 });
@@ -82,7 +83,7 @@ test("the panel lists the filters, then the sorts, then the display modes, with 
   const rows = L.rows(prefs({ libraryFilterUnread: "exclude", librarySort: "added", librarySortDirection: "desc" }));
   assert.deepEqual(rows.map((r) => r.label), ["Downloaded", "Unread", "Started", "Bookmarked", "Completed", "Tracked",
     "Title", "Total chapters", "Last read", "Last update", "Unread count", "Latest chapter", "Date added", "Cover grid", "List",
-    "Downloaded chapters", "Language", "Number of items"]);
+    "Downloaded chapters", "Language", "Number of items", "Sort per category"]);
   assert.deepEqual(rows.filter((r) => r.kind === "display").map((r) => r.state), ["picked", "unpicked"]);
   assert.deepEqual(rows.filter((r) => r.kind === "filter").map((r) => r.state), ["off", "exclude", "off", "off", "off", "off"]);
   assert.deepEqual(rows.filter((r) => r.kind === "sort").map((r) => r.state), ["", "", "", "", "", "", "desc"]);
@@ -340,4 +341,85 @@ test("the categories panel opens on the targets, moves inside its rows, and its 
   assert.equal(L.reduce(state({ pickCursor: 0 }), { type: "pickMove", by: -1, count: 3 }).pickCursor, 0);
   assert.equal(L.reduce(state(), { type: "pickPoint", index: 2 }).pickCursor, 2);
   assert.deepEqual(L.reduce(state({ pickIds: [1], pickCursor: 1, selected: [1] }), { type: "pickClose" }), state({ pickCursor: 1 }));
+});
+
+// Per-category sort (#443): a category's sort in its meta, All's in prefs.
+const ALL = -1;
+const catSort = (sort, dir) => ({ "miharchy.librarySort": sort, "miharchy.librarySortDirection": dir });
+const sortRow = (p, id) => L.rows(p).find((r) => r.kind === "sort" && r.id === id);
+
+test("with sort per category off, every tab shows the library sort, whatever a category stores", () => {
+  const p = prefs({ librarySort: "added", librarySortDirection: "desc", libraryAllSort: "unread", libraryAllSortDirection: "asc" });
+  assert.equal(L.tabPrefs(p, 4, catSort("unread", "asc")), p);
+  assert.equal(L.tabPrefs(p, ALL, undefined), p);
+  assert.deepEqual(L.save(p, sortRow(p, "title"), 4), { prefs: [{ key: "librarySort", value: "title" }] }, "a sort change goes to the library sort");
+});
+
+test("with sort per category on, each tab sorts by its own sort and direction", () => {
+  const p = prefs({ libraryPerCategorySort: "on", librarySort: "title", libraryAllSort: "added", libraryAllSortDirection: "desc" });
+  const a = L.tabPrefs(p, 4, catSort("unread", "desc"));
+  const b = L.tabPrefs(p, 5, catSort("total", "asc"));
+  assert.deepEqual([a.librarySort, a.librarySortDirection], ["unread", "desc"]);
+  assert.deepEqual([b.librarySort, b.librarySortDirection], ["total", "asc"]);
+  assert.deepEqual(ids(L.sorted(shelf, a)), [3, 1, 4, 2], "unread count descending, none unread last");
+  assert.deepEqual(ids(L.sorted(shelf, b)), [2, 4, 1, 3]);
+  assert.deepEqual(ids(L.sorted(shelf, L.tabPrefs(p, ALL, undefined))), [4, 1, 3, 2], "All keeps its own sort");
+  assert.equal(L.tabPrefs(p, 4, catSort("unread", "desc")).libraryFilterUnread, "off", "filters stay the library's");
+  assert.equal(L.summary(a, ""), "unread count ↓");
+  assert.equal(sortRow(a, "unread").state, "desc");
+  assert.equal(sortRow(a, "title").state, "");
+});
+
+test("a tab with no valid sort of its own, or a deleted or unknown category, falls back to the library sort", () => {
+  const p = prefs({ libraryPerCategorySort: "on", librarySort: "added", librarySortDirection: "desc" });
+  assert.equal(L.tabPrefs(p, 9, undefined), p, "unknown category");
+  assert.equal(L.tabPrefs(p, 4, {}), p, "no sort yet");
+  assert.equal(L.tabPrefs(p, 4, catSort("random", "asc")), p, "a sort Miharchy lacks");
+  assert.equal(L.tabPrefs(p, 4, catSort("title", "sideways")), p, "a bad direction");
+  assert.equal(L.tabPrefs(p, 4, { "miharchy.librarySort": "title" }), p, "half a sort");
+  assert.equal(L.tabPrefs(p, ALL, undefined), p, "All with no sort yet");
+});
+
+test("with sort per category on, a sort change saves the shown tab's whole sort and leaves the library sort alone", () => {
+  const p = prefs({ libraryPerCategorySort: "on", librarySort: "added", librarySortDirection: "desc" });
+  const tab = L.tabPrefs(p, 4, catSort("unread", "asc"));
+  const flip = L.save(tab, sortRow(tab, "unread"), 4);
+  assert.deepEqual(flip.meta, catSort("unread", "desc"));
+  assert.deepEqual(flip.payload, { route: "meta.set", body: { metas: [
+    { scope: "category", owner: 4, key: "miharchy.librarySort", value: "unread" },
+    { scope: "category", owner: 4, key: "miharchy.librarySortDirection", value: "desc" }
+  ] } });
+  assert.equal(flip.prefs, undefined, "the library sort stays");
+  const after = L.tabPrefs(p, 4, flip.meta);
+  assert.deepEqual([after.librarySort, after.librarySortDirection], ["unread", "desc"]);
+  assert.equal(L.tabPrefs(p, 5, undefined), p, "another tab is unchanged");
+
+  const first = L.save(p, sortRow(p, "title"), 0);
+  assert.deepEqual(first.meta, catSort("title", "desc"), "Default's first sort starts from the library's direction");
+  assert.equal(first.payload.body.metas[0].owner, 0);
+
+  const all = L.save(p, sortRow(p, "added"), ALL);
+  assert.deepEqual(all, { prefs: [{ key: "libraryAllSort", value: "added" }, { key: "libraryAllSortDirection", value: "asc" }] }, "All saves its own keys");
+  assert.deepEqual(L.save(p, L.rows(p).find((r) => r.id === "libraryTabCounts"), 4), { prefs: [{ key: "libraryTabCounts", value: "on" }] }, "other rows go to prefs");
+});
+
+test("the setting is a row under Tabs, and a restart reads it and All's sort back from meta", () => {
+  const row = L.rows(prefs()).find((r) => r.id === "libraryPerCategorySort");
+  assert.deepEqual([row.kind, row.state], ["tabs", "off"]);
+  assert.deepEqual(L.save(prefs(), row, ALL), { prefs: [{ key: "libraryPerCategorySort", value: "on" }] });
+  const loaded = P.read(L.PREFS, { metas: [
+    { scope: "global", key: "miharchy.libraryPerCategorySort", value: "on" },
+    { scope: "global", key: "miharchy.libraryAllSort", value: "unread" },
+    { scope: "global", key: "miharchy.libraryAllSortDirection", value: "desc" }
+  ] }, P.defaults(L.PREFS));
+  const all = L.tabPrefs(loaded, ALL, undefined);
+  assert.deepEqual([all.librarySort, all.librarySortDirection], ["unread", "desc"]);
+  assert.equal(loaded.librarySort, "title");
+});
+
+test("a category sort saved this session stays over a load until a load brings it back", () => {
+  const saves = { 4: catSort("unread", "desc"), 5: catSort("title", "asc"), 9: catSort("added", "asc") };
+  const meta = { 0: {}, 4: catSort("unread", "asc"), 5: catSort("title", "asc") };
+  assert.deepEqual(L.pendingSorts(saves, meta), { 4: catSort("unread", "desc") }, "an older load keeps 4; 5 is back; 9 is gone");
+  assert.deepEqual(L.pendingSorts({}, meta), {});
 });

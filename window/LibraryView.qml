@@ -62,8 +62,15 @@ Item {
   readonly property var switcher: Model.switcher({ manga: Library.apply(connection.manga, prefs, query), categories: connection.categories })
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
   readonly property var shown: switcher[switcherIndex]
+  readonly property int shownId: shown ? shown.id : Model.ALL
+  // A category's sort saved this session, by id, over connection's until
+  // a library load brings it back (Library.pendingSorts()).
+  property var sortSaves: ({})
+  onConnectionChanged: if (connection.state === "ok") sortSaves = Library.pendingSorts(sortSaves, connection.categoryMeta)
+  // prefs with the shown tab's own sort while sorts are per category.
+  readonly property var tabbed: Library.tabPrefs(prefs, shownId, sortSaves[shownId] || connection.categoryMeta[shownId])
   // switcher and switcherIndex update one after the other.
-  readonly property var manga: shown ? shown.manga : []
+  readonly property var manga: shown ? Library.sorted(shown.manga, tabbed) : []
   // The selection, or the cursor's manga with none, as on Updates.
   readonly property var targets: Updates.chosen(manga, selected, cursor)
   readonly property var targetIds: targets.map(function(m) { return m.id })
@@ -74,8 +81,8 @@ Item {
   readonly property var notice: Model.notice(connection, configPath, shown, Library.narrowed(prefs, query))
   // Whether the search field is open.
   property bool editing: false
-  readonly property string summary: Library.summary(prefs, editing ? "" : query)
-  readonly property var optionRows: Library.rows(prefs)
+  readonly property string summary: Library.summary(tabbed, editing ? "" : query)
+  readonly property var optionRows: Library.rows(tabbed)
   readonly property alias searchField: field
 
   readonly property bool listed: prefs.libraryDisplay === "list"
@@ -204,6 +211,25 @@ Item {
     reduce({ type: "key", id: id })
   }
 
+  // Library.save()'s answer: a category's sort shows at once and goes to
+  // its meta, the rest to the store.
+  function saveOption(saved) {
+    if (saved.prefs) return store.set(saved.prefs)
+    var id = shownId
+    var next = Object.assign({}, sortSaves)
+    next[id] = saved.meta
+    sortSaves = next
+    // A refused save shows the stored sort again.
+    send(saved.payload, function(reply) {
+      if (reply.state === "ok") return view.edited()
+      view.report(reply)
+      if (view.sortSaves[id] !== saved.meta) return
+      var left = Object.assign({}, view.sortSaves)
+      delete left[id]
+      view.sortSaves = left
+    })
+  }
+
   function reload() {
     store.load()
   }
@@ -318,7 +344,7 @@ Item {
         store.set([Library.toggleDisplay(prefs)])
         break
       case "library.optionsChoose":
-        store.set([Library.choose(prefs, optionRows[optionsCursor])])
+        saveOption(Library.save(tabbed, optionRows[optionsCursor], shownId))
         break
       case "library.disarm":
         break

@@ -190,14 +190,21 @@ var DISPLAYS = [
 var TOGGLES = [
   { kind: "badge", key: "libraryBadgeDownloads", label: "Downloaded chapters" },
   { kind: "badge", key: "libraryBadgeLanguage", label: "Language" },
-  { kind: "tabs", key: "libraryTabCounts", label: "Number of items" }
+  { kind: "tabs", key: "libraryTabCounts", label: "Number of items" },
+  { kind: "tabs", key: "libraryPerCategorySort", label: "Sort per category" }
 ]
 
+var SORT_IDS = SORTS.map(function(s) { return s.id })
+var DIRECTIONS = ["asc", "desc"]
+
 // One sort for the whole library, as Mihon keeps it unless its per-category
-// display setting is on.
+// setting (libraryPerCategorySort) is on; then tabPrefs() applies. All's own
+// sort is "" until it has one.
 var PREFS = [
-  { key: "librarySort", default: "title", options: SORTS.map(function(s) { return s.id }) },
-  { key: "librarySortDirection", default: "asc", options: ["asc", "desc"] },
+  { key: "librarySort", default: "title", options: SORT_IDS },
+  { key: "librarySortDirection", default: "asc", options: DIRECTIONS },
+  { key: "libraryAllSort", default: "", options: SORT_IDS },
+  { key: "libraryAllSortDirection", default: "", options: DIRECTIONS },
   { key: "libraryDisplay", default: "grid", options: DISPLAYS.map(function(d) { return d.id }) }
 ].concat(FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: STATES } }))
   .concat(TOGGLES.map(function(t) { return { key: t.key, default: "off", options: ["off", "on"] } }))
@@ -244,6 +251,58 @@ function apply(manga, prefs, query) {
       return state === "off" || f.test(m) === (state === "include")
     })
   }).sort(comparator(prefs))
+}
+
+// The manga, sorted as prefs says.
+function sorted(manga, prefs) {
+  return manga.slice().sort(comparator(prefs))
+}
+
+// Mihon's per-category sort: while libraryPerCategorySort is on, each tab
+// keeps its own sort and direction. A category's lives in its meta (meta:
+// its Model categoryMeta entry, or undefined), All's in libraryAllSort. A
+// tab with no valid sort of its own shows the library sort, which no tab
+// changes while the setting is on. Off: prefs as they are.
+function tabPrefs(prefs, id, meta) {
+  if (prefs.libraryPerCategorySort !== "on") return prefs
+  var sort = id === Model.ALL ? prefs.libraryAllSort : meta && meta[Prefs.PREFIX + "librarySort"]
+  var dir = id === Model.ALL ? prefs.libraryAllSortDirection : meta && meta[Prefs.PREFIX + "librarySortDirection"]
+  if (SORT_IDS.indexOf(sort) === -1 || DIRECTIONS.indexOf(dir) === -1) return prefs
+  var next = {}
+  for (var k in prefs) next[k] = prefs[k]
+  next.librarySort = sort
+  next.librarySortDirection = dir
+  return next
+}
+
+// What Enter on a panel row saves in tab id, prefs as tabPrefs() gives them:
+// { prefs: [{ key, value }] } for the view's PrefStore, or, for a sort in a
+// category while sorts are per category, { meta, payload }: the category's
+// new sort meta and the meta.set that keeps it. A tab saves its sort whole.
+function save(prefs, row, id) {
+  var change = choose(prefs, row)
+  if (row.kind !== "sort" || prefs.libraryPerCategorySort !== "on") return { prefs: [change] }
+  var sort = { librarySort: prefs.librarySort, librarySortDirection: prefs.librarySortDirection }
+  sort[change.key] = change.value
+  if (id === Model.ALL) return { prefs: [{ key: "libraryAllSort", value: sort.librarySort }, { key: "libraryAllSortDirection", value: sort.librarySortDirection }] }
+  var meta = {}
+  var metas = ["librarySort", "librarySortDirection"].map(function(k) {
+    meta[Prefs.PREFIX + k] = sort[k]
+    return { scope: "category", owner: id, key: Prefs.PREFIX + k, value: sort[k] }
+  })
+  return { meta: meta, payload: { route: "meta.set", body: { metas: metas } } }
+}
+
+// The category sorts saved this session that a library load has not yet
+// brought back: an older load in flight keeps a newer save, and a gone
+// category drops its own. saves: { id: meta } as save() gives them.
+function pendingSorts(saves, categoryMeta) {
+  var left = {}
+  for (var id in saves) {
+    var have = categoryMeta[id]
+    if (have && Object.keys(saves[id]).some(function(k) { return have[k] !== saves[id][k] })) left[id] = saves[id]
+  }
+  return left
 }
 
 // The panel: each filter with its state, then each sort with "asc" or
@@ -397,6 +456,10 @@ if (typeof module !== "undefined") {
     scope: scope,
     hint: hint,
     apply: apply,
+    sorted: sorted,
+    tabPrefs: tabPrefs,
+    save: save,
+    pendingSorts: pendingSorts,
     rows: rows,
     toggleDisplay: toggleDisplay,
     badges: badges,

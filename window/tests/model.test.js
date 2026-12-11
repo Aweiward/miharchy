@@ -177,6 +177,17 @@ test("the library answer carries user categories, without the built-in Default",
   assert.deepEqual(c.manga[0].categories, [4, 2]);
 });
 
+test("each category's meta, Default's too, is kept by id for its own sort and survives a reload", () => {
+  const sort = [{ key: "miharchy.librarySort", value: "unread" }, { key: "miharchy.librarySortDirection", value: "desc" }];
+  const c = M.reduce(M.initial(), respond(200, { data: {
+    categories: { nodes: [{ id: 0, name: "Default", order: 0, meta: sort }, { id: 4, name: "Action", order: 1 }] },
+    mangas: { nodes: [] }
+  } }));
+  assert.deepEqual(c.categoryMeta, { 0: { "miharchy.librarySort": "unread", "miharchy.librarySortDirection": "desc" }, 4: {} });
+  assert.deepEqual(M.reduce(c, { type: "request" }).categoryMeta, c.categoryMeta);
+  assert.deepEqual(M.initial().categoryMeta, {});
+});
+
 test("without categories the switcher holds only All", () => {
   const switcher = M.switcher(library([], [[1, []], [2, []]]));
   assert.deepEqual(switcher.map((s) => s.name), ["All"]);

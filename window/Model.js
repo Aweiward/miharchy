@@ -99,11 +99,11 @@ function placeholder(cover, failed) {
 // connection.state: "loading" | "ok" | "no-config" | "down" | "unauthorized" | "error"
 // manga and categories are set only in "ok"; message only in "error".
 function initial() {
-  return { state: "loading", manga: [], categories: [], message: "" }
+  return { state: "loading", manga: [], categories: [], categoryMeta: {}, message: "" }
 }
 
 function conn(state, extra) {
-  var c = { state: state, manga: [], categories: [], message: "" }
+  var c = { state: state, manga: [], categories: [], categoryMeta: {}, message: "" }
   for (var k in extra) c[k] = extra[k]
   return c
 }
@@ -118,7 +118,7 @@ function reduce(connection, event) {
       return conn("no-config")
     case "request":
       // Keep the shown library while a reload is in flight.
-      return conn("loading", connection.state === "ok" ? { manga: connection.manga, categories: connection.categories } : {})
+      return conn("loading", connection.state === "ok" ? { manga: connection.manga, categories: connection.categories, categoryMeta: connection.categoryMeta } : {})
     case "response":
       return fromResponse(event.reply, event.config)
   }
@@ -210,7 +210,13 @@ function fromResponse(r, config) {
     }),
     categories: (data.categories || [])
       .filter(function(c) { return c.id !== DEFAULT_CATEGORY })
-      .map(function(c) { return { id: c.id, name: String(c.name), download: c.includeInDownload || "UNSET", update: c.includeInUpdate || "UNSET", keep: Downloads.keepsDownloads(c.meta || []) } })
+      .map(function(c) { return { id: c.id, name: String(c.name), download: c.includeInDownload || "UNSET", update: c.includeInUpdate || "UNSET", keep: Downloads.keepsDownloads(c.meta || []) } }),
+    // { categoryId: { key: value } }, Default's too: each category's meta,
+    // where the Library keeps a category's own sort.
+    categoryMeta: (data.categories || []).reduce(function(all, c) {
+      all[c.id] = (c.meta || []).reduce(function(m, e) { m[e.key] = e.value; return m }, {})
+      return all
+    }, {})
   })
 }
 
@@ -408,6 +414,7 @@ if (typeof module !== "undefined") {
     parseCoreConfig: parseCoreConfig,
     coreReply: coreReply,
     VIEWS: VIEWS,
+    ALL: ALL,
     SOURCE_NAMES_META: SOURCE_NAMES_META,
     libraryPayload: libraryPayload,
     parseNames: parseNames,
