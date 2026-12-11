@@ -34,6 +34,8 @@ Rectangle {
   readonly property var skip: ({ read: values.skipRead, filtered: values.skipFiltered, dupe: values.skipDupe, downloaded: values.downloadedOnly === true })
   readonly property string skipKey: [skip.read, skip.filtered, skip.dupe, skip.downloaded].join()
   readonly property bool deleteBookmarked: values.deleteBookmarked === true
+  // Dim pages, Color tint, Grayscale and Invert colors: Reader.look().
+  readonly property var look: Reader.look(values)
   // What the chapter list comes from: { chapters, prefs }, the manga's
   // chapters newest first and its chapter choices.
   property var source: null
@@ -915,161 +917,174 @@ Rectangle {
     onTriggered: view.exitNow()
   }
 
-  // The page shown, sized by the page fit. A page larger than the view
-  // scrolls; a new page starts at its top, and on the side the reading
-  // starts from (Mihon's automatic zoom start).
-  Flickable {
-    id: pager
+  // The pages, paged or the strip, native or not. Grayscale and Invert
+  // colors (#441) draw them once more through MultiEffect, only while one is
+  // on: its shader draws (v - 0.5) * (1 + contrast) + 0.5, so -2 inverts,
+  // and saturation -1 is gray. Off, the layer and its texture do not exist.
+  Item {
     anchors.fill: parent
-    visible: view.open && !view.inStrip
-    contentWidth: view.shown ? view.shown.width : width
-    contentHeight: view.shown ? view.shown.height : height
-    boundsBehavior: Flickable.StopAtBounds
-    clip: true
-
-    function place() {
-      contentY = 0
-      contentX = view.reader && view.reader.mode === "paged-rtl" ? contentWidth - width : 0
+    layer.enabled: view.look.grayscale || view.look.invert
+    layer.effect: MultiEffect {
+      saturation: view.look.grayscale ? -1 : 0
+      contrast: view.look.invert ? -2 : 0
     }
 
-    // Each slot keeps its page while that page stays within the two before
-    // and three after the one shown, so a live Image holds it decoded and a
-    // turn shows it at once. A slot shows its page where view.shown puts
-    // it, only the part its clip names: a split half, a crop.
-    Repeater {
-      id: slots
-      model: Reader.SLOTS
+    // The page shown, sized by the page fit. A page larger than the view
+    // scrolls; a new page starts at its top, and on the side the reading
+    // starts from (Mihon's automatic zoom start).
+    Flickable {
+      id: pager
+      anchors.fill: parent
+      visible: view.open && !view.inStrip
+      contentWidth: view.shown ? view.shown.width : width
+      contentHeight: view.shown ? view.shown.height : height
+      boundsBehavior: Flickable.StopAtBounds
+      clip: true
 
-      Item {
-        id: slot
-        required property int index
-        Component.onCompleted: view.slotImages[index] = image
-        readonly property var held: view.shown && !view.nativeChapter ? Reader.slots(view.reader)[index] : null
-        readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
-        readonly property string want: held ? held.url : ""
-        function sync() {
-          if (want === "" || item !== null || view.aheadOk) image.url = want
-        }
-        onWantChanged: sync()
-        onItemChanged: sync()
-        Connections {
-          target: view
-          function onAheadOkChanged() { slot.sync() }
-        }
-        // A page out of view decodes at the size it would show alone.
-        readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
-        x: item ? item.x : 0
-        y: item ? item.y : 0
-        width: size.width
-        height: size.height
-        visible: item !== null
-        clip: true
+      function place() {
+        contentY = 0
+        contentX = view.reader && view.reader.mode === "paged-rtl" ? contentWidth - width : 0
+      }
 
-        ServerImage {
-          id: image
-          readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
-          onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
-          // Auto levels: the page drawn once more through the stretch, only
-          // while it has one. A page out of view has none until it shows.
-          readonly property var stretch: Scan.effect(slot.item ? slot.item.levels : null)
-          layer.enabled: stretch !== null
-          layer.effect: MultiEffect {
-            contrast: image.stretch ? image.stretch.contrast : 0
-            brightness: image.stretch ? image.stretch.brightness : 0
+      // Each slot keeps its page while that page stays within the two before
+      // and three after the one shown, so a live Image holds it decoded and a
+      // turn shows it at once. A slot shows its page where view.shown puts
+      // it, only the part its clip names: a split half, a crop.
+      Repeater {
+        id: slots
+        model: Reader.SLOTS
+
+        Item {
+          id: slot
+          required property int index
+          Component.onCompleted: view.slotImages[index] = image
+          readonly property var held: view.shown && !view.nativeChapter ? Reader.slots(view.reader)[index] : null
+          readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
+          readonly property string want: held ? held.url : ""
+          function sync() {
+            if (want === "" || item !== null || view.aheadOk) image.url = want
           }
-          width: slot.size.width
-          height: slot.size.height
-          // A clipped image's implicit size is its clip's.
-          onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
-          onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
-          onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
-          config: view.config
-          keepIdle: false
-          hold: view.scanning && !(url in view.scans)
-          // Decoded at the size shown, not the scan's: six full-size scans
-          // would hold hundreds of megabytes. Stretch, as the size already
-          // keeps the aspect. A crop or a split half decodes only its part.
-          sourceSize: Qt.size(slot.size.sourceWidth, slot.size.sourceHeight)
-          sourceClipRect: slot.size.clip ? Qt.rect(slot.size.clip.x, slot.size.clip.y, slot.size.clip.width, slot.size.clip.height) : Qt.rect(0, 0, 0, 0)
-          // A new clip, as a split page turns its half, decodes again: the
-          // old picture stays until then.
-          retainWhileLoading: true
-          asynchronous: true
-          cache: true
-          smooth: true
-          mipmap: true
+          onWantChanged: sync()
+          onItemChanged: sync()
+          Connections {
+            target: view
+            function onAheadOkChanged() { slot.sync() }
+          }
+          // A page out of view decodes at the size it would show alone.
+          readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
+          x: item ? item.x : 0
+          y: item ? item.y : 0
+          width: size.width
+          height: size.height
+          visible: item !== null
+          clip: true
+
+          ServerImage {
+            id: image
+            readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
+            onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+            // Auto levels: the page drawn once more through the stretch, only
+            // while it has one. A page out of view has none until it shows.
+            readonly property var stretch: Scan.effect(slot.item ? slot.item.levels : null)
+            layer.enabled: stretch !== null
+            layer.effect: MultiEffect {
+              contrast: image.stretch ? image.stretch.contrast : 0
+              brightness: image.stretch ? image.stretch.brightness : 0
+            }
+            width: slot.size.width
+            height: slot.size.height
+            // A clipped image's implicit size is its clip's.
+            onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
+            onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
+            onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
+            config: view.config
+            keepIdle: false
+            hold: view.scanning && !(url in view.scans)
+            // Decoded at the size shown, not the scan's: six full-size scans
+            // would hold hundreds of megabytes. Stretch, as the size already
+            // keeps the aspect. A crop or a split half decodes only its part.
+            sourceSize: Qt.size(slot.size.sourceWidth, slot.size.sourceHeight)
+            sourceClipRect: slot.size.clip ? Qt.rect(slot.size.clip.x, slot.size.clip.y, slot.size.clip.width, slot.size.clip.height) : Qt.rect(0, 0, 0, 0)
+            // A new clip, as a split page turns its half, decodes again: the
+            // old picture stays until then.
+            retainWhileLoading: true
+            asynchronous: true
+            cache: true
+            smooth: true
+            mipmap: true
+          }
         }
       }
     }
-  }
 
-  // One vertical strip, as wide as the webtoon width setting. A ListView creates
-  // only the pages in view plus a view's height either side and destroys
-  // the rest, so a long chapter keeps a few pages decoded, each at the
-  // strip's width.
-  ListView {
-    id: strip
-    property bool positioned: false
-    // Entered backwards: the pages near the end load after the strip
-    // moves there and push the end down, so it follows until the reader
-    // scrolls.
-    property bool pinToEnd: false
-    anchors.top: parent.top
-    anchors.bottom: parent.bottom
-    anchors.horizontalCenter: parent.horizontalCenter
-    width: Reader.stripWidth(view.webtoonWidth, parent.width)
-    visible: view.inStrip
-    spacing: view.reader ? Reader.stripGap(view.reader.mode) : 0
-    // The native surface fetches up to four views ahead: its pages need places that far.
-    cacheBuffer: view.nativeInStrip ? height * 4 : height
-    boundsBehavior: Flickable.StopAtBounds
-    onContentYChanged: view.track()
-    onContentHeightChanged: if (pinToEnd) positionViewAtEnd()
-    onMovementStarted: pinToEnd = false
+    // One vertical strip, as wide as the webtoon width setting. A ListView creates
+    // only the pages in view plus a view's height either side and destroys
+    // the rest, so a long chapter keeps a few pages decoded, each at the
+    // strip's width.
+    ListView {
+      id: strip
+      property bool positioned: false
+      // Entered backwards: the pages near the end load after the strip
+      // moves there and push the end down, so it follows until the reader
+      // scrolls.
+      property bool pinToEnd: false
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.horizontalCenter: parent.horizontalCenter
+      width: Reader.stripWidth(view.webtoonWidth, parent.width)
+      visible: view.inStrip
+      spacing: view.reader ? Reader.stripGap(view.reader.mode) : 0
+      // The native surface fetches up to four views ahead: its pages need places that far.
+      cacheBuffer: view.nativeInStrip ? height * 4 : height
+      boundsBehavior: Flickable.StopAtBounds
+      onContentYChanged: view.track()
+      onContentHeightChanged: if (pinToEnd) positionViewAtEnd()
+      onMovementStarted: pinToEnd = false
 
-    delegate: ServerImage {
-      id: stripPage
-      required property string modelData
-      required property int index
-      // The surface's open this page was made in, while the surface draws the strip: the page holds no image then,
-      // and tells the surface where it sits.
-      property int nativeFor: -1
-      function nativePlace() { if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, y, height) }
-      onYChanged: nativePlace()
-      onHeightChanged: nativePlace()
-      Component.onCompleted: if (view.nativeInStrip) {
-        nativeFor = view.pageSurface.session
-        nativePlace()
+      delegate: ServerImage {
+        id: stripPage
+        required property string modelData
+        required property int index
+        // The surface's open this page was made in, while the surface draws the strip: the page holds no image then,
+        // and tells the surface where it sits.
+        property int nativeFor: -1
+        function nativePlace() { if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, y, height) }
+        onYChanged: nativePlace()
+        onHeightChanged: nativePlace()
+        Component.onCompleted: if (view.nativeInStrip) {
+          nativeFor = view.pageSurface.session
+          nativePlace()
+        }
+        Component.onDestruction: if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, 0, -1)
+        // Crop borders in the strip: the left and right only.
+        readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
+        readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
+        onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+        onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
+        // With no size from core (a format its reader lacks), the first, whole decode gives it.
+        onImplicitWidthChanged: if (implicitWidth > 0 && !natural && !(modelData in view.pageSizes)) view.sized(modelData, implicitWidth, implicitHeight)
+        readonly property var stretch: view.nativeInStrip ? null : Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
+        layer.enabled: stretch !== null
+        layer.effect: MultiEffect {
+          contrast: stripPage.stretch ? stripPage.stretch.contrast : 0
+          brightness: stripPage.stretch ? stripPage.stretch.brightness : 0
+        }
+        width: strip.width
+        // A page still loading takes room, so the strip never asks for every
+        // page at once. Drawn by the surface: as placed from core's size and the crop.
+        height: view.nativeInStrip ? placed.height : implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
+        config: view.config
+        url: view.nativeInStrip ? "" : modelData
+        keepIdle: false
+        hold: view.scanning && !(modelData in view.scans)
+        sourceSize.width: placed.sourceWidth
+        sourceClipRect: placed.clip ? Qt.rect(placed.clip.x, placed.clip.y, placed.clip.width, placed.clip.height) : Qt.rect(0, 0, 0, 0)
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        smooth: true
       }
-      Component.onDestruction: if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, 0, -1)
-      // Crop borders in the strip: the left and right only.
-      readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
-      readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
-      onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
-      onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
-      // With no size from core (a format its reader lacks), the first, whole decode gives it.
-      onImplicitWidthChanged: if (implicitWidth > 0 && !natural && !(modelData in view.pageSizes)) view.sized(modelData, implicitWidth, implicitHeight)
-      readonly property var stretch: view.nativeInStrip ? null : Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
-      layer.enabled: stretch !== null
-      layer.effect: MultiEffect {
-        contrast: stripPage.stretch ? stripPage.stretch.contrast : 0
-        brightness: stripPage.stretch ? stripPage.stretch.brightness : 0
-      }
-      width: strip.width
-      // A page still loading takes room, so the strip never asks for every
-      // page at once. Drawn by the surface: as placed from core's size and the crop.
-      height: view.nativeInStrip ? placed.height : implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
-      config: view.config
-      url: view.nativeInStrip ? "" : modelData
-      keepIdle: false
-      hold: view.scanning && !(modelData in view.scans)
-      sourceSize.width: placed.sourceWidth
-      sourceClipRect: placed.clip ? Qt.rect(placed.clip.x, placed.clip.y, placed.clip.width, placed.clip.height) : Qt.rect(0, 0, 0, 0)
-      fillMode: Image.PreserveAspectFit
-      asynchronous: true
-      smooth: true
+
     }
-
   }
 
   // The transition page, over the page it follows: Mihon's
@@ -1146,6 +1161,22 @@ Rectangle {
         }
       }
     }
+  }
+
+  // Color tint, then Dim pages, over the pages and the transition page, below
+  // the panel and the lines. A Rectangle takes no input, and an invisible one
+  // draws nothing.
+  Rectangle {
+    anchors.fill: parent
+    visible: view.look.tint !== ""
+    color: view.look.tint || "transparent"
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    visible: view.look.dim > 0
+    color: "black"
+    opacity: view.look.dim
   }
 
   // The mouse runs the reader's own commands: a click the one its zone

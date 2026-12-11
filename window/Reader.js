@@ -648,12 +648,27 @@ function step(options, value, dir) {
 // The settings panel (s), Mihon's reader settings sheet: the manga's own
 // reading mode, then the Settings rows the reader reads, which apply to
 // every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
 
 // The readerTheme setting -> the reader's background; themeColor for
 // "theme". Gray is Mihon's ReaderGrayBackgroundColor.
 function background(readerTheme, themeColor) {
   return { black: "#000000", gray: "#202125", white: "#ffffff" }[readerTheme] || themeColor
+}
+
+// The Settings values -> how the reader draws over its pages (#441):
+// { dim: black's opacity, 0 to 0.9; tint: "#AARRGGBB" for Qt, or "" for
+// none; grayscale, invert }. All off is the default, and draws nothing.
+function look(values) {
+  var part = function(v, max) { return Math.max(0, Math.min(max, Number(v) / 100 || 0)) }
+  var alpha = Math.round(part(values.tintAlpha, 1) * 255)
+  var color = /^#[0-9a-f]{6}$/i.test(values.tintColor) ? values.tintColor.slice(1).toLowerCase() : ""
+  return {
+    dim: part(values.readerDim, 0.9),
+    tint: color && alpha ? "#" + (alpha < 16 ? "0" : "") + alpha.toString(16) + color : "",
+    grayscale: values.grayscale === true,
+    invert: values.invertColors === true
+  }
 }
 
 function settingRow(key) {
@@ -781,6 +796,7 @@ if (typeof module !== "undefined") {
     transitionLines: transitionLines,
     caughtUp: caughtUp,
     PANEL_KEYS: PANEL_KEYS,
+    look: look,
     place: place,
     alone: alone,
     scanDue: scanDue,

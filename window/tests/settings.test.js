@@ -329,3 +329,22 @@ test("a value core refuses is the row's error, not the view's", () => {
   assert.ok(!S.refused(M.coreReply(0, "")));
   assert.ok(!S.refused(M.coreReply(500, JSON.stringify({ error: { kind: "internal", message: "boom" } }))));
 });
+
+test("dimming, color tint, grayscale and invert default off and come back from meta (#441)", () => {
+  const v = S.initial().values;
+  assert.equal(v.readerDim, "0");
+  assert.equal(v.tintColor, "off");
+  assert.equal(v.tintAlpha, "30");
+  assert.equal(v.grayscale, false);
+  assert.equal(v.invertColors, false);
+  for (const key of ["readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors"]) assert.equal(row(key).store, "meta", key);
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [
+    meta("miharchy.readerDim", "50"), meta("miharchy.tintColor", "#ff9800"), meta("miharchy.tintAlpha", "60"),
+    meta("miharchy.grayscale", "true"), meta("miharchy.invertColors", "true")
+  ] }));
+  assert.deepEqual([s.values.readerDim, s.values.tintColor, s.values.tintAlpha, s.values.grayscale, s.values.invertColors], ["50", "#ff9800", "60", true, true]);
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.readerDim", "95"), meta("miharchy.tintColor", "#123456"), meta("miharchy.tintAlpha", "100")] }));
+  assert.deepEqual([bad.values.readerDim, bad.values.tintColor, bad.values.tintAlpha], ["0", "off", "30"], "an unknown stored value reads as the default");
+  assert.deepEqual(S.savePayload(row("invertColors"), true), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.invertColors", value: "true" }] } });
+  assert.deepEqual(S.activate(row("readerDim"), "80"), { save: "0" }, "Enter past the last step turns dimming off");
+});

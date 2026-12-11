@@ -92,6 +92,32 @@ var ROWS = [
       { value: "white", label: "White" }
     ]
   },
+  // Mihon's dimming (custom brightness below 0), color filter, grayscale
+  // and inverted colors (#441), every mode. Reader.look reads them; S and Y
+  // still take the page's own file.
+  {
+    key: "readerDim", label: "Dim pages", type: "choice", default: "0", store: "meta",
+    options: [{ value: "0", label: "Off" }].concat(["10", "20", "30", "40", "50", "60", "70", "80"].map(function(v) { return { value: v, label: v + "%" } }))
+  },
+  // Mihon's color filter in its default blend: the color laid over the page
+  // at the strength below.
+  {
+    key: "tintColor", label: "Color tint", type: "choice", default: "off", store: "meta",
+    options: [
+      { value: "off", label: "Off" },
+      { value: "#ff9800", label: "Amber" },
+      { value: "#704214", label: "Sepia" },
+      { value: "#ff0000", label: "Red" },
+      { value: "#00c853", label: "Green" },
+      { value: "#2962ff", label: "Blue" }
+    ]
+  },
+  {
+    key: "tintAlpha", label: "Color tint strength", type: "choice", default: "30", store: "meta",
+    options: ["10", "20", "30", "40", "50", "60", "70", "80"].map(function(v) { return { value: v, label: v + "%" } })
+  },
+  { key: "grayscale", label: "Grayscale", type: "bool", default: false, store: "meta" },
+  { key: "invertColors", label: "Invert colors", type: "bool", default: false, store: "meta" },
   // Mihon's keep screen on, on by default here: hypridle would lock a page
   // read slowly.
   { key: "keepScreenOn", label: "Keep the screen on", type: "bool", default: true, store: "meta" },

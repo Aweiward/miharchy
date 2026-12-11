@@ -900,3 +900,27 @@ test("the cover saves beside the pages, to Save pages to, and copies as an image
   assert.equal(fs.readFileSync(clip + ".type", "utf8").trim(), "image/png");
   fs.rmSync(tmp, { recursive: true });
 });
+
+test("the look draws nothing by default, and each row turns on its part (#441)", () => {
+  const S = require("./load")("Settings.js");
+  const values = S.initial().values;
+  assert.deepEqual(R.look(values), { dim: 0, tint: "", grayscale: false, invert: false }, "all off: no overlay, no layer");
+  const on = Object.assign({}, values, { readerDim: "40", tintColor: "#FF9800", tintAlpha: "30", grayscale: true, invertColors: true });
+  assert.deepEqual(R.look(on), { dim: 0.4, tint: "#4dff9800", grayscale: true, invert: true }, "Qt's #AARRGGBB, 30% is 0x4d");
+  assert.equal(R.look(Object.assign({}, values, { tintColor: "#2962ff", tintAlpha: "80" })).tint, "#cc2962ff");
+  for (const key of ["readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors"]) {
+    assert.ok(R.PANEL_KEYS.includes(key), key + " is in the reader's settings panel");
+  }
+});
+
+test("the look clamps what it cannot draw: no full black, no tint without a color or a strength", () => {
+  assert.equal(R.look({ readerDim: "100" }).dim, 0.9, "the page never goes fully black");
+  assert.equal(R.look({ readerDim: "-20" }).dim, 0);
+  assert.equal(R.look({ readerDim: "dark" }).dim, 0);
+  assert.equal(R.look({ tintColor: "off", tintAlpha: "50" }).tint, "");
+  assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "0" }).tint, "");
+  assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "250" }).tint, "#ffff0000", "strength stops at opaque");
+  assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "2" }).tint, "#05ff0000", "a low alpha keeps two digits");
+  assert.equal(R.look({ tintColor: "red", tintAlpha: "50" }).tint, "", "only #RRGGBB");
+  assert.equal(R.look({ grayscale: "true", invertColors: 1 }).grayscale, false, "only a real true turns them on");
+});
