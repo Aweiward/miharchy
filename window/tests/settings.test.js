@@ -172,6 +172,14 @@ test("refreshing metadata during the library update is the server's own updateMa
   assert.equal(S.reduce(S.initial(), ok({ settings: { updateMangas: true } })).values.updateMangas, true);
 });
 
+test("refreshing trackers during the library update is the server's own refreshTracksOnUpdate, off by default", () => {
+  const r = row("refreshTracksOnUpdate");
+  assert.equal(r.store, "server");
+  assert.equal(r.default, false);
+  assert.deepEqual(S.savePayload(r, true).body.settings, { refreshTracksOnUpdate: true });
+  assert.equal(S.reduce(S.initial(), ok({ settings: { refreshTracksOnUpdate: true } })).values.refreshTracksOnUpdate, true);
+});
+
 test("a typed folder must be absolute; ~ means home; trailing slashes go", () => {
   const folder = row("syncFolder");
   assert.deepEqual(S.commit(folder, "  ~/Sync/Mihon/ ", "/home/u"), { folder: "/home/u/Sync/Mihon" });

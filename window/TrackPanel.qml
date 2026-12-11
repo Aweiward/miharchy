@@ -53,7 +53,12 @@ Rectangle {
     panel = Trackers.panel(manga.id, manga.title)
     var seq = ++loadSeq
     Trackers.panelLoad(send, panel, function(reply) {
-      if (seq === view.loadSeq && view.panel) view.panel = Trackers.act(view.panel, { type: "loaded", reply: reply }).panel
+      if (seq !== view.loadSeq || !view.panel) return
+      var r = Trackers.act(view.panel, { type: "loaded", reply: reply })
+      view.panel = r.panel
+      if (r.payload) view.send(r.payload, function(fresh) {
+        if (seq === view.loadSeq && view.panel) view.panel = Trackers.act(view.panel, { type: "refreshed", reply: fresh }).panel
+      })
     })
   }
 
@@ -324,8 +329,8 @@ Rectangle {
       width: parent.width
       wrapMode: Text.Wrap
       visible: text !== ""
-      text: !view.open ? "" : view.panel.busy ? "saving" : view.panel.error || view.note
-      color: view.open && (view.panel.busy || !view.panel.error) ? view.theme.muted : view.theme.urgent
+      text: !view.open ? "" : view.panel.busy ? "saving" : view.panel.refreshing ? "refreshing from the trackers" : view.panel.error || view.note
+      color: view.open && (view.panel.busy || view.panel.refreshing || !view.panel.error) ? view.theme.muted : view.theme.urgent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }

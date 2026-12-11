@@ -181,7 +181,11 @@ const panelReply = (records, trackers) => {
   assert.deepEqual(sent, [{ route: "tracker.list" }, { route: "track.list", body: { mangaIds: [5] } }]);
   return out;
 };
-const open = (records, trackers) => T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records, trackers) }).panel;
+// The trackers answer the refresh with the stored tracks unchanged.
+const open = (records, trackers) => {
+  const r = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records, trackers) });
+  return r.payload ? T.act(r.panel, { type: "refreshed", reply: ok({ tracks: records, failed: [] }) }).panel : r.panel;
+};
 const run = (p, event) => T.act(p, event);
 const onRow = (p, name) => run(p, { type: "move", delta: p.rows.findIndex((r) => r.tracker.name === name) - p.cursor }).panel;
 
@@ -337,4 +341,39 @@ test("a panel load that fails carries the connection state", () => {
   const p = T.act(T.panel(5, "x"), { type: "loaded", reply: M.coreReply(401, JSON.stringify({ error: { kind: "unauthorized" } })) }).panel;
   assert.equal(p.state, "unauthorized");
   assert.ok(M.problem(p, "c"));
+});
+
+test("opening the panel refreshes each logged-in track and shows the tracker's values", () => {
+  const records = [record(), record({ id: 40, trackerId: 1, lastChapterRead: 3 })];
+  const r = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records) });
+  assert.deepEqual(r.payload, { route: "track.refresh", body: { mangaIds: [5] } });
+  assert.equal(r.panel.refreshing, true);
+  assert.equal(T.summary(r.panel.rows[1]), "Reading   12 / 380 chapters   score 8", "the stored track shows meanwhile");
+  assert.equal(run(onRow(r.panel, "AniList"), { type: "status" }).payload, null, "no write starts during the refresh");
+  // Changed on AniList's website: completed, further on, scored 10.
+  const p = run(r.panel, { type: "refreshed", reply: ok({ tracks: [record({ status: 2, lastChapterRead: 200, displayScore: "10" }), records[1]], failed: [] }) }).panel;
+  assert.equal(p.refreshing, false);
+  assert.equal(p.error, "");
+  assert.equal(T.summary(p.rows[1]), "Completed   200 / 380 chapters   score 10");
+  assert.equal(run(onRow(p, "AniList"), { type: "status" }).panel.mode, "pick", "writes start again");
+  assert.equal(run(p, { type: "refreshed", reply: ok({ tracks: [], failed: [] }) }).panel, p, "a late second reply changes nothing");
+});
+
+test("a panel with no logged-in track sends no refresh", () => {
+  const r = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply([record({ trackerId: 1 })]) });
+  assert.equal(r.payload, null);
+  assert.equal(r.panel.refreshing, false);
+});
+
+test("a failed refresh keeps the stored tracks and says which tracker failed", () => {
+  const records = [record(), record({ id: 41, trackerId: 3, title: "Berserk (Kitsu)" })];
+  const loaded = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records) }).panel;
+  const part = run(loaded, { type: "refreshed", reply: ok({ tracks: [record({ lastChapterRead: 50 }), records[1]], failed: [{ recordId: 41, kind: "network", message: "Kitsu answered HTTP 503." }] }) }).panel;
+  assert.equal(T.summary(part.rows[0]), "Reading   50 / 380 chapters   score 8");
+  assert.equal(part.rows[1].record.read, 12);
+  assert.equal(part.error, "Could not refresh Kitsu: Kitsu answered HTTP 503.");
+  const none = run(loaded, { type: "refreshed", reply: down() }).panel;
+  assert.equal(none.refreshing, false);
+  assert.equal(T.summary(none.rows[0]), "Reading   12 / 380 chapters   score 8");
+  assert.match(none.error, /^Could not refresh from the trackers: /);
 });

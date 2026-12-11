@@ -771,11 +771,15 @@ test("on core, the tracking panel loads, searches, binds, updates and unbinds on
   const record = { id: 9, mangaId: 5, trackerId: 2, remoteId: 118586, title: "Frieren", status: 1, displayScore: "0", lastChapterRead: 3, totalChapters: 0, remoteUrl: "https://anilist.co/manga/118586", startDate: 0, finishDate: 0, private: false };
   const send = routeSend({
     "tracker.list": ok({ trackers: TRACKERS }),
-    "track.list": (b) => { assert.deepEqual(b, { mangaIds: [5] }); return ok({ tracks: [record] }); }
+    "track.list": (b) => { assert.deepEqual(b, { mangaIds: [5] }); return ok({ tracks: [record] }); },
+    "track.refresh": (b) => { assert.deepEqual(b, { mangaIds: [5] }); return ok({ tracks: [record], failed: [] }); }
   }, sent);
   let p = T.panel(5, "Frieren");
   const reply = await new Promise((resolve) => T.panelLoad(send, p, resolve));
-  p = T.act(p, { type: "loaded", reply }).panel;
+  const loaded = T.act(p, { type: "loaded", reply });
+  assert.equal(loaded.payload.route, "track.refresh");
+  const fresh = await new Promise((resolve) => send(loaded.payload, resolve));
+  p = T.act(loaded.panel, { type: "refreshed", reply: fresh }).panel;
   // Logged in, or holding a track: AniList only.
   assert.deepEqual(p.rows.map((r) => [r.tracker.name, r.record && r.record.read]), [["AniList", 3]]);
   assert.match(T.summary(p.rows[0]), /Reading   3 \/ \? chapters/);

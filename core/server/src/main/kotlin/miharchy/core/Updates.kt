@@ -53,6 +53,8 @@ class Updates(
     private val local: Local? = null,
     /** A source's display name, or null when it is not installed; the failure then names the source id. */
     private val sourceName: suspend (Long) -> String? = { null },
+    /** `track.refresh` for one manga (#438), run after its fetch when `refreshTracksOnUpdate` is on. */
+    private val refreshTracks: suspend (Long) -> Unit = {},
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     // Starts and stops one at a time; the counts change under [lock], from several sources at once.
@@ -224,6 +226,7 @@ class Updates(
     private suspend fun one(id: Long, source: Long) {
         val error = try {
             refresh(id, details(id))
+            if (flag("refreshTracksOnUpdate")) tracks(id)
             null
         } catch (e: CancellationException) {
             throw e
@@ -244,6 +247,17 @@ class Updates(
         }
         publish()
         if (entry != null) saveFailed()
+    }
+
+    /** Mihon logs a failed track refresh and the update goes on: the manga's chapters came, so it never counts as failed. */
+    private suspend fun tracks(id: Long) {
+        try {
+            refreshTracks(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            System.err.println("miharchy-core: refreshing the tracks of manga $id failed: ${e.message}")
+        }
     }
 
     private suspend fun saveFailed() = saving.withLock {

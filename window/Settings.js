@@ -138,6 +138,9 @@ var ROWS = [
   // fetches each manga's title, cover and description. Off, it still does
   // for a manga with no details or no cover yet.
   { key: "updateMangas", label: "Refresh metadata during library updates", type: "bool", default: false, store: "server" },
+  // Mihon's "Automatically refresh trackers": after a manga's chapters
+  // come, core reads its tracks from each logged-in tracker (#438).
+  { key: "refreshTracksOnUpdate", label: "Refresh trackers during library updates", type: "bool", default: false, store: "server" },
   // The library check, with the count of its problems as the value.
   { key: "libraryCheck", label: "Library check", type: "action", command: "view.check" },
   // Mihon's default category for manga added to the library: "ask", "0"

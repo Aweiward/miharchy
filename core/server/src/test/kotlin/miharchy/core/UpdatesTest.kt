@@ -104,6 +104,31 @@ class UpdatesTest {
     }
 
     @Test
+    fun withTheSettingOnARunRefreshesTheTracksOfEachMangaItFetched() = runBlocking {
+        Database(file).use { db ->
+            val fine = manga(db, "A fine")
+            val gone = manga(db, "B gone")
+            val shaky = manga(db, "C shaky")
+            val tracked = Collections.synchronizedList(mutableListOf<Long>())
+            val fetch: suspend (Long, Boolean) -> Unit = { id, _ -> if (id == gone) throw ApiError(Kind.network, "down") }
+            Updates(db, fetch, tick = 3_600_000, refreshTracks = { id -> tracked += id; if (id == shaky) throw IllegalStateException("tracker down") }).use { u ->
+                // Off by default: no tracker is called.
+                u.routes.call("update.start")
+                u.idle()
+                assertEquals(emptyList(), tracked)
+
+                setMeta(db, "miharchy.refreshTracksOnUpdate", "true")
+                u.routes.call("update.start")
+                val done = u.idle()
+                // Only the manga whose chapters came; a track refresh that fails never fails the manga.
+                assertEquals(listOf(fine, shaky), tracked.sorted())
+                assertEquals(listOf(gone), done["failed"]!!.jsonArray.map { it.jsonObject["mangaId"]!!.jsonPrimitive.long })
+                assertEquals(3, done.n("finishedJobs"))
+            }
+        }
+    }
+
+    @Test
     fun aStopKeepsTheCountsAndAFailureDoesNotEndTheRun() = runBlocking {
         Database(file).use { db ->
             val bad = manga(db, "A bad one", source = 1)

@@ -67,6 +67,8 @@ val SETTINGS: List<Setting> = listOf(
     bool("excludeCompleted", true, applied = true),
     // Updates.kt reads it on each manga.
     bool("updateMangas", false, applied = true),
+    // Updates.kt reads it after each manga it fetched (#438).
+    bool("refreshTracksOnUpdate", false, applied = true),
     // A change moves the downloads, see [Settings.set]; blank is <core data>/downloads.
     path("downloadsPath", applied = true),
     // Local.kt reads it on each call; blank is <core data>/local.

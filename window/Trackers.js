@@ -174,9 +174,11 @@ function note(s) {
 // track of this manga. mode: "list" | "query" (the search field) |
 // "searching" | "pick" (a list in pick) | "progress" (the chapters field).
 // pick: { kind: "results" | "status" | "score", items: [{ label, detail,
-// value }], cursor }. busy: a write is in flight.
+// value }], cursor }. busy: a write is in flight. refreshing: track.refresh
+// is reading the tracks from the trackers; no write starts meanwhile, so its
+// reply never covers a newer write's.
 function panel(mangaId, title) {
-  return { mangaId: mangaId, title: String(title || ""), state: "loading", message: "", rows: [], cursor: 0, mode: "list", pick: null, busy: false, error: "" }
+  return { mangaId: mangaId, title: String(title || ""), state: "loading", message: "", rows: [], cursor: 0, mode: "list", pick: null, busy: false, refreshing: false, error: "" }
 }
 
 // The panel's data: done(reply), whose data { trackers: { nodes }, manga: {
@@ -299,13 +301,32 @@ function stay(p) {
 //   "unbind"                "written" { trackerId, reply } for a write
 //   "start" | "finish"      the reading date field  "date" { text } it committed
 //   "private"               private on or off, where the tracker has it
+//   "refreshed" { reply }   track.refresh, which "loaded" sends when a
+//                           logged-in tracker holds a track (#438)
 function act(p, event) {
   var row = current(p)
   switch (event.type) {
     case "loaded":
       if (event.reply.state !== "ok") return stay(copy(p, { state: event.reply.state, message: event.reply.message }))
       var rows = toRows(event.reply.data)
-      return stay(copy(p, { state: "ok", message: "", rows: rows, cursor: Math.max(0, Math.min(rows.length - 1, p.cursor)) }))
+      var loaded = copy(p, { state: "ok", message: "", rows: rows, cursor: Math.max(0, Math.min(rows.length - 1, p.cursor)) })
+      // The stored tracks show at once; the trackers' own values follow.
+      if (!rows.some(function(x) { return x.tracker.loggedIn && x.record })) return stay(loaded)
+      return { panel: copy(loaded, { refreshing: true }), payload: { route: "track.refresh", body: { mangaIds: [p.mangaId] } } }
+    case "refreshed":
+      if (!p.refreshing) return stay(p)
+      if (event.reply.state !== "ok") return stay(copy(p, { refreshing: false, error: "Could not refresh from the trackers: " + (event.reply.message || event.reply.state) }))
+      var fresh = {}
+      ;(event.reply.data.tracks || []).forEach(function(n) { fresh[n.trackerId] = toRecord(n) })
+      var names = {}
+      p.rows.forEach(function(x) { if (x.record) names[x.record.id] = x.tracker.name })
+      // A failed track keeps its stored values, and the line names its tracker.
+      var failed = (event.reply.data.failed || []).map(function(f) { return "Could not refresh " + (names[f.recordId] || "a tracker") + ": " + f.message })
+      return stay(copy(p, {
+        refreshing: false,
+        error: failed.join(" "),
+        rows: p.rows.map(function(x) { return copy(x, { record: fresh[x.tracker.id] || null }) })
+      }))
     case "move":
       if (p.mode === "pick") return stay(copy(p, { pick: copy(p.pick, { cursor: Math.max(0, Math.min(p.pick.items.length - 1, p.pick.cursor + event.delta)) }) }))
       return stay(copy(p, { cursor: Math.max(0, Math.min(p.rows.length - 1, p.cursor + event.delta)) }))
@@ -321,7 +342,7 @@ function act(p, event) {
         rows: p.rows.map(function(x) { return x.tracker.id === event.trackerId && record !== undefined ? copy(x, { record: record }) : x })
       }))
   }
-  if (p.busy || !row) return stay(p)
+  if (p.busy || p.refreshing || !row) return stay(p)
   if (!row.tracker.loggedIn) return stay(copy(p, { error: "Log in to " + row.tracker.name + " under Settings first." }))
   var r = row.record
   switch (event.type) {

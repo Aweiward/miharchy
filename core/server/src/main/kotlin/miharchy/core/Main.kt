@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import java.nio.file.Files
 import java.nio.file.Path
@@ -52,9 +53,6 @@ fun main() {
     val library = Library(db, extensions, data.resolve("covers"))
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
-    val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->
-        extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
-    })
     val trackerStore = TrackerStore(db)
     val http = okhttp3.OkHttpClient()
     val clients = listOf(
@@ -62,6 +60,12 @@ fun main() {
         Bangumi(http, trackerStore.of(5)), MangaUpdates(http, trackerStore.of(7)), MangaBaka(http, trackerStore.of(11)),
     )
     val trackers = Trackers(db, clients)
+    val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->
+        extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
+    }, refreshTracks = { id ->
+        // No reply reads these, so core logs them, as Mihon does; a message never holds a token.
+        trackers.refresh(listOf(id)).getValue("failed").jsonArray.forEach { System.err.println("miharchy-core: a track of manga $id did not refresh: $it") }
+    })
     // No host and no tracker client: a sync never contacts a source or a tracker.
     val sync = Sync(db, data.resolve("sync"), config.url, clients.map { it.id.toInt() }.toSet(), installedSources = {
         extensions.sources().associate { it.getValue("id").jsonPrimitive.content.toLong() to it.getValue("name").jsonPrimitive.content }

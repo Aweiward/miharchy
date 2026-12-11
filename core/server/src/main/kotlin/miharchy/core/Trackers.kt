@@ -85,6 +85,7 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
         },
         "track.list" to { input -> buildJsonObject { put("tracks", JsonArray(tracksOf(input.longs("mangaIds")).map(::recordJson))) } },
         "track.progress" to { input -> progress(input.longs("mangaIds")) },
+        "track.refresh" to { input -> refresh(input.longs("mangaIds")) },
     )
 
     private fun tracker(input: JsonObject): BaseTracker {
@@ -259,8 +260,8 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
         (input["startDate"] as? JsonPrimitive)?.longOrNull?.let { track.started_reading_date = it }
         (input["finishDate"] as? JsonPrimitive)?.longOrNull?.let { track.finished_reading_date = it }
         (input["private"] as? JsonPrimitive)?.booleanOrNull?.let { track.private = it }
-        locked(t) { t.update(track) }
-        save(track)
+        // Saved under the lock, so a track.refresh never writes between the call and the save and is then overwritten.
+        locked(t) { t.update(track); save(track) }
         return buildJsonObject { put("track", recordJson(track)) }
     }
 
@@ -286,6 +287,40 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>) {
                 } catch (e: ApiError) {
                     failed += buildJsonObject { put("recordId", track.id); put("kind", e.kind.name); put("message", e.message) }
                 }
+            }
+        }
+        return buildJsonObject {
+            put("tracks", JsonArray(tracksOf(mangaIds).map(::recordJson)))
+            put("failed", JsonArray(failed))
+        }
+    }
+
+    /**
+     * Mihon's `RefreshTracks` (#438): each track of each manga on a logged-in tracker takes the tracker's own status,
+     * score, chapters read and dates. It writes the track only, never a chapter's read state, so a tracker that is ahead
+     * changes nothing the user read. A failed track is reported and the rest go on.
+     */
+    suspend fun refresh(mangaIds: List<Long>): JsonObject {
+        val failed = mutableListOf<JsonObject>()
+        for (track in tracksOf(mangaIds.distinct())) {
+            val t = byId[track.tracker_id]?.takeIf { it.isLoggedIn } ?: continue
+            try {
+                // Read, refreshed and written under the tracker's lock, so a track.update's call never lands between.
+                locked(t) {
+                    val fresh = db.run { c -> c.query("$SELECT WHERE id = ?", track.id, map = ::row).firstOrNull() } ?: return@locked 0
+                    t.refresh(fresh)
+                    // UPDATE, never an insert: a track unbound meanwhile stays unbound.
+                    db.run { c ->
+                        c.update(
+                            """UPDATE manga_track SET remote_id = ?, remote_url = ?, library_id = ?, title = ?, last_chapter_read = ?, total_chapters = ?,
+                                 status = ?, score = ?, start_date = ?, finish_date = ?, private = ? WHERE id = ?""",
+                            fresh.remote_id, fresh.tracking_url, fresh.library_id, fresh.title, fresh.last_chapter_read, fresh.total_chapters,
+                            fresh.status, fresh.score, fresh.started_reading_date, fresh.finished_reading_date, if (fresh.private) 1 else 0, fresh.id,
+                        )
+                    }
+                }
+            } catch (e: ApiError) {
+                failed += buildJsonObject { put("recordId", track.id); put("kind", e.kind.name); put("message", e.message) }
             }
         }
         return buildJsonObject {
