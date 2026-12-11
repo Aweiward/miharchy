@@ -48,7 +48,7 @@ Scope {
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
   // The top overlay's scope, editing prefix and hint (Overlays.js).
-  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
+  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
   property var settingsState: Settings.initial()
   // The folder core's local source reads (settings.get and settings.set), for Browse's empty-listing notice.
@@ -649,6 +649,14 @@ Scope {
       checkView.run(id)
       return
     }
+    if (id === "upcoming.back") {
+      run("view.updates")
+      return
+    }
+    if (id.indexOf("upcoming.") === 0) {
+      upcomingView.run(id)
+      return
+    }
     if (id === "updates.clearSelection" && !updatesView.selected.length) {
       run("window.quit")
       return
@@ -745,6 +753,7 @@ Scope {
         loadSettings()
         settingsView.reload()
         if (view === "check") checkView.load()
+        if (view === "upcoming") upcomingView.load()
         configFile.reload()
         break
       case "window.fullscreen":
@@ -1004,6 +1013,19 @@ Scope {
           configPath: root.configPath
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onMergeChosen: function(job) { migrateView.startWith(job.old, job.kept) }
+        }
+
+        UpcomingView {
+          id: upcomingView
+          anchors.fill: parent
+          visible: root.view === "upcoming"
+          // Off under the manga detail, so closing it shows a changed interval.
+          active: visible && !mangaDetail.open
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
         }
 
         Text {

@@ -68,7 +68,8 @@ function viewHint(s) {
     settings: "j k move   enter change   ",
     browse: b.panel || b.screen !== "extensions" ? b.hint : s.extensionsView.hint + (s.extensionsView.details ? "" : b.hint),
     setup: "j k move   enter act   ",
-    check: s.checkView.hint
+    check: s.checkView.hint,
+    upcoming: s.upcomingView.hint
   })[s.view] || ""
   return text + ": commands   " + (s.view === "browse" ? "" : "r reload   ") + "q quit"
 }

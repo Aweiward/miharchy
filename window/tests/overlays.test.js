@@ -15,7 +15,7 @@ const state = (...changes) => {
     trackPanel: { open: false, picking: false, editing: false, hint: "TP" },
     mangaDetail: { open: false, dupesOpen: false, picking: false, optionsOpen: false, downloadsOpen: false, selecting: false, editing: false, writing: false, hint: "MD" },
     view: "library", browseView: { scope: "sources", editing: "", panel: null, screen: "sources", hint: "BR" },
-    extensionsView: { details: false, editing: "", hint: "EX" }, checkView: { merging: false, hint: "CK" },
+    extensionsView: { details: false, editing: "", hint: "EX" }, checkView: { merging: false, hint: "CK" }, upcomingView: { hint: "UC" },
     updatesView: { filterOpen: false, hint: "UP" },
     settingsEditing: false, libraryView: { editing: false, scope: "library", hint: "LB" }, historyView: { editing: false, hint: "HI" },
     settingsView: { loginEditing: false }, setupView: { editing: false, confirming: false },
@@ -136,7 +136,7 @@ test("the hint names the field that takes the keys", () => {
 // A command for a scope nothing returns never runs. Browse screens, restore
 // steps and migration steps come from their views, so they are inputs here.
 test("every overlay or screen scope in Commands.js is one the stack returns", () => {
-  const views = ["library", "updates", "history", "settings", "browse", "setup", "check"];
+  const views = ["library", "updates", "history", "settings", "browse", "setup", "check", "upcoming"];
   const browse = ["sources", "extensions", "source", "global", "source-filters", "source-settings", "sources-languages"];
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];

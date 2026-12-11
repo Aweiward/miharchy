@@ -43,6 +43,7 @@ var commands = [
   { id: "view.settings", title: "Settings", keys: ["5"] },
   { id: "view.setup", title: "Setup", keys: [] },
   { id: "view.check", title: "Library check", keys: [] },
+  { id: "view.upcoming", title: "Upcoming", keys: [] },
   { id: "downloads.open", title: "Download queue", keys: [] },
   { id: "sync.now", title: "Sync now", keys: [] },
   { id: "sync.undo", title: "Undo the last sync", keys: [] },
@@ -89,6 +90,8 @@ var commands = [
   { id: "track.close", title: "Close tracking", keys: ["Esc", "Backspace", "t"], view: "manga-track", hidden: true },
   { id: "track.back", title: "Back", keys: ["Esc", "Backspace"], view: "manga-track-pick", hidden: true },
   { id: "categories.back", title: "Back", keys: ["Esc", "Backspace"], view: "categories", hidden: true },
+  // Upcoming sits under Updates, as in Mihon: Esc goes back there.
+  { id: "upcoming.back", title: "Back to Updates", keys: ["Esc", "Backspace"], view: "upcoming", hidden: true },
   // Clears a search the field kept; with none, it quits like Esc elsewhere.
   { id: "library.clearSearch", title: "Clear the selection or the search", keys: ["Esc"], view: "library", hidden: true },
   // Ends a selection; with none, it quits like Esc elsewhere.
@@ -364,6 +367,11 @@ var commands = [
   { id: "updates.deleteDownload", title: "Delete downloads", keys: ["x"], view: "updates", hidden: true },
   { id: "updates.filter", title: "Filter updates", keys: ["F"], view: "updates", hidden: true },
   { id: "updates.stop", title: "Stop the library update", keys: ["C"], view: "updates", hidden: true },
+  // c as in calendar, Mihon's Upcoming button on Updates.
+  { id: "view.upcoming", title: "Upcoming", keys: ["c"], view: "updates", hidden: true },
+  { id: "upcoming.up", title: "Previous manga", keys: ["k", "Up"], view: "upcoming", hidden: true },
+  { id: "upcoming.down", title: "Next manga", keys: ["j", "Down"], view: "upcoming", hidden: true },
+  { id: "upcoming.open", title: "Open manga", keys: ["Enter"], view: "upcoming", hidden: true },
   { id: "categories.autoDownload", title: "Include in or exclude from auto-download", keys: ["d"], view: "categories", hidden: true },
   { id: "categories.update", title: "Include in or exclude from updates", keys: ["u"], view: "categories", hidden: true },
   { id: "categories.keepDownloads", title: "Keep or delete read downloads", keys: ["p"], view: "categories", hidden: true },

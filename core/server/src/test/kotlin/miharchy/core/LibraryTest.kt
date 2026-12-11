@@ -220,4 +220,39 @@ class LibraryTest {
             assertEquals(many.size, r.call("chapter.update", obj("ids" to many, "isRead" to true))["chapters"]!!.jsonArray.size)
         }
     }
+
+    @Test
+    fun upcomingListsPublishingMangaFromTodayByLocalDayAndCountsTheRest() = runBlocking {
+        Database(file).use { db ->
+            val zone = java.time.ZoneId.of("America/New_York")
+            // 23:30 local is already the next day in UTC: days must follow the local date, not UTC's.
+            val now = java.time.ZonedDateTime.of(2026, 12, 11, 23, 30, 0, 0, zone)
+            fun at(day: Int, hour: Int) = now.toLocalDate().plusDays(day.toLong()).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+            val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")), work.resolve("covers"))
+            val ids = db.run { c ->
+                // title, status (1 ONGOING, 2 COMPLETED, 4 PUBLISHING_FINISHED), next update, in the library
+                listOf(
+                    listOf("Tomorrow late", 1, at(1, 23), true),
+                    listOf("Today start", 4, at(0, 0), true),
+                    listOf("Yesterday", 1, at(-1, 23), true),
+                    listOf("No estimate", 1, null, true),
+                    listOf("Never calculated", 1, 0L, true),
+                    listOf("Completed", 2, at(2, 12), true),
+                    listOf("Not in library", 1, at(1, 12), false),
+                    listOf("Also tomorrow", 1, at(1, 1), true),
+                ).map { (title, status, next, fav) ->
+                    c.query("INSERT INTO manga (source_id, remote_url, remote_title, remote_status, state_chapter_next_update, user_favorite_at) VALUES (7, ?, ?, ?, ?, ?) RETURNING id",
+                        "/u/$title", title, status, next, if (fav == true) 1L else null) { it.getLong(1) }.single()
+                }
+            }
+            val reply = db.read { c -> library.upcoming(c, now) }
+            val mangas = reply["mangas"]!!.jsonArray.map { it.o() }
+            assertEquals(listOf("Today start", "Also tomorrow", "Tomorrow late"), mangas.map { it["title"]!!.jsonPrimitive.content }, "soonest first, past due and finished left out")
+            assertEquals(listOf("2026-12-11", "2026-12-12", "2026-12-12"), mangas.map { it["day"]!!.jsonPrimitive.content })
+            assertEquals(listOf(ids[1], ids[7], ids[0]), mangas.map { it.l("id") })
+            assertEquals(at(1, 1), mangas[1].l("nextUpdate"))
+            assertEquals(4, reply.l("leftOutCount"), "yesterday, no estimate, never calculated and completed; not the manga outside the library")
+            assertEquals(setOf("mangas", "leftOutCount"), library.routes.call("upcoming.list").keys, "the route answers on the real clock")
+        }
+    }
 }

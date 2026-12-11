@@ -44,7 +44,35 @@ class Library(
         "meta.delete" to { input -> buildJsonObject { put("deleted", deleteMetas(input)) } },
         "history.list" to { input -> history(input) },
         "upNext.list" to { input -> upNext(input) },
+        "upcoming.list" to { _ -> db.read { c -> upcoming(c, java.time.ZonedDateTime.now()) } },
     )
+
+    /**
+     * Mihon's Upcoming (#446), `{ mangas, leftOutCount }`: the library manga still publishing (ONGOING or
+     * PUBLISHING_FINISHED) whose next update (#440) is today or later, soonest first, each with `nextUpdate` (ms) and
+     * its local `day` in [now]'s zone. `leftOutCount` is every other library manga: no estimate, past due, or finished.
+     */
+    internal fun upcoming(c: Connection, now: java.time.ZonedDateTime): JsonObject {
+        val today = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val rows = c.query(
+            """SELECT id, remote_title, remote_cover, state_chapter_next_update FROM manga
+               WHERE user_favorite_at IS NOT NULL AND remote_status IN (1, 4) AND state_chapter_next_update >= ?
+               ORDER BY state_chapter_next_update, remote_title COLLATE NOCASE, id""", today,
+        ) { r ->
+            val id = r.getLong(1)
+            val next = r.getLong(4)
+            val tag = coverTag(covers, id, r.getString(3))
+            buildJsonObject {
+                put("id", id); put("title", r.getString(2))
+                put("thumbnailUrl", coverRoute(tag, id))
+                put("coverFile", tag?.let { t -> covers?.let { gridCover(it, id, t) } }?.takeIf { java.nio.file.Files.exists(it) }?.toString())
+                put("nextUpdate", next)
+                put("day", java.time.Instant.ofEpochMilli(next).atZone(now.zone).toLocalDate().toString())
+            }
+        }
+        val total = c.query("SELECT count(*) FROM manga WHERE user_favorite_at IS NOT NULL") { it.getInt(1) }.single()
+        return buildJsonObject { put("mangas", JsonArray(rows)); put("leftOutCount", total - rows.size) }
+    }
 
     // The last list, the change count it was built at, and its sources: SQLite counts every row a statement changes on
     // core's one connection, so an equal count is an unchanged library. Read only on the database thread.
