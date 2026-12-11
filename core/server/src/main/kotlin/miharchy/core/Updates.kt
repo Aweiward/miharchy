@@ -276,6 +276,8 @@ class Updates(
         val skipUnread = flag("excludeUnreadChapters")
         val skipNotStarted = flag("excludeNotStarted")
         val skipCompleted = flag("excludeCompleted")
+        // Mihon's MANGA_OUTSIDE_RELEASE_PERIOD (#440): a manga with no next update yet is never skipped.
+        val due = if (flag("excludeOutsideReleasePeriod")) FetchInterval.window(java.time.ZonedDateTime.now()).second else Long.MAX_VALUE
         val (todo, candidates) = db.run { c ->
             val cats = c.query("SELECT id, include_in_update FROM category") { it.getLong(1) to it.getString(2) }.toMap()
             categories?.firstOrNull { it !in cats }?.let { throw ApiError(Kind.notFound, "There is no category $it.") }
@@ -287,10 +289,11 @@ class Updates(
             val candidates = c.query(
                 """SELECT m.id, m.source_id, m.remote_update_strategy, m.remote_status, m.state_initialized,
                           count(ch.id), coalesce(sum(ch.user_read = 0), 0),
-                          coalesce((SELECT max(h.read_at) FROM history h WHERE h.manga_id = m.id), 0), m.remote_url
+                          coalesce((SELECT max(h.read_at) FROM history h WHERE h.manga_id = m.id), 0), m.remote_url,
+                          coalesce(m.state_chapter_next_update, 0)
                    FROM manga m LEFT JOIN chapter ch ON ch.manga_id = m.id
                    WHERE m.user_favorite_at IS NOT NULL GROUP BY m.id ORDER BY m.remote_title COLLATE NOCASE""",
-            ) { r -> Candidate(r.getLong(1), r.getLong(2), r.getInt(3), r.getInt(4), r.getInt(5) == 1, r.getInt(6), r.getInt(7), r.getLong(8), r.getString(9)) }
+            ) { r -> Candidate(r.getLong(1), r.getLong(2), r.getInt(3), r.getInt(4), r.getInt(5) == 1, r.getInt(6), r.getInt(7), r.getLong(8), r.getString(9), r.getLong(10)) }
                 .filter { m -> categoriesOf(inCats, m.id).any { it in chosen } }
             val todo = candidates.filter { m ->
                 m.strategy == 0 &&
@@ -298,6 +301,7 @@ class Updates(
                     // Marking chapters read sets no read time, so a read chapter counts as started too.
                     (!skipNotStarted || !m.initialized || m.lastReadAt > 0 || m.chapters > m.unread) &&
                     (!skipCompleted || m.status != COMPLETED) &&
+                    m.nextUpdate <= due &&
                     categoriesOf(inCats, m.id).none { it in excluded }
             }
             todo to candidates.size
@@ -309,7 +313,7 @@ class Updates(
 
     private class Candidate(
         val id: Long, val source: Long, val strategy: Int, val status: Int, val initialized: Boolean,
-        val chapters: Int, val unread: Int, val lastReadAt: Long, val url: String,
+        val chapters: Int, val unread: Int, val lastReadAt: Long, val url: String, val nextUpdate: Long,
     )
 
     private suspend fun flag(key: String) = db.run { c -> setting(c, key).content == "true" }

@@ -162,6 +162,11 @@ test("skipped manga name the skip filters that are on", () => {
   const filtered = listed({ excludeUnreadChapters: true, excludeNotStarted: false, excludeCompleted: false });
   assert.deepEqual(U.reduce(filtered, live({ skippedMangasCount: 4 })).skipReasons, ["unread chapters"], "a live result keeps the reasons and time the list brought");
   assert.equal(U.reduce(filtered, live({ skippedMangasCount: 4 })).checkedAt, filtered.checkedAt);
+  assert.equal(U.progress(listed({ excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, excludeOutsideReleasePeriod: true }), now),
+    "Last checked Today 09:05, 4 skipped: outside release period (change in Settings)", "#440");
+  const fromCore = (metas) => U.fromCore({ mangas: [] }, { chapters: [] }, {}, { metas }, now).settings.excludeOutsideReleasePeriod;
+  assert.equal(fromCore([]), true, "on with no meta, as core reads it");
+  assert.equal(fromCore([{ key: "miharchy.excludeOutsideReleasePeriod", value: "false" }]), false);
 });
 
 test("a failed check ends and keeps the last known status", () => {

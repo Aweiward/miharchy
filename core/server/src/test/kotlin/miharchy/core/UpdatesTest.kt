@@ -104,6 +104,35 @@ class UpdatesTest {
     }
 
     @Test
+    fun outsideTheReleasePeriodAMangaIsSkippedUntilTheSettingGoesOff() = runBlocking {
+        Database(file).use { db ->
+            val due = manga(db, "A due")
+            val later = manga(db, "B later")
+            val unknown = manga(db, "C unknown")
+            val now = System.currentTimeMillis()
+            db.run { c ->
+                c.update("UPDATE manga SET state_chapter_next_update = ?, state_chapter_fetch_interval = 7 WHERE id = ?", now, due)
+                c.update("UPDATE manga SET state_chapter_next_update = ?, state_chapter_fetch_interval = 7 WHERE id = ?", now + 3 * 86_400_000L, later)
+            }
+            val refreshed = Collections.synchronizedList(mutableListOf<Long>())
+            Updates(db, { id, _ -> refreshed += id }, tick = 3_600_000).use { u ->
+                // On by default: the manga not due counts as skipped; one with no next update yet is never skipped.
+                val on = u.routes.call("update.start")
+                assertEquals(listOf(2, 1), listOf(on.n("totalJobs"), on.n("skippedMangasCount")))
+                u.idle()
+                assertEquals(listOf(due, unknown), refreshed.sorted())
+
+                setMeta(db, "miharchy.excludeOutsideReleasePeriod", "false")
+                refreshed.clear()
+                val off = u.routes.call("update.start")
+                assertEquals(listOf(3, 0), listOf(off.n("totalJobs"), off.n("skippedMangasCount")))
+                u.idle()
+                assertEquals(listOf(due, later, unknown), refreshed.sorted())
+            }
+        }
+    }
+
+    @Test
     fun withTheSettingOnARunRefreshesTheTracksOfEachMangaItFetched() = runBlocking {
         Database(file).use { db ->
             val fine = manga(db, "A fine")

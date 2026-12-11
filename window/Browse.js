@@ -356,6 +356,9 @@ function toManga(config, n, names) {
     longStrip: longStrip(n.genre || [], source),
     // "" until m picks one in the reader.
     readingMode: meta["miharchy.readingMode"] || "",
+    // #440: as stored, negative is the user's own days; 0 not calculated yet. nextUpdate in ms, 0 when unknown.
+    fetchInterval: Number(n.fetchInterval) || 0,
+    nextUpdate: Number(n.nextUpdate) || 0,
     // Mihon's notes, Markdown; the sync helper carries them to and from backups.
     notes: meta[NOTES_META] || ""
   }
@@ -460,6 +463,37 @@ function setCoverPayload(d, text, home) {
   return { payload: { route: "manga.setCover", body: { id: d.mangaId, path: path } } }
 }
 
+// The last ms of the local day of ms, as core's FetchInterval.window ends it.
+function endOfDay(ms) {
+  var d = new Date(ms)
+  d.setHours(24, 0, 0, 0)
+  return d.getTime() - 1
+}
+
+// The release period line (#440): "" unless the skip setting is on and the
+// manga is in the library.
+function releaseLabel(m, on) {
+  if (!on || !m || !m.inLibrary) return ""
+  var every = m.fetchInterval < 0 ? "every " + -m.fetchInterval + " days, set by you" : m.fetchInterval > 0 ? "every " + m.fetchInterval + " days" : "automatic"
+  var d = new Date(m.nextUpdate)
+  var next = m.nextUpdate ? "Next update expected " + d.getFullYear() + "-" + Model.pad(d.getMonth() + 1) + "-" + Model.pad(d.getDate()) : "No next update yet"
+  return next + "   " + every
+}
+
+// The release period setting is on unless its meta says false, as core reads it.
+var RELEASE_META = "miharchy.excludeOutsideReleasePeriod"
+function releaseOn(metas) {
+  return !(metas || []).some(function(m) { return m.key === RELEASE_META && m.value === "false" })
+}
+
+// The interval field's text -> { payload } or { error }: 0 is automatic.
+function intervalPayload(d, text) {
+  var t = String(text).trim()
+  var days = /^\d+$/.test(t) ? Number(t) : -1
+  if (days < 0 || days > 28) return { error: "Type 0 for automatic, or 1 to 28 days." }
+  return { payload: { route: "manga.update", body: { ids: [d.mangaId], fetchInterval: days } } }
+}
+
 // Back to the source's cover.
 function resetCoverPayload(d) {
   return { route: "manga.resetCover", body: { id: d.mangaId } }
@@ -561,6 +595,11 @@ if (typeof module !== "undefined") {
     categoryPayload: categoryPayload,
     markInLibrary: markInLibrary,
     notice: notice,
-    notesMarkdown: notesMarkdown
+    notesMarkdown: notesMarkdown,
+    endOfDay: endOfDay,
+    releaseLabel: releaseLabel,
+    releaseOn: releaseOn,
+    RELEASE_META: RELEASE_META,
+    intervalPayload: intervalPayload
   }
 }

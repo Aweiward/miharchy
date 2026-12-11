@@ -65,6 +65,8 @@ val SETTINGS: List<Setting> = listOf(
     bool("excludeUnreadChapters", true, applied = true),
     bool("excludeNotStarted", true, applied = true),
     bool("excludeCompleted", true, applied = true),
+    // Mihon's "Skip entries outside release period" (#440): Updates.kt skips a manga whose next update is after today.
+    bool("excludeOutsideReleasePeriod", true, applied = true),
     // Updates.kt reads it on each manga.
     bool("updateMangas", false, applied = true),
     // Updates.kt reads it after each manga it fetched (#438).

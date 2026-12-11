@@ -117,7 +117,7 @@ class Browse(
         },
         "source.setCookies" to { input -> setCookies(input) },
         "manga.get" to { input -> buildJsonObject { put("manga", detail(input.id("id"))) } },
-        "manga.refresh" to { input -> refresh(input.id("id")) },
+        "manga.refresh" to { input -> refresh(input.id("id"), manual = true) },
         "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
         "manga.resetCover" to { input -> resetCover(input.id("id")) },
         // By manga (mangaIds) or by chapter (ids), as Downloads.autoDeleteQuery asks. unread and since (upload time in ms)
@@ -232,9 +232,13 @@ class Browse(
     /** The host's own manga fields, as `update` takes them. */
     private fun hostManga(row: Row) = JsonObject(row.fields.filterKeys { it != "favoriteAt" })
 
+    /** With `fetchInterval` as stored (#440: negative is the user's, 0 not calculated yet) and `nextUpdate` in ms, null when unknown. */
     private suspend fun detail(id: Long): JsonObject {
         val (row, chapters, extra) = db.run { c -> Triple(row(c, id), chapters(c, id), mangaCategories(c, listOf(id))[id]!! to mangaMetas(c, listOf(id))[id]!!) }
-        return mangaJson(row, chapters, extra.first, extra.second)
+        val (interval, next) = db.run { c ->
+            c.query("SELECT state_chapter_fetch_interval, state_chapter_next_update FROM manga WHERE id = ?", id) { it.getInt(1) to it.getObject(2)?.let { _ -> it.getLong(2) } }.single()
+        }
+        return JsonObject(mangaJson(row, chapters, extra.first, extra.second) + mapOf("fetchInterval" to JsonPrimitive(interval), "nextUpdate" to JsonPrimitive(next)))
     }
 
     /** The fields `Browse.toManga` reads today. */
@@ -278,9 +282,10 @@ class Browse(
     /**
      * Fetches details and chapters, as `fetchMangaAndChapters` does. Read state survives: chapters match by URL. With [details]
      * false (a library update, Mihon's `updateMangas` rule) the details the source sends back are dropped, whatever they hold.
-     * The local source reads the disk anyway, so it always takes them.
+     * The local source reads the disk anyway, so it always takes them. [manual] (`manga.refresh`) always recalculates the
+     * fetch interval (#440), as Mihon's manual fetch does.
      */
-    internal suspend fun refresh(id: Long, details: Boolean = true): JsonObject {
+    internal suspend fun refresh(id: Long, details: Boolean = true, manual: Boolean = false): JsonObject {
         val (row, known) = db.run { c -> row(c, id) to hostChapters(c, id) }
         val fetched = details || row.source.toString() == LOCAL_SOURCE
         val reply = call(buildJsonObject {
@@ -338,6 +343,11 @@ class Browse(
                 val knownUrls = known.mapNotNull { it.s("url") }.toSet()
                 val added = c.query("SELECT id, remote_url FROM chapter WHERE manga_id = ?", id) { it.getLong(1) to it.getString(2) }
                     .filter { it.second !in knownUrls }.map { it.first }
+                // Mihon's syncChaptersWithSource: an unchanged list keeps a next update still to come, unless the user asked.
+                val (storedNext, storedInterval) = c.query("SELECT coalesce(state_chapter_next_update, 0), state_chapter_fetch_interval FROM manga WHERE id = ?", id) { it.getLong(1) to it.getInt(2) }.single()
+                if (manual || added.isNotEmpty() || gone.isNotEmpty() || storedInterval == 0 || storedNext < FetchInterval.window(java.time.ZonedDateTime.now()).first) {
+                    FetchInterval.store(c, id, storedInterval)
+                }
                 autoDownloads(c, id, added, known.firstOrNull()?.get("chapterNumber")?.jsonPrimitive?.doubleOrNull)
             }
         }.let { queue ->

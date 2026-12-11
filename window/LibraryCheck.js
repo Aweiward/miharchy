@@ -1,6 +1,7 @@
 .pragma library
 .import "Model.js" as Model
 .import "Migrate.js" as Migrate
+.import "Browse.js" as Browse
 
 // The library check: the problems in the library, derived from server data
 // only each time it loads; no source is contacted. Only dismisses are
@@ -15,9 +16,11 @@ var STALLED_AFTER = 183 * DAY
 var SIMILAR = 0.9
 
 // The server's library update skips these by design (Updates.SKIP_FILTERS),
-// so an old fetch on them is no failure.
-function skipped(m, settings) {
+// so an old fetch on them is no failure. lastUpdate is the last run, ms: it
+// skipped a manga whose next update (#440) came after that run's day.
+function skipped(m, settings, lastUpdate) {
   return m.strategy === "ONLY_FETCH_ONCE"
+    || (settings.excludeOutsideReleasePeriod === true && m.nextUpdate > Browse.endOfDay(lastUpdate))
     || (settings.excludeUnreadChapters === true && m.unread > 0)
     || (settings.excludeNotStarted === true && !m.started)
     || (settings.excludeCompleted === true && m.status === "COMPLETED")
@@ -29,7 +32,7 @@ var KINDS = [
     return m.installed ? null : "Its extension is not installed."
   } },
   { id: "failed", label: "Update failed", find: function(m, ctx) {
-    if (!m.installed || !ctx.lastUpdate || ctx.lastUpdate <= m.fetched || ctx.now - m.fetched <= FAILED_AFTER || skipped(m, ctx.settings)) return null
+    if (!m.installed || !ctx.lastUpdate || ctx.lastUpdate <= m.fetched || ctx.now - m.fetched <= FAILED_AFTER || skipped(m, ctx.settings, ctx.lastUpdate)) return null
     return ctx.failed[m.id] ? "The last library update failed for it." : "No chapters fetched for " + Math.floor((ctx.now - m.fetched) / DAY) + " days, though library updates ran."
   } },
   { id: "empty", label: "No chapters", find: function(m) {
@@ -80,6 +83,7 @@ function toManga(n, names) {
     strategy: n.updateStrategy,
     unread: n.unreadCount || 0,
     started: !!n.lastReadChapter,
+    nextUpdate: Number(n.nextUpdate) || 0,
     total: (n.chapters && n.chapters.totalCount) || 0,
     fetched: (Number(n.chaptersLastFetchedAt) || 0) * 1000,
     // The upload date, or the fetch time when the source gives none.
@@ -371,12 +375,12 @@ function load(send, done) {
           unreadCount: m.unreadCount, chaptersLastFetchedAt: m.chaptersLastFetchedAt,
           source: m.source ? { id: m.source.id, displayName: m.source.displayName, extension: bySource[m.sourceId] || null } : null,
           chapters: { totalCount: m.chapterCount }, lastReadChapter: m.lastReadChapter,
-          latestUploadedChapter: m.latestUploadedChapter, latestFetchedChapter: m.latestFetchedChapter, meta: m.meta
+          latestUploadedChapter: m.latestUploadedChapter, latestFetchedChapter: m.latestFetchedChapter, nextUpdate: m.nextUpdate, meta: m.meta
         }
       }) },
       metas: names(r[1]),
       lastUpdateTimestamp: { timestamp: r[3].lastUpdateTimestamp },
-      settings: { excludeUnreadChapters: settings.excludeUnreadChapters, excludeNotStarted: settings.excludeNotStarted, excludeCompleted: settings.excludeCompleted },
+      settings: { excludeUnreadChapters: settings.excludeUnreadChapters, excludeNotStarted: settings.excludeNotStarted, excludeCompleted: settings.excludeCompleted, excludeOutsideReleasePeriod: settings.excludeOutsideReleasePeriod },
       libraryUpdateStatus: { mangaUpdates: r[3].failed.map(function(f) { return { status: "FAILED", manga: { id: f.mangaId } } }) }
     }))
   })

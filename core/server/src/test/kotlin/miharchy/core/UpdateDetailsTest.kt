@@ -23,6 +23,7 @@ import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** What each `update` asked for, and the details the source answers with: always new ones, so a kept title shows core dropped them. */
 object DetailsSite {
@@ -66,7 +67,7 @@ class UpdateDetailsTest {
                 Library(db, extensions).routes.call("manga.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(id)))); put("inLibrary", true) })
                 val settings = Settings(db, work.resolve("covers")).routes
                 // The skip filters would leave this manga out of every run.
-                settings.call("settings.set", buildJsonObject { put("settings", buildJsonObject { put("excludeUnreadChapters", false); put("excludeNotStarted", false) }) })
+                settings.call("settings.set", buildJsonObject { put("settings", buildJsonObject { put("excludeUnreadChapters", false); put("excludeNotStarted", false); put("excludeOutsideReleasePeriod", false) }) })
                 suspend fun title() = browse.routes.call("manga.get", buildJsonObject { put("id", id) })["manga"]!!.jsonObject["title"]!!.jsonPrimitive.content
                 suspend fun cover() = db.run { c -> c.query("SELECT remote_cover FROM manga WHERE id = ?", id) { it.getString(1) }.single() }
                 suspend fun run() = Updates(db, { m, details -> browse.refresh(m, details) }, tick = 3_600_000).use { u ->
@@ -101,6 +102,56 @@ class UpdateDetailsTest {
                 settings.call("settings.set", buildJsonObject { put("settings", buildJsonObject { put("updateMangas", false) }) })
                 db.run { c -> c.update("UPDATE manga SET remote_cover = NULL WHERE id = ?", id) }
                 assertEquals(listOf(true), asked { run() })
+            }
+        }
+    }
+
+    @Test
+    fun aRefreshStoresTheFetchIntervalAndOnlyAManualOneRecalculatesAnUnchangedManga() = runBlocking {
+        TestRepo(work, "eu.kanade.tachiyomi.extension.en.fixturedetails").use { repo ->
+            val (ks, key) = repo.keystore("details")
+            repo.publish(key, 1, repo.jar(listOf(FixtureDetails::class.java), ks))
+            Database(work.resolve("core.db")).use { db ->
+                val extensions = Extensions(db, TestHost.host, work.resolve("extensions"))
+                extensions.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
+                extensions.routes.call("extension.install", buildJsonObject { put("pkgName", repo.pkg) })
+                val browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))
+                val sid = browse.routes.call("source.list")["sources"]!!.jsonArray.last().jsonObject["id"]!!.jsonPrimitive.content
+                val id = browse.routes.call("source.popular", buildJsonObject { put("source", sid); put("page", 1) })["mangas"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.long
+                val library = Library(db, extensions).routes
+                library.call("manga.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(id)))); put("inLibrary", true) })
+                suspend fun get() = browse.routes.call("manga.get", buildJsonObject { put("id", id) })["manga"]!!.jsonObject
+                fun JsonObject.l(k: String) = this[k]!!.jsonPrimitive.content.toLongOrNull()
+                val day = 86_400_000L
+
+                // Before any fetch: nothing calculated yet.
+                assertEquals(listOf<Long?>(0, null), get().let { listOf(it.l("fetchInterval"), it.l("nextUpdate")) })
+                // A fetch with one chapter: Mihon's default of 7 days, next update within the next week.
+                browse.routes.call("manga.refresh", buildJsonObject { put("id", id) })
+                val first = get()
+                assertEquals(7, first.l("fetchInterval"))
+                val now = System.currentTimeMillis()
+                assertTrue(first.l("nextUpdate")!! in now..now + 8 * day, "${first.l("nextUpdate")}")
+
+                // A library update's fetch with no new chapter keeps a next update still to come; a manual one recalculates it.
+                val far = now + 100 * day
+                db.run { c -> c.update("UPDATE manga SET state_chapter_next_update = ? WHERE id = ?", far, id) }
+                browse.refresh(id, details = false)
+                assertEquals(far, get().l("nextUpdate"))
+                browse.routes.call("manga.refresh", buildJsonObject { put("id", id) })
+                assertEquals(first.l("nextUpdate"), get().l("nextUpdate"))
+
+                // The user's own interval is stored negative and sets the next update; 0 goes back to automatic.
+                suspend fun interval(days: Int) = library.call("manga.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(id)))); put("fetchInterval", days) })
+                db.run { c -> c.update("UPDATE manga SET state_chapter_next_update = ? WHERE id = ?", far, id) }
+                interval(3)
+                val custom = get()
+                assertEquals(-3, custom.l("fetchInterval"))
+                assertTrue(custom.l("nextUpdate")!! in now..now + 4 * day, "${custom.l("nextUpdate")}")
+                interval(0)
+                assertEquals(7, get().l("fetchInterval"))
+                library.expect(Kind.invalid, "manga.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(id)))); put("fetchInterval", 29) })
+                library.expect(Kind.invalid, "manga.update", buildJsonObject { put("ids", JsonArray(listOf(JsonPrimitive(id)))); put("fetchInterval", "3") })
             }
         }
     }

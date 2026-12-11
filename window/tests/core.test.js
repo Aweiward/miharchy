@@ -677,7 +677,7 @@ test("on core, Updates loads its list from update.list, update.status and the sk
   const u = Ups.reduce(Ups.initial(), { type: "list", reply: out, config: { url: "http://127.0.0.1:4591", secret: "s" }, now, prefs: { updatesFilterUnread: "include", updatesIncludedCategories: "[3]" } });
   assert.deepEqual(u.rows.map((r) => r.id), [10], "older than 3 months is history");
   assert.deepEqual([u.finished, u.total, u.skipped, u.checkedAt], [3, 3, 2, now - 60000]);
-  assert.deepEqual(u.skipReasons, ["unread chapters", "not started"]);
+  assert.deepEqual(u.skipReasons, ["unread chapters", "not started", "outside release period"], "the release period filter is on with no meta, as core reads it");
 
   let failed;
   Ups.load((p, done) => done(p.route === "update.status" ? { state: "error", kind: "internal", message: "boom" } : { state: "ok", data: replies[p.route] }), now, (r) => { failed = r; });

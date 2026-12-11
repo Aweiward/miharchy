@@ -62,7 +62,7 @@ class Library(
                           m.source_id, m.user_favorite_at, m.remote_update_strategy, m.state_chapter_last_update,
                           count(ch.id), coalesce(sum(ch.user_read = 0), 0), coalesce(sum(ch.user_bookmark = 1), 0),
                           max(h.read_at), max(ch.remote_date_upload), max(ch.state_date_fetch), count(ch.download_path),
-                          (SELECT count(*) FROM manga_track t WHERE t.manga_id = m.id)
+                          (SELECT count(*) FROM manga_track t WHERE t.manga_id = m.id), m.state_chapter_next_update
                    FROM manga m LEFT JOIN chapter ch ON ch.manga_id = m.id LEFT JOIN history h ON h.chapter_id = ch.id
                    WHERE m.user_favorite_at IS NOT NULL GROUP BY m.id ORDER BY m.remote_title COLLATE NOCASE""",
             ).use { p ->
@@ -84,6 +84,7 @@ class Library(
                                 put("chaptersLastFetchedAt", seconds(r.getObject(11)?.let { r.getLong(11) }))
                                 put("chapterCount", r.getInt(12)); put("unreadCount", r.getInt(13)); put("bookmarkCount", r.getInt(14))
                                 put("downloadCount", r.getInt(18)); put("trackCount", r.getInt(19))
+                                put("nextUpdate", r.getObject(20)?.let { r.getLong(20) })
                                 put("lastReadChapter", r.getObject(15)?.let { buildJsonObject { put("lastReadAt", seconds(r.getLong(15))) } } ?: JsonNull)
                                 put("latestUploadedChapter", if (r.getInt(12) > 0) buildJsonObject { put("uploadDate", r.getLong(16)) } else JsonNull)
                                 put("latestFetchedChapter", if (r.getInt(12) > 0) buildJsonObject { put("fetchedAt", seconds(r.getLong(17))) } else JsonNull)
@@ -124,6 +125,9 @@ class Library(
         val clear = (input["clearCategories"] as? JsonPrimitive)?.booleanOrNull == true
         val add = if ("addToCategories" in input) input.longs("addToCategories").filter { it != 0L } else emptyList()
         val remove = if ("removeFromCategories" in input) input.longs("removeFromCategories") else emptyList()
+        // #440: 0 is automatic, 1 to 28 days the user's own, stored negative as FetchInterval reads it.
+        val interval = input["fetchInterval"]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.intOrNull?.takeIf { d -> d in 0..FetchInterval.MAX_INTERVAL }
+            ?: throw ApiError(Kind.invalid, "fetchInterval is 0 for automatic, or 1 to ${FetchInterval.MAX_INTERVAL} days.") }
         val fresh = mutableListOf<Long>()
         return db.run { c ->
             c.transaction {
@@ -137,6 +141,7 @@ class Library(
                     if (clear) c.update("DELETE FROM manga_category WHERE manga_id = ?", id)
                     for (cat in remove) c.update("DELETE FROM manga_category WHERE manga_id = ? AND category_id = ?", id, cat)
                     for (cat in add) c.update("INSERT OR IGNORE INTO manga_category (manga_id, category_id) VALUES (?, ?)", id, cat)
+                    if (interval != null) FetchInterval.store(c, id, -interval)
                 }
                 val cats = mangaCategories(c, ids)
                 val favorite = ids.associateWith { id -> c.query("SELECT user_favorite_at IS NOT NULL FROM manga WHERE id = ?", id) { it.getInt(1) == 1 }.single() }

@@ -60,9 +60,14 @@ Rectangle {
   // The cover path field is open (e); coverNote says what core made of the path.
   property bool coverEditing: false
   property string coverNote: ""
+  // The interval field is open (i, #440); intervalNote says what core made of it.
+  property bool intervalEditing: false
+  property string intervalNote: ""
+  // The release period setting, read on open: off hides the line and the key.
+  property bool releasePeriod: true
   // The Save pages to setting, where S saves the cover as the reader saves a page.
   property string pageFolder: ""
-  readonly property bool editing: counting || writing || coverEditing
+  readonly property bool editing: counting || writing || coverEditing || intervalEditing
   // What the last o, y, Y or a cover command did, until the next manga command.
   property string note: ""
 
@@ -86,7 +91,7 @@ Rectangle {
     : optionsOpen ? "j k move   enter change   esc close   "
     : downloadsOpen ? "j k move   enter download   esc close   "
     : selecting ? "j k extend   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
-    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
+    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
 
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
@@ -143,6 +148,9 @@ Rectangle {
     chapterPrefs.open(mangaId)
     scanlatorPrefs.open(mangaId)
     menuPrefs.load()
+    send({ route: "meta.get", body: { scope: "global", keys: [Browse.RELEASE_META] } }, function(reply) {
+      if (reply.state === "ok") view.releasePeriod = Browse.releaseOn(reply.data.metas)
+    })
     cursor = 0
     detailSeq++
     advance()
@@ -241,6 +249,7 @@ Rectangle {
     counting = false
     writing = false
     coverEditing = false
+    intervalEditing = false
     editEnded()
   }
 
@@ -288,6 +297,36 @@ Rectangle {
     }
     coverNote = "Setting"
     sendCover(made.payload, "Cover set")
+  }
+
+  // Saves the interval field (#440); the detail reads the new next update back.
+  function setInterval() {
+    var made = Browse.intervalPayload(detail, intervalField.text)
+    if (made.error) {
+      intervalNote = made.error
+      return
+    }
+    var mangaId = detail.mangaId
+    var cfg = config
+    intervalNote = "Saving"
+    send(made.payload, function(reply) {
+      if (!view.detail || view.detail.mangaId !== mangaId || view.config !== cfg) return
+      if (reply.state !== "ok") {
+        view.intervalNote = reply.message || reply.state
+        return
+      }
+      view.endEdit()
+      view.note = "Interval saved"
+      view.reload()
+    })
+  }
+
+  onIntervalEditingChanged: {
+    if (!intervalEditing) return
+    intervalNote = ""
+    intervalField.text = manga && manga.fetchInterval < 0 ? String(-manga.fetchInterval) : "0"
+    intervalField.selectAll()
+    intervalField.forceActiveFocus()
   }
 
   // S saves the cover shown, C copies it, as S and Y do a page in the
@@ -504,6 +543,9 @@ Rectangle {
       case "manga.setCover":
         if (manga) coverEditing = true
         break
+      case "manga.interval":
+        if (manga && manga.inLibrary && releasePeriod) intervalEditing = true
+        break
       case "manga.resetCover":
         if (manga) sendCover(Browse.resetCoverPayload(detail), "Cover reset to the source's")
         break
@@ -518,6 +560,10 @@ Rectangle {
         }
         if (coverEditing) {
           setCover()
+          break
+        }
+        if (intervalEditing) {
+          setInterval()
           break
         }
         var n = Chapters.count(downloadMenu.countText)
@@ -631,6 +677,17 @@ Rectangle {
       wrapMode: Text.Wrap
       visible: text !== ""
       text: view.manga ? view.manga.genres : ""
+      color: view.theme.muted
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSmall
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      width: parent.width
+      wrapMode: Text.Wrap
+      visible: text !== ""
+      text: Browse.releaseLabel(view.manga, view.releasePeriod)
       color: view.theme.muted
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
@@ -783,7 +840,7 @@ Rectangle {
   // Under an open panel: a click outside it never reaches a chapter.
   MouseArea {
     anchors.fill: parent
-    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.dupesOpen
+    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.intervalEditing || view.dupesOpen
   }
 
   // The cover path field (e): an image file's path, as Settings takes a folder's.
@@ -817,6 +874,48 @@ Rectangle {
 
       TextInput {
         id: coverField
+        width: parent.width
+        clip: true
+        color: view.theme.foreground
+        selectionColor: view.theme.selected
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSize
+        Keys.onPressed: function(event) { view.key(event) }
+      }
+    }
+  }
+
+  // The interval field (i, #440): days between library updates, 0 for automatic.
+  Rectangle {
+    anchors.top: parent.top
+    anchors.right: parent.right
+    anchors.margins: view.theme.fontSize * 2
+    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 44)
+    height: intervalColumn.height + view.theme.fontSize * 2
+    visible: view.intervalEditing
+    color: Qt.alpha(view.theme.panel, 1)
+    border.width: 1
+    border.color: view.theme.panelBorder
+
+    Column {
+      id: intervalColumn
+      x: view.theme.fontSize
+      y: view.theme.fontSize
+      width: parent.width - view.theme.fontSize * 2
+      spacing: view.theme.fontSize * 0.5
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        wrapMode: Text.Wrap
+        text: "Days between updates, 0 for automatic" + (view.intervalNote ? "   " + view.intervalNote : "")
+        color: view.theme.muted
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+      }
+
+      TextInput {
+        id: intervalField
         width: parent.width
         clip: true
         color: view.theme.foreground

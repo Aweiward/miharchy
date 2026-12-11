@@ -134,6 +134,9 @@ var ROWS = [
   { key: "excludeUnreadChapters", label: "Skip manga with unread chapters", type: "bool", default: true, store: "server" },
   { key: "excludeNotStarted", label: "Skip manga not started", type: "bool", default: true, store: "server" },
   { key: "excludeCompleted", label: "Skip completed manga", type: "bool", default: true, store: "server" },
+  // Mihon's "Skip entries outside release period" (#440): a manga whose
+  // expected next update is after today waits; the manga detail shows it.
+  { key: "excludeOutsideReleasePeriod", label: "Skip manga outside their release period", type: "bool", default: true, store: "server" },
   // Mihon's "Automatically refresh metadata": the library update also
   // fetches each manga's title, cover and description. Off, it still does
   // for a manga with no details or no cover yet.

@@ -240,6 +240,8 @@ var commands = [
   { id: "manga.copyTitle", title: "Copy the manga's title", keys: ["Y"], view: "manga", hidden: true },
   { id: "manga.setCover", title: "Set the cover from an image file", keys: ["e"], view: "manga", hidden: true },
   { id: "manga.resetCover", title: "Reset the cover to the source's", keys: ["E"], view: "manga", hidden: true },
+  // Mihon's fetch interval (#440): the days between library updates of the manga.
+  { id: "manga.interval", title: "Set the manga's update interval", keys: ["i"], view: "manga", hidden: true },
   { id: "manga.saveCover", title: "Save the cover to Pictures", keys: ["S"], view: "manga", hidden: true },
   { id: "manga.copyCover", title: "Copy the cover image", keys: ["C"], view: "manga", hidden: true },
   { id: "manga.searchTitle", title: "Search every source for the title", keys: ["/"], view: "manga", hidden: true },

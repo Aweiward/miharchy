@@ -14,7 +14,8 @@
 var SKIP_FILTERS = [
   ["excludeUnreadChapters", "unread chapters"],
   ["excludeNotStarted", "not started"],
-  ["excludeCompleted", "completed"]
+  ["excludeCompleted", "completed"],
+  ["excludeOutsideReleasePeriod", "outside release period"]
 ]
 function copy(o, changes) {
   var c = {}

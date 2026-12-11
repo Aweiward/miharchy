@@ -483,3 +483,22 @@ test("a custom cover (#437): e sends a typed path, E resets, and the new cover U
   assert.equal(lib.manga[0].cover, config.url + "/api/cover/5?v=9");
   assert.equal(M.coverAt(lib.manga[0].cover, 150, 1, lib.manga[0].coverFile), "file:///d/covers/5-custom9-w512");
 });
+
+test("the detail shows the release period only with the setting on, and the interval field takes 0 to 28 days (#440)", () => {
+  const next = new Date(2026, 11, 14, 0, 0).getTime();
+  const d = B.reduceDetail(B.detail(5), { type: "reply", reply: ok({ manga: mangaNode({ inLibrary: true, fetchInterval: -3, nextUpdate: next }) }), config });
+  assert.deepEqual([d.manga.fetchInterval, d.manga.nextUpdate], [-3, next]);
+  assert.equal(B.releaseLabel(d.manga, true), "Next update expected 2026-12-14   every 3 days, set by you");
+  assert.equal(B.releaseLabel({ ...d.manga, fetchInterval: 7 }, true), "Next update expected 2026-12-14   every 7 days");
+  assert.equal(B.releaseLabel({ ...d.manga, fetchInterval: 0, nextUpdate: 0 }, true), "No next update yet   automatic");
+  assert.equal(B.releaseLabel(d.manga, false), "", "the setting off");
+  assert.equal(B.releaseLabel({ ...d.manga, inLibrary: false }, true), "", "outside the library no update runs");
+  const bare = B.reduceDetail(B.detail(5), { type: "reply", reply: ok({ manga: mangaNode() }), config });
+  assert.deepEqual([bare.manga.fetchInterval, bare.manga.nextUpdate], [0, 0]);
+
+  assert.equal(B.releaseOn([]), true, "on with no meta, as core reads it");
+  assert.equal(B.releaseOn([{ key: B.RELEASE_META, value: "false" }]), false);
+  assert.deepEqual(B.intervalPayload(d, " 5 ").payload, { route: "manga.update", body: { ids: [5], fetchInterval: 5 } });
+  assert.deepEqual(B.intervalPayload(d, "0").payload.body.fetchInterval, 0);
+  for (const bad of ["29", "-1", "", "two", "1.5"]) assert.ok(B.intervalPayload(d, bad).error, bad);
+});
