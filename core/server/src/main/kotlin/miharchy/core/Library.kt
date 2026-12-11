@@ -47,7 +47,9 @@ class Library(private val db: Database, private val extensions: Extensions, priv
         val sources = extensions.sources().associateBy { it["id"]!!.jsonPrimitive.content }
         return db.run { c ->
             // A grid file core makes or drops changes the covers folder's time, and the list's coverFile with it.
-            val key = listOf(c.query("SELECT total_changes()") { it.getLong(1) }.single(), sources, covers?.let { runCatching { java.nio.file.Files.getLastModifiedTime(it) }.getOrNull() })
+            // So does a custom cover set or reset, in covers/custom/ (#437).
+            val key = listOf(c.query("SELECT total_changes()") { it.getLong(1) }.single(), sources, covers?.let { runCatching { java.nio.file.Files.getLastModifiedTime(it) }.getOrNull() },
+                covers?.let { runCatching { java.nio.file.Files.getLastModifiedTime(it.resolve(CUSTOM)) }.getOrNull() })
             listed?.let { (at, list) -> if (at == key) return@run list }
             val rows = c.prepareStatement(
                 """SELECT m.id, m.remote_title, m.remote_author, m.remote_artist, m.remote_genre, m.remote_status, m.remote_cover,
@@ -66,8 +68,9 @@ class Library(private val db: Database, private val extensions: Extensions, priv
                             buildJsonObject {
                                 put("id", id); put("title", r.getString(2)); put("author", r.getString(3)); put("artist", r.getString(4))
                                 put("genre", genres(r.getString(5))); put("status", status(r.getInt(6)))
-                                put("thumbnailUrl", if (r.getString(7) != null) "/api/cover/$id" else null)
-                                put("coverFile", r.getString(7)?.let { url -> covers?.let { gridCover(it, id, url) } }?.takeIf { java.nio.file.Files.exists(it) }?.toString())
+                                val tag = coverTag(covers, id, r.getString(7))
+                                put("thumbnailUrl", coverRoute(tag, id))
+                                put("coverFile", tag?.let { t -> covers?.let { gridCover(it, id, t) } }?.takeIf { java.nio.file.Files.exists(it) }?.toString())
                                 put("sourceId", r.getLong(8).toString())
                                 put("source", source?.let { s -> buildJsonObject { put("id", s["id"]!!); put("displayName", s["displayName"]!!); put("lang", s["lang"]!!) } } ?: JsonNull)
                                 put("inLibraryAt", seconds(r.getLong(9)))

@@ -115,6 +115,8 @@ class Browse(
         },
         "manga.get" to { input -> buildJsonObject { put("manga", detail(input.id("id"))) } },
         "manga.refresh" to { input -> refresh(input.id("id")) },
+        "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
+        "manga.resetCover" to { input -> resetCover(input.id("id")) },
         // By manga (mangaIds) or by chapter (ids), as Downloads.autoDeleteQuery asks. unread and since (upload time in ms)
         // narrow it, so the bar mark's poll reads only the recent unread chapters (#386).
         "chapter.list" to { input ->
@@ -235,7 +237,7 @@ class Browse(
             put("author", f["author"]!!); put("artist", f["artist"]!!); put("description", f["description"]!!)
             put("genre", genres(f.s("genre")))
             put("status", status(f["status"]!!.jsonPrimitive.intOrNull ?: 0))
-            put("thumbnailUrl", if (f.s("thumbnailUrl") != null) "/api/cover/${row.id}" else null)
+            put("thumbnailUrl", coverRoute(coverTag(covers, row.id, f.s("thumbnailUrl")), row.id))
             put("inLibrary", f["favoriteAt"] !is JsonNull)
             put("initialized", f["initialized"]!!)
             put("inLibraryAt", seconds(f["favoriteAt"]?.jsonPrimitive?.longOrNull))
@@ -448,8 +450,9 @@ class Browse(
         return Image(bytes, sniff(bytes))
     }
 
-    /** The original cover's file; a cover not on disk is fetched and written first. */
+    /** The original cover's file: the custom cover when one is set, else the source's; a cover not on disk is fetched and written first. */
     private suspend fun coverFile(id: Long): Path {
+        customCover(covers, id).let { if (withContext(Dispatchers.IO) { Files.isRegularFile(it) }) return it }
         val row = db.run { c -> row(c, id) }
         val url = row.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
         val file = covers.resolve("$id-${sha1(url).take(16)}")
@@ -472,8 +475,9 @@ class Browse(
     /** Kept beside the original under the same "$id-" prefix, so a new original drops it too. */
     private suspend fun coverThumb(id: Long, asked: Int): Image {
         val width = thumbWidth(asked)
-        val url = db.run { c -> row(c, id) }.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
-        val file = covers.resolve("$id-${sha1(url).take(16)}-w$width")
+        val url = db.run { c -> row(c, id) }.fields.s("thumbnailUrl")
+        val tag = withContext(Dispatchers.IO) { coverTag(covers, id, url) } ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
+        val file = covers.resolve("$id-$tag-w$width")
         withContext(Dispatchers.IO) { if (Files.exists(file)) Files.readAllBytes(file) else null }?.let { return Image(it, sniff(it)) }
         val original = coverFile(id)
         val bytes = shrink(original, file, width) ?: return readImage(original)
@@ -511,7 +515,52 @@ class Browse(
         }
     }
 
-    private fun dropCovers(id: Long) = Files.list(covers).use { s -> s.filter { it.fileName.toString().startsWith("$id-") }.toList() }.forEach(Files::deleteIfExists)
+    /** The source's cover files; [custom] picks the custom cover's grid and wider files instead. */
+    private fun dropCovers(id: Long, custom: Boolean = false) = Files.list(covers).use { s ->
+        s.filter { it.fileName.toString().let { n -> n.startsWith("$id-") && n.startsWith("$id-$CUSTOM") == custom } }.toList()
+    }.forEach(Files::deleteIfExists)
+
+    /**
+     * Sets the image file at [path] as the manga's cover (#437), as Mihon's "Edit cover" does. Core reads the file now, so
+     * the file may move or go afterwards. A new name for its grid file, and a new cover URL, keep every image cache fresh.
+     */
+    private suspend fun setCover(id: Long, path: String): JsonObject {
+        db.run { c -> row(c, id) }
+        val file = try { Path.of(path) } catch (e: java.nio.file.InvalidPathException) { null }
+        if (file == null || !file.isAbsolute) throw ApiError(Kind.invalid, "The cover must be an absolute path to an image file.")
+        val bytes = withContext(Dispatchers.IO) {
+            if (!Files.isRegularFile(file) || !Files.isReadable(file)) throw ApiError(Kind.invalid, "$path is not a file core can read.")
+            if (Files.size(file) > CUSTOM_COVER_MAX) throw ApiError(Kind.invalid, "$path is over ${CUSTOM_COVER_MAX shr 20} MB.")
+            Files.readAllBytes(file)
+        }
+        if (!sniff(bytes).startsWith("image/")) throw ApiError(Kind.invalid, "$path is not an image.")
+        withContext(Dispatchers.IO) {
+            val custom = customCover(covers, id)
+            ownerOnlyDir(custom.parent)
+            val part = custom.resolveSibling("$id.part")
+            Files.write(part, bytes)
+            dropCovers(id, custom = true)
+            Files.move(part, custom, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        }
+        makeGrid(id)
+        return buildJsonObject { put("manga", detail(id)) }
+    }
+
+    /** Drops the custom cover, so the source's shows again, with its grid file. */
+    private suspend fun resetCover(id: Long): JsonObject {
+        db.run { c -> row(c, id) }
+        withContext(Dispatchers.IO) {
+            Files.deleteIfExists(customCover(covers, id))
+            dropCovers(id, custom = true)
+        }
+        makeGrid(id)
+        return buildJsonObject { put("manga", detail(id)) }
+    }
+
+    /** The grid file of the cover the manga shows now. A source that fails to send its cover leaves that to the grid's next request. */
+    private suspend fun makeGrid(id: Long) {
+        try { coverThumb(id, THUMB_GRID) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
+    }
 
     /** The host writes the image to a temporary file; core reads it and deletes it. */
     private suspend fun download(req: JsonObject): Image {
@@ -545,8 +594,24 @@ fun sniff(b: ByteArray): String {
 /** A cached original cover: "<manga>-<first 16 hex of the URL's sha1>". */
 private val ORIGINAL = Regex("""\d+-[0-9a-f]{16}""")
 
-/** The cover's 512 px grid file in [covers], made by Browse.shrinkCovers or on the grid's first request. */
-internal fun gridCover(covers: Path, id: Long, url: String): Path = covers.resolve("$id-${sha1(url).take(16)}-w$THUMB_GRID")
+/** The cover's 512 px grid file in [covers], made by Browse.shrinkCovers, a custom cover's set, or the grid's first request; [tag] is [coverTag]'s. */
+internal fun gridCover(covers: Path, id: Long, tag: String): Path = covers.resolve("$id-$tag-w$THUMB_GRID")
+
+internal const val CUSTOM = "custom"
+private const val CUSTOM_COVER_MAX = 32L shl 20
+
+/** A manga's custom cover (#437), in covers/custom/ as Mihon keeps it: a cache clear and a new source cover leave it. */
+internal fun customCover(covers: Path, id: Long): Path = covers.resolve(CUSTOM).resolve(id.toString())
+
+/**
+ * What names a manga's cover files in [covers]: "custom<time>" while a custom cover is set, so each one set has new names,
+ * else the first 16 hex of the source cover URL's sha1; null with neither.
+ */
+internal fun coverTag(covers: Path?, id: Long, url: String?): String? =
+    covers?.let { runCatching { CUSTOM + Files.getLastModifiedTime(customCover(it, id)).to(java.util.concurrent.TimeUnit.NANOSECONDS) }.getOrNull() } ?: url?.let { sha1(it).take(16) }
+
+/** The cover route the window loads; a custom cover's time is in the query, so no image cache shows an older one. */
+internal fun coverRoute(tag: String?, id: Long): String? = tag?.let { if (it.startsWith(CUSTOM)) "/api/cover/$id?v=${it.removePrefix(CUSTOM)}" else "/api/cover/$id" }
 
 private fun sha1(s: String) = MessageDigest.getInstance("SHA-1").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
 
