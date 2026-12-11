@@ -323,7 +323,9 @@ private fun bsdtar(file: Path, entry: String?, limit: Int = Int.MAX_VALUE): Byte
     val args = if (entry == null) listOf("-t") else listOf("-x", "-O", "-q")
     val escaped = entry?.replace(Regex("""[\\*?\[\]]""")) { "\\" + it.value }
     val p = try {
-        ProcessBuilder(listOf("bsdtar") + args + listOf("--passphrase", "none", "-f", file.toString(), "--") + listOfNotNull(escaped)).start()
+        // A UTF-8 locale, whatever core runs under: in the C locale bsdtar skips every non-ASCII name.
+        ProcessBuilder(listOf("bsdtar") + args + listOf("--passphrase", "none", "-f", file.toString(), "--") + listOfNotNull(escaped))
+            .apply { environment()["LC_ALL"] = "C.UTF-8" }.start()
     } catch (e: IOException) {
         throw IOException("reading .${file.extension} needs bsdtar (libarchive), which is not installed.")
     }

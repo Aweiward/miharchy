@@ -413,11 +413,12 @@ class LocalTest {
     fun a7zAndACb7ReadTheirPagesInNaturalOrder() = withCore { _, browse ->
         sevenZip(root.resolve("Foxtrot/Ch 1.cb7"), "page10.png" to png(10), "page2.png" to png(2), "page1.png" to png(1), "page[3].png" to png(3),
             "ComicInfo.xml" to comicInfo("Title" to "Seven").toByteArray())
-        sevenZip(root.resolve("Foxtrot/Ch 2.7z"), "b/2.png" to png(22), "b/10.png" to png(20), "b/._1.png" to byteArrayOf(0))
+        sevenZip(root.resolve("Foxtrot/Ch 2.7z"), "b/2.png" to png(22), "b/10.png" to png(20), "b/._1.png" to byteArrayOf(0), "b/第11頁.png" to png(11))
         val chapters = chaptersOf(browse, "Foxtrot").toMap()
         // The .cb7's ComicInfo names it; a name with wildcards reads as itself.
         assertPages(listOf(png(1), png(2), png(10), png(3)), pagesOf(browse, chapters.getValue("Seven")))
-        assertPages(listOf(png(22), png(20)), pagesOf(browse, chapters.getValue("Ch 2")))
+        // A non-ASCII name reads whatever locale core runs under.
+        assertPages(listOf(png(22), png(20), png(11)), pagesOf(browse, chapters.getValue("Ch 2")))
     }
 
     @Test
