@@ -820,7 +820,7 @@ Rectangle {
 
   function tap(x, y) {
     if (editing) return
-    var id = Reader.tapZone(reader.mode, x, y, width, height)
+    var id = Reader.tapZone(reader.mode, x, y, width, height, values)
     if (id) run(id)
   }
 

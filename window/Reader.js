@@ -537,22 +537,49 @@ function action(r, id, atEnd, atStart, room) {
   return strip(r.mode) ? { turn: forward ? 1 : -1, chapter: true } : { turn: forward ? 1 : -1 }
 }
 
+// Mihon's navigation layouts (#442): [left, top, right, bottom, zone] as
+// parts of the view; the first zone that holds the click wins. "next" and
+// "prev" read on and back; "left" and "right" turn as h and l do. What no
+// zone holds opens Mihon's menu; Miharchy has none, so it does nothing.
+var TAP_LAYOUTS = {
+  l: [[0, 0.33, 0.33, 0.66, "prev"], [0, 0, 1, 0.33, "prev"], [0.66, 0.33, 1, 0.66, "next"], [0, 0.66, 1, 1, "next"]],
+  kindle: [[0.33, 0.33, 1, 1, "next"], [0, 0.33, 0.33, 1, "prev"]],
+  edge: [[0, 0, 0.33, 1, "next"], [0.33, 0.66, 0.66, 1, "prev"], [0.66, 0, 1, 1, "next"]],
+  rightLeft: [[0, 0, 0.33, 1, "left"], [0.66, 0, 1, 1, "right"]],
+  disabled: []
+}
+
+// next and prev scroll half a view before they turn, so a tall or zoomed
+// page reads down first. The strip has no left or right: they scroll, as
+// in Mihon's webtoon viewer.
+var TAP_PAGED = { next: "reader.halfDown", prev: "reader.halfUp", left: "reader.left", right: "reader.right" }
+var TAP_STRIP = { next: "reader.halfDown", prev: "reader.halfUp", left: "reader.halfUp", right: "reader.halfDown" }
+
 // Where a click on the reader lands, as the key command it stands for,
-// or null. x, y: the click; w, h: the reader's size. Right to left and
-// left to right follow Mihon's default pager navigation
-// (RightAndLeftNavigation): the left third is reader.left and the right
-// third reader.right, so the reading direction decides the turn as it
-// does for h and l. Vertical and the strip follow Mihon's default L
-// layout there: the top third and the left of the middle read back, the
-// bottom third and the right of the middle read on. The middle opens
-// Mihon's menu; Miharchy has none, so it does nothing.
-function tapZone(readingMode, x, y, w, h) {
+// or null. x, y: the click; w, h: the reader's size; values: the Settings
+// values, whose tap zone and invert rows for the mode's group (paged or
+// the strip) pick the layout. Default is Mihon's: right and left for
+// right to left and left to right, so the reading direction decides the
+// turn as it does for h and l, and L for vertical and the strip.
+// Inverting mirrors each zone and keeps what it does, as Mihon's does.
+function tapZone(readingMode, x, y, w, h, values) {
+  var v = values || {}
+  var inStrip = strip(readingMode)
+  var name = (inStrip ? v.tapZonesWebtoon : v.tapZonesPaged) || "default"
+  if (name === "default") name = readingMode === "paged-rtl" || readingMode === "paged-ltr" ? "rightLeft" : "l"
+  var invert = (inStrip ? v.tapInvertWebtoon : v.tapInvertPaged) || "none"
+  var flipX = invert === "horizontal" || invert === "both"
+  var flipY = invert === "vertical" || invert === "both"
   var fx = x / w
   var fy = y / h
-  if (readingMode === "paged-rtl" || readingMode === "paged-ltr") return fx < 0.33 ? "reader.left" : fx >= 0.66 ? "reader.right" : null
-  if (fy < 0.33 || (fy < 0.66 && fx < 0.33)) return "reader.halfUp"
-  if (fy >= 0.66 || fx >= 0.66) return "reader.halfDown"
-  return null
+  var zone = (TAP_LAYOUTS[name] || []).filter(function(z) {
+    var left = flipX ? 1 - z[2] : z[0]
+    var right = flipX ? 1 - z[0] : z[2]
+    var top = flipY ? 1 - z[3] : z[1]
+    var bottom = flipY ? 1 - z[1] : z[3]
+    return fx >= left && fx < right && fy >= top && fy < bottom
+  })[0]
+  return zone ? (inStrip ? TAP_STRIP : TAP_PAGED)[zone[4]] : null
 }
 
 // A paged wheel moves one notch (120 in Qt's angleDelta) at a time; a
@@ -648,7 +675,7 @@ function step(options, value, dir) {
 // The settings panel (s), Mihon's reader settings sheet: the manga's own
 // reading mode, then the Settings rows the reader reads, which apply to
 // every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
 
 // The readerTheme setting -> the reader's background; themeColor for
 // "theme". Gray is Mihon's ReaderGrayBackgroundColor.

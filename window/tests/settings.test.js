@@ -348,3 +348,24 @@ test("dimming, color tint, grayscale and invert default off and come back from m
   assert.deepEqual(S.savePayload(row("invertColors"), true), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.invertColors", value: "true" }] } });
   assert.deepEqual(S.activate(row("readerDim"), "80"), { save: "0" }, "Enter past the last step turns dimming off");
 });
+
+test("tap zones and their invert rows default to Mihon's and come back from meta (#442)", () => {
+  const keys = ["tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"];
+  const v = S.initial().values;
+  assert.deepEqual(keys.map((k) => v[k]), ["default", "none", "default", "none"]);
+  for (const key of keys) assert.equal(row(key).store, "meta", key);
+  assert.deepEqual(row("tapZonesPaged").options.map((o) => o.label), ["Default", "L", "Kindle", "Edge", "Right and left", "Disabled"]);
+  assert.deepEqual(row("tapZonesWebtoon").options.map((o) => o.label), ["Default", "L", "Kindle", "Edge", "Right and left", "Disabled"]);
+  assert.deepEqual(row("tapInvertPaged").options.map((o) => o.label), ["None", "Horizontal", "Vertical", "Both"]);
+  assert.deepEqual(row("tapInvertWebtoon").options.map((o) => o.label), ["None", "Horizontal", "Vertical", "Both"]);
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [
+    meta("miharchy.tapZonesPaged", "kindle"), meta("miharchy.tapInvertPaged", "both"),
+    meta("miharchy.tapZonesWebtoon", "disabled"), meta("miharchy.tapInvertWebtoon", "vertical")
+  ] }));
+  assert.deepEqual(keys.map((k) => s.values[k]), ["kindle", "both", "disabled", "vertical"]);
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.tapZonesPaged", "z"), meta("miharchy.tapInvertWebtoon", "diagonal")] }));
+  assert.deepEqual([bad.values.tapZonesPaged, bad.values.tapInvertWebtoon], ["default", "none"], "an unknown stored value reads as the default");
+  assert.deepEqual(S.savePayload(row("tapZonesPaged"), "edge"), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.tapZonesPaged", value: "edge" }] } });
+  assert.deepEqual(S.activate(row("tapZonesPaged"), "disabled"), { save: "default" }, "Enter past Disabled comes back to Default");
+  assert.deepEqual(S.activate(row("tapInvertPaged"), "none"), { save: "horizontal" });
+});

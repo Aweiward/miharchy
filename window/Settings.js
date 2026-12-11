@@ -24,6 +24,21 @@
 
 var META_PREFIX = Prefs.PREFIX
 
+var TAP_ZONES = [
+  { value: "default", label: "Default" },
+  { value: "l", label: "L" },
+  { value: "kindle", label: "Kindle" },
+  { value: "edge", label: "Edge" },
+  { value: "rightLeft", label: "Right and left" },
+  { value: "disabled", label: "Disabled" }
+]
+var TAP_INVERT = [
+  { value: "none", label: "None" },
+  { value: "horizontal", label: "Horizontal" },
+  { value: "vertical", label: "Vertical" },
+  { value: "both", label: "Both" }
+]
+
 var ROWS = [
   // Mihon's More screen toggles, also in the palette. The status bar and
   // the reader show them while on (modes()).
@@ -118,6 +133,12 @@ var ROWS = [
   },
   { key: "grayscale", label: "Grayscale", type: "bool", default: false, store: "meta" },
   { key: "invertColors", label: "Invert colors", type: "bool", default: false, store: "meta" },
+  // Mihon's navigation layout and its inverted tapping (#442), one pair
+  // for the paged modes and one for the strip. Reader.tapZone reads them.
+  { key: "tapZonesPaged", label: "Tap zones (paged)", type: "choice", default: "default", store: "meta", options: TAP_ZONES },
+  { key: "tapInvertPaged", label: "Invert tap zones (paged)", type: "choice", default: "none", store: "meta", options: TAP_INVERT },
+  { key: "tapZonesWebtoon", label: "Tap zones (webtoon)", type: "choice", default: "default", store: "meta", options: TAP_ZONES },
+  { key: "tapInvertWebtoon", label: "Invert tap zones (webtoon)", type: "choice", default: "none", store: "meta", options: TAP_INVERT },
   // Mihon's keep screen on, on by default here: hypridle would lock a page
   // read slowly.
   { key: "keepScreenOn", label: "Keep the screen on", type: "bool", default: true, store: "meta" },

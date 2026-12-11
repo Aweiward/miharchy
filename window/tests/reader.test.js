@@ -924,3 +924,74 @@ test("the look clamps what it cannot draw: no full black, no tint without a colo
   assert.equal(R.look({ tintColor: "red", tintAlpha: "50" }).tint, "", "only #RRGGBB");
   assert.equal(R.look({ grayscale: "true", invertColors: 1 }).grayscale, false, "only a real true turns them on");
 });
+
+test("each tap zone layout maps Mihon's regions, paged and in the strip (#442)", () => {
+  const at = (mode, layout, x, y, invert) => R.tapZone(mode, x, y, 1000, 1000, { tapZonesPaged: layout, tapZonesWebtoon: layout, tapInvertPaged: invert, tapInvertWebtoon: invert });
+  const grid = (mode, layout, invert) => [100, 500, 900].map((y) => [100, 500, 900].map((x) => at(mode, layout, x, y, invert)));
+  const U = "reader.halfUp", D = "reader.halfDown", L = "reader.left", Rt = "reader.right";
+  assert.deepEqual(grid("paged-rtl", "l"), [[U, U, U], [U, null, D], [D, D, D]]);
+  assert.deepEqual(grid("paged-rtl", "kindle"), [[null, null, null], [U, D, D], [U, D, D]], "the top third is Mihon's menu");
+  assert.deepEqual(grid("paged-rtl", "edge"), [[D, null, D], [D, null, D], [D, U, D]]);
+  assert.deepEqual(grid("paged-rtl", "rightLeft"), [[L, null, Rt], [L, null, Rt], [L, null, Rt]]);
+  assert.deepEqual(grid("paged-rtl", "disabled"), [[null, null, null], [null, null, null], [null, null, null]]);
+  assert.deepEqual(grid("webtoon", "rightLeft"), [[U, null, D], [U, null, D], [U, null, D]], "the strip scrolls for left and right");
+  assert.deepEqual(grid("continuous-vertical", "edge"), grid("paged-vertical", "edge"));
+  assert.deepEqual(grid("paged-ltr", "unknown"), grid("paged-ltr", "disabled"), "an unknown layout clicks nothing");
+});
+
+test("default tap zones are right and left for the side-to-side modes and L elsewhere (#442)", () => {
+  const S = require("./load")("Settings.js");
+  const values = S.initial().values;
+  for (const mode of R.MODES) {
+    for (const [x, y] of [[0, 0], [329, 500], [330, 500], [659, 500], [660, 500], [999, 999], [500, 329], [500, 660], [100, 500]]) {
+      const layout = mode === "paged-rtl" || mode === "paged-ltr" ? "rightLeft" : "l";
+      const group = R.strip(mode) ? { tapZonesWebtoon: layout } : { tapZonesPaged: layout };
+      assert.equal(R.tapZone(mode, x, y, 1000, 1000, values), R.tapZone(mode, x, y, 1000, 1000, group), mode + " " + x + "," + y);
+      assert.equal(R.tapZone(mode, x, y, 1000, 1000, values), R.tapZone(mode, x, y, 1000, 1000), "no values reads as the defaults");
+    }
+  }
+});
+
+test("the reading direction decides where a right and left click reads on (#442)", () => {
+  const on = (mode, x, values) => R.action(loaded(12, 5, {}, mode), R.tapZone(mode, x, 400, 1000, 800, values), true, true);
+  assert.deepEqual(on("paged-rtl", 100), { turn: 1 });
+  assert.deepEqual(on("paged-ltr", 900), { turn: 1 });
+  const flip = { tapInvertPaged: "horizontal" };
+  assert.deepEqual(on("paged-rtl", 900, flip), { turn: 1 }, "inverted, right to left reads on from the right");
+  assert.deepEqual(on("paged-ltr", 100, flip), { turn: 1 });
+  assert.deepEqual(on("paged-rtl", 100, flip), { turn: -1 });
+  const kindle = { tapZonesPaged: "kindle" };
+  assert.deepEqual(R.action(loaded(12, 5, {}, "paged-rtl"), R.tapZone("paged-rtl", 900, 500, 1000, 1000, kindle), true, true), { turn: 1 }, "next reads on in either direction");
+  assert.deepEqual(R.action(loaded(12, 5, {}, "paged-ltr"), R.tapZone("paged-ltr", 900, 500, 1000, 1000, kindle), true, true), { turn: 1 });
+});
+
+test("inverting mirrors the zones at their edges and corners, and each group reads its own rows (#442)", () => {
+  const z = (mode, x, y, values) => R.tapZone(mode, x, y, 1000, 1000, values);
+  const both = { tapZonesPaged: "kindle", tapInvertPaged: "both" };
+  assert.equal(z("paged-rtl", 999, 999, both), null, "kindle's menu moves to the bottom");
+  assert.equal(z("paged-rtl", 999, 0, both), "reader.halfUp", "prev moves to the top right");
+  assert.equal(z("paged-rtl", 0, 0, both), "reader.halfDown", "next to the top left");
+  const vertical = { tapZonesPaged: "l", tapInvertPaged: "vertical" };
+  assert.equal(z("paged-vertical", 500, 0, vertical), "reader.halfDown");
+  assert.equal(z("paged-vertical", 500, 999, vertical), "reader.halfUp");
+  assert.equal(z("paged-vertical", 100, 500, vertical), "reader.halfUp", "a vertical flip keeps left and right");
+  const horizontal = { tapInvertPaged: "horizontal" };
+  assert.equal(z("paged-ltr", 0, 500, horizontal), "reader.right", "the left edge's first pixel is in the mirrored zone");
+  assert.equal(z("paged-ltr", 339, 500, horizontal), "reader.right");
+  assert.equal(z("paged-ltr", 340, 500, horizontal), null, "Mihon's mirrored edge, 1 - 0.66");
+  assert.equal(z("paged-ltr", 669, 500, horizontal), null);
+  assert.equal(z("paged-ltr", 670, 500, horizontal), "reader.left");
+  assert.equal(z("paged-ltr", 999, 999, horizontal), "reader.left");
+  assert.equal(z("webtoon", 100, 500, horizontal), "reader.halfUp", "the paged rows leave the strip alone");
+  assert.equal(z("webtoon", 100, 500, { tapZonesPaged: "disabled" }), "reader.halfUp");
+  assert.equal(z("paged-rtl", 100, 500, { tapZonesWebtoon: "disabled", tapInvertWebtoon: "both" }), "reader.left", "the webtoon rows leave paged alone");
+  assert.equal(z("webtoon", 100, 500, { tapZonesWebtoon: "disabled" }), null, "disabled clicks nothing");
+  assert.equal(z("webtoon", 500, 999, { tapZonesWebtoon: "l", tapInvertWebtoon: "vertical" }), "reader.halfUp");
+});
+
+test("the tap zone rows are in the reader's settings panel (#442)", () => {
+  const S = require("./load")("Settings.js");
+  const rows = R.panelRows(loaded(12, 5, {}, "paged-rtl"), S.initial().values);
+  const text = (key) => rows.find((r) => r.key === key).text;
+  assert.deepEqual(["tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"].map(text), ["Default", "None", "Default", "None"]);
+});
