@@ -163,7 +163,8 @@ function choose(prefs, row) {
 // rows: { id, mangaId, title, cover, chapter, date, header, read, lastPage,
 // bookmarked, downloaded }, header the fetch day on the first row of each
 // day, else "". The last four are the chapter fields Chapters.js and
-// Downloads.js build their payloads from.
+// Downloads.js build their payloads from. The last run's failures come
+// first (failureRows), marked failed: true.
 // data: the last list reply's data, which the filters run over again;
 // found: its updates before the filters.
 // running: the server runs a library update; checking: u asked for one and
@@ -266,6 +267,26 @@ function toRows(list, config, now) {
   })
 }
 
+// The last library update's failures (#435), as rows above the updates:
+// the chapter line is the source and core's message. The id is the manga's,
+// negative, so it never meets a chapter's.
+function failureRows(data) {
+  var failed = (data.libraryUpdateStatus && data.libraryUpdateStatus.jobsInfo && data.libraryUpdateStatus.jobsInfo.failed) || []
+  return failed.map(function(f, i) {
+    return {
+      id: -f.mangaId, mangaId: f.mangaId, failed: true, title: String(f.title || ""), cover: "",
+      chapter: String(f.source || "") + ": " + String(f.message || "Unknown error"), date: "",
+      header: i ? "" : "Failed to update", read: false, lastPage: 0, bookmarked: false, downloaded: false
+    }
+  })
+}
+
+// What Enter on a row opens: a failure's manga, else the update's chapter.
+function enter(row) {
+  if (!row) return null
+  return row.failed ? { manga: row.mangaId } : { mangaId: row.mangaId, chapterId: row.id }
+}
+
 function jobs(j) {
   return {
     running: j.isRunning === true,
@@ -301,7 +322,7 @@ function reduce(u, event) {
     case "filter":
       if (!u.data) return u
       var all = recent(u.data, event.now)
-      return copy(u, { rows: rowsOf(all, event.config, event.now, event.prefs), found: all.length })
+      return copy(u, { rows: failureRows(u.data).concat(rowsOf(all, event.config, event.now, event.prefs)), found: all.length })
     case "checking":
       return copy(u, { checking: true, stopped: null })
     case "stopped":
@@ -360,8 +381,13 @@ function toggle(selected, id) {
   return selected.indexOf(id) === -1 ? selected.concat([id]) : selected.filter(function(s) { return s !== id })
 }
 
+// Failure rows are not updates, so they are never selected.
+function selectable(rows) {
+  return rows.filter(function(r) { return !r.failed })
+}
+
 function invert(selected, rows) {
-  return rows.filter(function(r) { return selected.indexOf(r.id) === -1 }).map(function(r) { return r.id })
+  return selectable(rows).filter(function(r) { return selected.indexOf(r.id) === -1 }).map(function(r) { return r.id })
 }
 
 // What stays selected after a reload: an update that left the list goes.
@@ -372,7 +398,7 @@ function keep(selected, rows) {
 // The rows an action applies to: the selection, or the row under the
 // cursor when nothing is selected.
 function chosen(rows, selected, cursor) {
-  if (!selected.length) return rows[cursor] ? [rows[cursor]] : []
+  if (!selected.length) return rows[cursor] && !rows[cursor].failed ? [rows[cursor]] : []
   return rows.filter(function(r) { return selected.indexOf(r.id) !== -1 })
 }
 
@@ -409,6 +435,8 @@ if (typeof module !== "undefined") {
     progress: progress,
     notice: notice,
     toggle: toggle,
+    selectable: selectable,
+    enter: enter,
     invert: invert,
     keep: keep,
     chosen: chosen,

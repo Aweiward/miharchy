@@ -965,6 +965,7 @@ Scope {
           categories: root.connection.categories
           onRead: function(manga, chapters, chapterId, peek) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, peek) }
           onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloads: function(reply) { downloadsView.apply(reply) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
         }

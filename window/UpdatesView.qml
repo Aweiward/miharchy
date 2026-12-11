@@ -51,12 +51,14 @@ Item {
   readonly property var notice: Updates.notice(updates, configPath)
   readonly property var targets: Updates.chosen(rows, selected, cursor)
   readonly property string hint: armed ? "x again to delete the downloads, any other key keeps them   "
-    : (selected.length ? selected.length + " selected   space select   A all   I invert   " : "j k move   enter read   space select   A all   ")
+    : (selected.length ? selected.length + " selected   space select   A all   I invert   " : "j k move   " + (rows[cursor] && rows[cursor].failed ? "enter open manga   " : "enter read   ") + "space select   A all   ")
       + "R read   U unread   b bookmark   d download   x delete download   " + (selected.length ? "esc clear   " : "F filter   " + (updates.running || updates.checking ? "C stop   " : "u check   ") + "s sync   ")
 
   signal read(var manga, var chapters, int chapterId, bool peek)
   // action: "read", "unread" or "bookmark".
   signal mark(var chapters, string action, var mangaIds)
+  // Enter on a failed manga's row.
+  signal openManga(int mangaId)
   // A download request's reply, which carries the queue.
   signal downloads(var reply)
   // A double click sends Enter, as typed.
@@ -159,8 +161,10 @@ Item {
   // The reader needs the manga's reading mode and every chapter, which the
   // manga detail's first read brings; no source fetch.
   function open() {
-    var row = rows[cursor]
-    if (row) openChapter(row.mangaId, row.id)
+    var target = Updates.enter(rows[cursor])
+    if (!target) return
+    if (target.manga !== undefined) openManga(target.manga)
+    else openChapter(target.mangaId, target.chapterId)
   }
 
   // Also the mark's way in: Main.qml calls it for the launcher's
@@ -222,13 +226,13 @@ Item {
         stop()
         break
       case "updates.select":
-        if (rows[cursor]) selected = Updates.toggle(selected, rows[cursor].id)
+        if (rows[cursor] && !rows[cursor].failed) selected = Updates.toggle(selected, rows[cursor].id)
         break
       case "updates.clearSelection":
         selected = []
         break
       case "updates.selectAll":
-        selected = rows.map(function(r) { return r.id })
+        selected = Updates.selectable(rows).map(function(r) { return r.id })
         break
       case "updates.invert":
         selected = Updates.invert(selected, rows)
@@ -377,7 +381,7 @@ Item {
             elide: Text.ElideRight
             // Mihon marks a bookmark with an icon and the accent color.
             text: (entry.modelData.bookmarked ? "★ " : "") + entry.modelData.chapter
-            color: entry.current ? view.theme.selectedText : entry.modelData.bookmarked ? view.theme.accent : view.theme.muted
+            color: entry.current ? view.theme.selectedText : entry.modelData.failed ? view.theme.urgent : entry.modelData.bookmarked ? view.theme.accent : view.theme.muted
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSmall
           }

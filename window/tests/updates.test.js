@@ -346,3 +346,22 @@ test("the view loads core's update list into rows: newest fetched first, a heade
   assert.equal(u.found, 5, "the filters start from every update: read ones too, fetched after the manga joined");
 });
 
+
+test("the last run's failures show first, with the source and core's message, and Enter opens the manga", () => {
+  const failed = [{ mangaId: 7, title: "Maid to Skate", source: "MangaDex (EN)", kind: "network", message: "The site answered HTTP 500." },
+    { mangaId: 9, title: "Gone", source: "2499283573021220255", kind: "source", message: "Source not installed." }];
+  const u = loaded([chapter(1, manga, at(2026, 10, 3, 20))], status({ failed }));
+  assert.deepEqual(u.rows.map((r) => [r.id, r.failed === true, r.title, r.chapter, r.header]), [
+    [-7, true, "Maid to Skate", "MangaDex (EN): The site answered HTTP 500.", "Failed to update"],
+    [-9, true, "Gone", "2499283573021220255: Source not installed.", ""],
+    [1, false, "Maid to Skate", "Ch.1", "Yesterday"]
+  ]);
+  assert.deepEqual(U.enter(u.rows[0]), { manga: 7 }, "Enter on a failure opens its manga");
+  assert.deepEqual(U.enter(u.rows[2]), { mangaId: 7, chapterId: 1 }, "Enter on an update reads it");
+  assert.equal(U.enter(undefined), null);
+  assert.deepEqual(U.chosen(u.rows, [], 0), [], "no chapter action applies to a failure");
+  assert.deepEqual(U.selectable(u.rows).map((r) => r.id), [1]);
+  assert.deepEqual(U.invert([], u.rows), [1]);
+  assert.equal(U.notice(loaded([], status({ failed })), "/s.json"), null, "failures alone still show the list");
+  assert.deepEqual(loaded([], status()).rows, [], "no failures, no rows");
+});
