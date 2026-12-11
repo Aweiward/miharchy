@@ -878,3 +878,25 @@ test("a page the native surface could not load is named in the problem text whil
   assert.equal(R.nativeProblem({ 4: "HTTP 500" }, items), "Page 5 did not load: HTTP 500. r tries again");
   assert.equal(R.nativeProblem({ 9: "HTTP 500" }, items), "", "a page not shown says nothing");
 });
+
+test("the cover saves beside the pages, to Save pages to, and copies as an image (#437)", () => {
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { execFileSync } = require("node:child_process");
+  assert.deepEqual(R.coverTarget("Kaguya: Love/War?", "", "/home/u", "image/png"), { dir: "/home/u/Pictures/Miharchy/Kaguya_ Love_War_", name: "Kaguya_ Love_War_ - cover.png" });
+  assert.equal(R.coverTarget("M", "/data/pics", "/home/u", "image/webp").dir, "/data/pics/M", "the Save pages to setting wins");
+  assert.equal(R.coverTarget("", "", "/h", "").name, "Manga - cover.jpg");
+  // The commands run: save writes the file shown into the folder; copy hands its bytes and type to wl-copy.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cover-"));
+  const shown = path.join(tmp, "shown");
+  fs.writeFileSync(shown, "PNGBYTES");
+  const run = (argv, env) => execFileSync(argv[0], argv.slice(1), { env: Object.assign({}, process.env, env) }).toString();
+  const target = R.coverTarget("M", path.join(tmp, "saved"), "/h", "image/png");
+  assert.equal(R.pageResult(run(R.saveCommand(shown, target)), "Saved", "Saving failed"), "Saved");
+  assert.equal(fs.readFileSync(path.join(tmp, "saved/M/M - cover.png"), "utf8"), "PNGBYTES");
+  fs.mkdirSync(path.join(tmp, "bin"));
+  fs.writeFileSync(path.join(tmp, "bin/wl-copy"), '#!/bin/sh\necho "$2" > "$CLIP.type"; cat > "$CLIP"\n', { mode: 0o755 });
+  const clip = path.join(tmp, "clip");
+  assert.equal(R.pageResult(run(R.copyCommand(shown, "image/png"), { PATH: path.join(tmp, "bin") + ":" + process.env.PATH, CLIP: clip }), "Cover copied", "Copying failed"), "Cover copied");
+  assert.equal(fs.readFileSync(clip, "utf8"), "PNGBYTES");
+  assert.equal(fs.readFileSync(clip + ".type", "utf8").trim(), "image/png");
+  fs.rmSync(tmp, { recursive: true });
+});

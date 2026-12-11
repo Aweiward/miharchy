@@ -465,3 +465,21 @@ test("a time's day is its local date, over days the clock changes and zones off 
     if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
   }
 });
+
+test("a custom cover (#437): e sends a typed path, E resets, and the new cover URL reaches the detail and the grid", () => {
+  let d = B.reduceDetail(B.detail(5), { type: "reply", reply: ok({ manga: mangaNode({ thumbnailUrl: "/api/cover/5" }) }), config });
+  assert.deepEqual(B.setCoverPayload(d, " ~/Pictures/c.png ", "/home/u"), { payload: { route: "manga.setCover", body: { id: 5, path: "/home/u/Pictures/c.png" } } });
+  assert.deepEqual(B.setCoverPayload(d, "/tmp/c.png", "/home/u").payload.body.path, "/tmp/c.png");
+  for (const t of ["", "c.png", "~user/c.png"]) assert.ok(B.setCoverPayload(d, t, "/home/u").error, t);
+  assert.deepEqual(B.resetCoverPayload(d), { route: "manga.resetCover", body: { id: 5 } });
+  // The reread after the set carries core's new URL: a new URL in every size, so no image cache shows the old cover.
+  const before = d.manga.cover;
+  d = B.reduceDetail(B.reduceDetail(d, { type: "reread" }), { type: "reply", reply: ok({ manga: mangaNode({ thumbnailUrl: "/api/cover/5?v=1700000000123456789" }) }), config });
+  assert.equal(d.manga.cover, config.url + "/api/cover/5?v=1700000000123456789");
+  assert.notEqual(M.coverAt(d.manga.cover, 300, 1), M.coverAt(before, 300, 1));
+  assert.equal(M.coverAt(d.manga.cover, 300, 1), config.url + "/api/cover/5/512?v=1700000000123456789");
+  // The library grid takes the new grid file by its path, which core names anew for each cover.
+  const lib = M.reduce(M.initial(), { type: "response", config, reply: ok({ mangas: [{ id: 5, title: "B", source: { displayName: "S" }, sourceId: "1", thumbnailUrl: "/api/cover/5?v=9", coverFile: "/d/covers/5-custom9-w512", categories: [] }], categories: [] }) });
+  assert.equal(lib.manga[0].cover, config.url + "/api/cover/5?v=9");
+  assert.equal(M.coverAt(lib.manga[0].cover, 150, 1, lib.manga[0].coverFile), "file:///d/covers/5-custom9-w512");
+});

@@ -416,6 +416,20 @@ function libraryPayload(d) {
   return { route: "manga.update", body: { ids: [d.mangaId], inLibrary: !d.manga.inLibrary } }
 }
 
+// A typed image path -> { payload } that sets it as the manga's cover
+// (#437), or { error }. "~" means home; core reads the file and refuses
+// one that is no image.
+function setCoverPayload(d, text, home) {
+  var path = String(text).trim().replace(/^~(?=\/|$)/, home)
+  if (path.charAt(0) !== "/") return { error: "Enter the absolute path of an image, such as ~/Pictures/cover.png." }
+  return { payload: { route: "manga.setCover", body: { id: d.mangaId, path: path } } }
+}
+
+// Back to the source's cover.
+function resetCoverPayload(d) {
+  return { route: "manga.resetCover", body: { id: d.mangaId } }
+}
+
 // Whether the manga is in the library after libraryPayload's ok reply.
 function libraryReply(reply) {
   return reply.data.mangas[0].inLibrary === true
@@ -502,6 +516,8 @@ if (typeof module !== "undefined") {
     reduceDetail: reduceDetail,
     sourceHelp: sourceHelp,
     libraryPayload: libraryPayload,
+    setCoverPayload: setCoverPayload,
+    resetCoverPayload: resetCoverPayload,
     duplicates: duplicates,
     categoryPayload: categoryPayload,
     markInLibrary: markInLibrary,

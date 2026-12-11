@@ -114,6 +114,9 @@ test("a core cover asks for the grid file in a grid cell and for its width in 12
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 150, 1.25), "http://127.0.0.1:4590/api/cover/7/512", "a grid cell gets the grid file");
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 100, 1), "http://127.0.0.1:4590/api/cover/7/512");
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 450, 1.25), "http://127.0.0.1:4590/api/cover/7/640");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7?v=42", 450, 1.25), "http://127.0.0.1:4590/api/cover/7/640?v=42", "a custom cover's version stays in the query");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7?v=42", 150, 1, "/d/7-custom42-w512"), "file:///d/7-custom42-w512");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7?x=1", 450, 1), "http://127.0.0.1:4590/api/cover/7?x=1", "any other query is no core cover");
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 2000, 2), "http://127.0.0.1:4590/api/cover/7/1024", "the detail page's big cover stops at 1024");
   assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 0, 1.25), "", "no width yet: nothing to load");
   const grid = "/home/u/.local/share/miharchy/core/covers/7-0123456789abcdef-w512";

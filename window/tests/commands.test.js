@@ -755,3 +755,14 @@ test("Page Down and Page Up are reader keys", () => {
   assert.equal(C.dispatch(reader, key(C.KEY.PageDown)), "reader.pageDown");
   assert.equal(C.dispatch(reader, key(C.KEY.PageUp)), "reader.pageUp");
 });
+
+test("on a manga, e sets the cover, E resets it, S saves it and C copies it (#437)", () => {
+  assert.equal(C.dispatch(screen("manga"), text("e")), "manga.setCover");
+  assert.equal(C.dispatch(screen("manga"), text("E")), "manga.resetCover");
+  assert.equal(C.dispatch(screen("manga"), text("S")), "manga.saveCover");
+  assert.equal(C.dispatch(screen("manga"), text("C")), "manga.copyCover");
+  assert.equal(C.dispatch(screen("reader"), text("S")), "reader.savePage", "S in the reader still saves the page");
+  const field = { palette: false, view: "manga", editing: "manga" };
+  assert.equal(C.dispatch(field, key(C.KEY.Return)), "manga.commit", "Enter sets the typed path");
+  assert.equal(C.dispatch(field, text("e")), null, "letters type into the path");
+});

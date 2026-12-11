@@ -1025,6 +1025,8 @@ Scope {
           configPath: root.configPath
           categories: root.connection.categories
           onCategorized: if (config) root.fetchLibrary()
+          onCoverSet: if (config) root.fetchLibrary()
+          pageFolder: root.settingsState.values.pageFolder || ""
           onLibraryChanged: function(mangaId, inLibrary) {
             browseView.markInLibrary(mangaId, inLibrary)
             if (inLibrary) root.addedToLibrary(mangaId)

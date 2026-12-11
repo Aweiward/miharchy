@@ -173,6 +173,13 @@ function pageTarget(r, folder, home, contentType) {
   return { dir: dir, name: name }
 }
 
+// Where a manga's cover saves (#437): beside its saved pages, as
+// <folder>/<manga>/<manga> - cover.<ext>.
+function coverTarget(title, folder, home, contentType) {
+  var manga = validName(title || "Manga")
+  return { dir: (folder || home + "/Pictures/Miharchy") + "/" + manga, name: manga + " - cover." + imageType(contentType).ext }
+}
+
 // The commands, as argv: the paths go in as arguments, never into the
 // script, so no name can run as shell. Each prints "ok" when it worked,
 // else the error (pageResult()).
@@ -734,6 +741,7 @@ if (typeof module !== "undefined") {
     validName: validName,
     imageType: imageType,
     pageTarget: pageTarget,
+    coverTarget: coverTarget,
     saveCommand: saveCommand,
     copyCommand: copyCommand,
     pageResult: pageResult,

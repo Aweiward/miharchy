@@ -70,13 +70,15 @@ function coverUrl(config, thumbnailUrl) {
 // ratio), as core keeps them: a grid cell gets the 512 px grid file core
 // makes ahead of time; a wider cover comes in 128 px steps up to 1024, so
 // the URL stays the same while the width moves within a step. Before
-// layout gives a width there is nothing to load.
+// layout gives a width there is nothing to load. A custom cover's URL ends
+// in ?v=<time> (#437), which the width goes before.
 function coverAt(url, width, ratio, gridFile) {
-  if (!/\/api\/cover\/\d+$/.test(url)) return url
+  var m = /^(.*\/api\/cover\/\d+)(\?v=\d+)?$/.exec(url)
+  if (!m) return url
   var px = Math.ceil(width * ratio)
   if (px <= 0) return ""
   if (gridFile && px <= 512) return "file://" + gridFile
-  return url + "/" + Math.min(1024, Math.ceil(Math.max(px, 512) / 128) * 128)
+  return m[1] + "/" + Math.min(1024, Math.ceil(Math.max(px, 512) / 128) * 128) + (m[2] || "")
 }
 
 // QML Image can't send an Authorization header, so ServerImage.qml fetches

@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import "Session.js" as Session
 import "Browse.js" as Browse
 import "Downloads.js" as Downloads
@@ -9,6 +10,7 @@ import "Chapters.js" as Chapters
 import "Commands.js" as Commands
 import "Prefs.js" as Prefs
 import "NextChapters.js" as NextChapters
+import "Reader.js" as Reader
 
 // A manga's detail over the view that opened it, Library or Browse: cover
 // and metadata beside the chapter list, filtered and sorted as the manga's
@@ -55,8 +57,13 @@ Rectangle {
   // writing: the notes editor is open; notesNote says how its save went.
   property bool writing: false
   property string notesNote: ""
-  readonly property bool editing: counting || writing
-  // What the last o, y or Y did, until the next manga command.
+  // The cover path field is open (e); coverNote says what core made of the path.
+  property bool coverEditing: false
+  property string coverNote: ""
+  // The Save pages to setting, where S saves the cover as the reader saves a page.
+  property string pageFolder: ""
+  readonly property bool editing: counting || writing || coverEditing
+  // What the last o, y, Y or a cover command did, until the next manga command.
   property string note: ""
 
   readonly property bool open: detail !== null
@@ -79,7 +86,7 @@ Rectangle {
     : optionsOpen ? "j k move   enter change   esc close   "
     : downloadsOpen ? "j k move   enter download   esc close   "
     : selecting ? "j k extend   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
-    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + "c categories   t tracking   n notes   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
+    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
 
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
@@ -93,6 +100,8 @@ Rectangle {
   signal key(var event)
   // A text field closed; the window takes the keys back.
   signal editEnded()
+  // The cover changed, so the library grid lists it again.
+  signal coverSet()
 
   visible: open
   color: theme.background
@@ -231,6 +240,7 @@ Rectangle {
     if (!editing) return
     counting = false
     writing = false
+    coverEditing = false
     editEnded()
   }
 
@@ -249,6 +259,98 @@ Rectangle {
       view.endEdit()
       view.reload()
     })
+  }
+
+  // Sends a cover change (#437). The detail reads the manga again and the
+  // library lists it again: core gives the new cover a new URL and grid file.
+  function sendCover(payload, done) {
+    var mangaId = detail.mangaId
+    var cfg = config
+    send(payload, function(reply) {
+      if (reply.state === "ok") view.coverSet()
+      if (!view.detail || view.detail.mangaId !== mangaId || view.config !== cfg) return
+      if (reply.state !== "ok") {
+        if (view.coverEditing) view.coverNote = reply.message || reply.state
+        else view.note = "Cover not reset: " + (reply.message || reply.state)
+        return
+      }
+      view.endEdit()
+      view.note = done
+      view.reload()
+    })
+  }
+
+  function setCover() {
+    var made = Browse.setCoverPayload(detail, coverField.text, Quickshell.env("HOME"))
+    if (made.error) {
+      coverNote = made.error
+      return
+    }
+    coverNote = "Setting"
+    sendCover(made.payload, "Cover set")
+  }
+
+  // S saves the cover shown, C copies it, as S and Y do a page in the
+  // reader. The whole cover, not the grid's smaller copy, loads first.
+  property string coverWanted: ""
+  function coverAction(id) {
+    if (!manga || !manga.cover) {
+      note = "This manga has no cover"
+      return
+    }
+    if (coverWanted || coverProcess.running) return
+    if (coverImage.loadedUrl !== manga.cover || !coverImage.filePath) {
+      coverWanted = id
+      if (coverImage.url === manga.cover) coverImage.load()
+      else coverImage.url = manga.cover
+      return
+    }
+    var target = Reader.coverTarget(manga.title, pageFolder, Quickshell.env("HOME"), coverImage.contentType)
+    if (id === "manga.saveCover") {
+      coverProcess.done = "Saved to " + target.dir + "/" + target.name
+      coverProcess.failed = "Saving failed"
+      coverProcess.command = Reader.saveCommand(coverImage.filePath, target)
+    } else {
+      coverProcess.done = "Cover copied"
+      coverProcess.failed = "Copying failed"
+      coverProcess.command = Reader.copyCommand(coverImage.filePath, coverImage.contentType)
+    }
+    coverProcess.running = true
+  }
+
+  function coverIn() {
+    var id = coverWanted
+    coverWanted = ""
+    if (!manga || coverImage.loadedUrl !== manga.cover) return
+    if (coverImage.failed) note = "The cover did not load"
+    else coverAction(id)
+  }
+
+  ServerImage {
+    id: coverImage
+    visible: false
+    config: view.config
+    hold: true
+    keepIdle: false
+    // Later: show() sets filePath before contentType, which names the file saved.
+    onFilePathChanged: if (filePath && view.coverWanted) Qt.callLater(view.coverIn)
+    onFailedChanged: if (failed && view.coverWanted) Qt.callLater(view.coverIn)
+  }
+
+  Process {
+    id: coverProcess
+    property string done: ""
+    property string failed: ""
+    stdout: StdioCollector {
+      onStreamFinished: view.note = Reader.pageResult(text, coverProcess.done, coverProcess.failed)
+    }
+  }
+
+  onCoverEditingChanged: {
+    if (!coverEditing) return
+    coverNote = ""
+    coverField.text = ""
+    coverField.forceActiveFocus()
   }
 
   // Queues what the menu row picks, and closes the menu, as Mihon's does.
@@ -399,9 +501,23 @@ Rectangle {
       case "manga.notes":
         if (manga) writing = true
         break
+      case "manga.setCover":
+        if (manga) coverEditing = true
+        break
+      case "manga.resetCover":
+        if (manga) sendCover(Browse.resetCoverPayload(detail), "Cover reset to the source's")
+        break
+      case "manga.saveCover":
+      case "manga.copyCover":
+        coverAction(id)
+        break
       case "manga.commit":
         if (writing) {
           saveNotes()
+          break
+        }
+        if (coverEditing) {
+          setCover()
           break
         }
         var n = Chapters.count(downloadMenu.countText)
@@ -667,7 +783,49 @@ Rectangle {
   // Under an open panel: a click outside it never reaches a chapter.
   MouseArea {
     anchors.fill: parent
-    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.dupesOpen
+    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.dupesOpen
+  }
+
+  // The cover path field (e): an image file's path, as Settings takes a folder's.
+  Rectangle {
+    anchors.top: parent.top
+    anchors.right: parent.right
+    anchors.margins: view.theme.fontSize * 2
+    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 44)
+    height: coverColumn.height + view.theme.fontSize * 2
+    visible: view.coverEditing
+    color: Qt.alpha(view.theme.panel, 1)
+    border.width: 1
+    border.color: view.theme.panelBorder
+
+    Column {
+      id: coverColumn
+      x: view.theme.fontSize
+      y: view.theme.fontSize
+      width: parent.width - view.theme.fontSize * 2
+      spacing: view.theme.fontSize * 0.5
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        wrapMode: Text.Wrap
+        text: "Cover image file" + (view.coverNote ? "   " + view.coverNote : "")
+        color: view.theme.muted
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+      }
+
+      TextInput {
+        id: coverField
+        width: parent.width
+        clip: true
+        color: view.theme.foreground
+        selectionColor: view.theme.selected
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSize
+        Keys.onPressed: function(event) { view.key(event) }
+      }
+    }
   }
 
   // The notes editor: Markdown as typed, shown rendered on the manga.

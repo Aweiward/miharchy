@@ -236,6 +236,10 @@ var commands = [
   { id: "manga.notes", title: "Write notes on the manga", keys: ["n"], view: "manga", hidden: true },
   // Mihon's title: a long press copies it, a tap searches it everywhere.
   { id: "manga.copyTitle", title: "Copy the manga's title", keys: ["Y"], view: "manga", hidden: true },
+  { id: "manga.setCover", title: "Set the cover from an image file", keys: ["e"], view: "manga", hidden: true },
+  { id: "manga.resetCover", title: "Reset the cover to the source's", keys: ["E"], view: "manga", hidden: true },
+  { id: "manga.saveCover", title: "Save the cover to Pictures", keys: ["S"], view: "manga", hidden: true },
+  { id: "manga.copyCover", title: "Copy the cover image", keys: ["C"], view: "manga", hidden: true },
   { id: "manga.searchTitle", title: "Search every source for the title", keys: ["/"], view: "manga", hidden: true },
   { id: "reader.openWeb", title: "Open the chapter in the browser", keys: ["o"], view: "reader", hidden: true },
   { id: "reader.copyLink", title: "Copy the chapter's link", keys: ["y"], view: "reader", hidden: true },
