@@ -263,8 +263,8 @@ class MangaBakaApi(
     private fun Long.toLocalDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneId.systemDefault()).toLocalDate()
 
     companion object {
-        // Suwayomi's registered client (Suwayomi-Server's MangaBakaApi), not Mihon's.
-        private const val CLIENT_ID = "XPHAGXckIvAkFyoJqgqDbRcaKdQgUTMK"
+        // Miharchy's own registered client.
+        private const val CLIENT_ID = "JWVMjOclRinmMgufPqzqmfbvqqKMapfg"
 
         private const val BASE_URL = "https://mangabaka.org"
         private const val API_BASE_URL = "https://api.mangabaka.org"
@@ -272,7 +272,7 @@ class MangaBakaApi(
         private const val OAUTH_URL = "$BASE_URL/auth/oauth2"
         private const val SCOPES = "library.read library.write offline_access openid"
 
-        private const val REDIRECT_URI = "https://suwayomi.org/tracker-oauth"
+        private const val REDIRECT_URI = "https://aweiward.github.io/miharchy/oauth-callback.html"
 
         private const val USER_AGENT = "Miharchy"
 

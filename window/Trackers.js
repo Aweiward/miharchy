@@ -160,7 +160,7 @@ function note(s) {
   var l = s.login
   if (!l) return s.error
   if (l.error) return l.error
-  if (l.step === "paste") return "Allow access in the browser. It ends on a suwayomi.org page that says it opens your client: copy the whole address from the browser's address bar and paste it here. No browser? Open " + l.url
+  if (l.step === "paste") return "Allow access in the browser. Then copy the whole address of the page it ends on (its Copy URL button, or the browser's address bar) and paste it here. No browser? Open " + l.url
   if (l.step === "username") return "The server sends your " + l.name + " login once and keeps only its token."
   return ""
 }
