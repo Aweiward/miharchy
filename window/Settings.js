@@ -78,6 +78,9 @@ var ROWS = [
   // Mihon's split double pages: a wide page reads as two, one half at a
   // time, outside spreads.
   { key: "dualPageSplit", label: "Split wide pages", type: "bool", default: false, store: "meta" },
+  // Mihon's split tall images (#447): a very tall page reads as several
+  // parts, one at a time, in the paged modes outside spreads.
+  { key: "splitTallImages", label: "Split tall images", type: "bool", default: false, store: "meta" },
   // Mihon's crop borders (GLOSSARY.md), one row for the paged modes (four
   // sides) and one for the strip (left and right).
   { key: "cropBordersPaged", label: "Crop borders (paged)", type: "bool", default: true, store: "meta" },

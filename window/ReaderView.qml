@@ -92,7 +92,7 @@ Rectangle {
   property var scans: ({})
   // Spreads, split pages, crops and levels, as the turn and the pager take
   // them.
-  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), split: values.dualPageSplit === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
+  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
   // What the pager shows: Reader.spread(), null in the strip or while the
   // pages load.
   readonly property var shown: open && reader.state === "ok" && !inStrip ? Reader.spread(reader, layout, pageFit, { width: width, height: height }, zoom) : null
@@ -120,7 +120,7 @@ Rectangle {
   // A new page or half, its size known, a fit, a window size or spreads
   // turning on start the page over at its start; a zoom keeps the spot
   // (zoomTo).
-  readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual].join() : ""
+  readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual, layout.split, layout.splitTall].join() : ""
   onPlaceKeyChanged: if (shown) Qt.callLater(pager.place)
 
   // The native page surface (the MiharchyNative module, which Setup builds

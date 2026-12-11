@@ -369,3 +369,13 @@ test("tap zones and their invert rows default to Mihon's and come back from meta
   assert.deepEqual(S.activate(row("tapZonesPaged"), "disabled"), { save: "default" }, "Enter past Disabled comes back to Default");
   assert.deepEqual(S.activate(row("tapInvertPaged"), "none"), { save: "horizontal" });
 });
+
+test("split tall images defaults off, comes back from meta and saves there (#447)", () => {
+  assert.equal(S.initial().values.splitTallImages, false);
+  assert.equal(row("splitTallImages").store, "meta");
+  const on = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.splitTallImages", "true")] }));
+  assert.equal(on.values.splitTallImages, true);
+  const off = S.reduce(on, ok({ settings: {}, metas: [meta("miharchy.splitTallImages", "false")] }));
+  assert.equal(off.values.splitTallImages, false, "turned off again");
+  assert.deepEqual(S.savePayload(row("splitTallImages"), true), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.splitTallImages", value: "true" }] } });
+});

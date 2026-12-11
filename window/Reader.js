@@ -247,10 +247,11 @@ function last(r) {
   return r.pages.length - 1
 }
 
-// Two-page spreads and split pages. layout: { dual, split, sizes }, as
-// ReaderView builds it: dual, two pages side by side (dual()); split, the
-// dualPageSplit setting; sizes, each page's image size by URL, for the
-// pages loaded so far. Left out, every page shows alone and whole.
+// Two-page spreads and split pages. layout: { dual, split, splitTall,
+// sizes }, as ReaderView builds it: dual, two pages side by side (dual());
+// split, the dualPageSplit setting; splitTall, the splitTallImages one;
+// sizes, each page's image size by URL, for the pages loaded so far.
+// Left out, every page shows alone and whole.
 
 // The dualPageView setting -> whether spreads show: only right to left
 // and left to right, as Mihon offers them; "wide" when the view is wider
@@ -275,21 +276,55 @@ function spreadAt(r, page, layout) {
   return layout && layout.dual && page > 0 && page + 1 < r.pages.length && !wide(r, page, layout) && !wide(r, page + 1, layout) ? 2 : 1
 }
 
-// Whether the page shown splits in two halves (Mihon's dualPageSplit): a
-// wide page with the setting on, outside spreads. r.half is the half
-// shown, 0 the one read first.
+// Mihon's split tall images (#447): a page more than TALL times as tall as
+// it is wide shows as parts of equal height, each at most PART times as
+// tall as wide. layout.splitTall: the splitTallImages setting.
+var TALL = 3
+var PART = 2
+
+// How many parts a page shows in, one at a time: 2 for a split wide page
+// (Mihon's dualPageSplit), more for a split tall one, else 1. Spreads show
+// every page whole, and a page not loaded yet counts as whole.
+function partsAt(r, page, layout) {
+  var s = layout && !layout.dual && layout.sizes && layout.sizes[r.pages[page]]
+  if (!s || !(s.width > 0 && s.height > 0)) return 1
+  if (layout.split && s.width > s.height) return 2
+  return layout.splitTall && s.height > s.width * TALL ? Math.ceil(s.height / s.width / PART) : 1
+}
+
+// Whether the page shown splits. r.half is the part shown, 0 the one read
+// first; a value past the page's parts shows its last (LAST).
 function splits(r, layout) {
-  return !!(layout && layout.split && !layout.dual) && wide(r, r.page, layout)
+  return partsAt(r, r.page, layout) > 1
+}
+
+var LAST = 1e9
+
+function partOf(r, layout) {
+  return Math.min(r.half, partsAt(r, r.page, layout) - 1)
 }
 
 // Where a turn by delta lands inside the chapter: { page, half }, or null
-// past either end. A split page turns half by half; a spread turns by its
-// pages, and back to the spread that ends on the page before.
+// past either end. A split page turns part by part; a spread turns by its
+// pages, and back to the spread that ends on the page before. Back onto a
+// split page lands on its last part; LAST while its size is unknown.
+// r.page stays the page itself, so lastPageRead and the page number count
+// the chapter's own pages.
 function turnTo(r, delta, layout) {
-  if (splits(r, layout) && (delta > 0 ? r.half === 0 : r.half === 1)) return { page: r.page, half: delta > 0 ? 1 : 0 }
+  var cur = partOf(r, layout)
+  if (delta > 0 ? cur < partsAt(r, r.page, layout) - 1 : cur > 0) return { page: r.page, half: cur + (delta > 0 ? 1 : -1) }
   var p = delta > 0 ? r.page + spreadAt(r, r.page, layout) : r.page - 1
   if (delta < 0 && p > 1 && spreadAt(r, p - 1, layout) === 2) p--
-  return p >= 0 && p <= last(r) ? { page: p, half: delta > 0 ? 0 : 1 } : null
+  if (p < 0 || p > last(r)) return null
+  return { page: p, half: delta > 0 ? 0 : sizeOf(r, p, layout).width > 0 ? partsAt(r, p, layout) - 1 : LAST }
+}
+
+// A tall page's part k of n, kept within the page's left and right crop
+// (Scan.analyze()'s strip box) while Crop borders is on.
+function tallPart(r, page, layout, k, n) {
+  var scan = layout.crops && layout.crops[r.pages[page]]
+  var box = scan && scan.strip
+  return { x: box ? box.x : 0, y: k / n, width: box ? box.width : 1, height: 1 / n }
 }
 
 // The part of a page the pager shows, in fractions of the page, null for
@@ -353,14 +388,15 @@ function alone(r, page, layout, fitMode, view, zoom) {
 // Mihon.
 function spread(r, layout, fitMode, view, zoom) {
   var n = spreadAt(r, r.page, layout)
-  var split = n === 1 && splits(r, layout)
+  var parts = n === 1 ? partsAt(r, r.page, layout) : 1
+  var tall = parts > 1 && !wide(r, r.page, layout)
   var box = n === 2 ? { width: view.width / 2, height: view.height } : view
   var rtl = r.mode === "paged-rtl"
   var items = []
   for (var i = 0; i < n; i++) {
-    var half = split ? ((r.half === 0) === rtl ? 1 : 0) : undefined
+    var half = parts > 1 && !tall ? ((partOf(r, layout) === 0) === rtl ? 1 : 0) : undefined
     var size = sizeOf(r, r.page + i, layout)
-    var part = region(r, r.page + i, layout, half)
+    var part = tall ? tallPart(r, r.page, layout, partOf(r, layout), parts) : region(r, r.page + i, layout, half)
     var it = place(size, part, fitMode, box, zoom)
     it.part = size.width > 0 && size.height > 0 ? part : null
     it.page = r.page + i
@@ -414,13 +450,14 @@ function reduce(r, event) {
       }
       var c = f.chapter
       var page = r.toEnd ? pages.length - 1 : c.isRead ? 0 : Math.max(0, Math.min(pages.length - 1, c.lastPageRead || 0))
-      return copy(r, { state: "ok", pages: pages, page: page, half: r.toEnd ? 1 : 0, read: c.isRead === true || page === pages.length - 1, wasRead: c.isRead === true, retried: "" })
+      return copy(r, { state: "ok", pages: pages, page: page, half: r.toEnd ? LAST : 0, read: c.isRead === true || page === pages.length - 1, wasRead: c.isRead === true, retried: "" })
     case "turn":
       if (r.state === "loading") return r
       var dir = event.delta > 0 ? "next" : "prev"
       if (r.transition) return r.transition.dir !== dir ? copy(r, { transition: null }) : caughtUp(r) ? r : onward(r, event.delta)
       var to = event.chapter || r.state !== "ok" ? null : turnTo(r, event.delta, event.layout)
-      if (to) return copy(r, { page: to.page, half: to.half, read: r.read || to.page + spreadAt(r, to.page, event.layout) - 1 === last(r), edge: "" })
+      // A split last page reads the chapter on its last part.
+      if (to) return copy(r, { page: to.page, half: to.half, read: r.read || (to.page + spreadAt(r, to.page, event.layout) - 1 === last(r) && to.half >= partsAt(r, to.page, event.layout) - 1), edge: "" })
       // Reading on past the end saw the last page, even one a spread that
       // opened on the page before showed: the chapter is read.
       if (r.state === "ok" && event.delta > 0 && !event.chapter) r = copy(r, { read: true })
@@ -675,7 +712,7 @@ function step(options, value, dir) {
 // The settings panel (s), Mihon's reader settings sheet: the manga's own
 // reading mode, then the Settings rows the reader reads, which apply to
 // every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
 
 // The readerTheme setting -> the reader's background; themeColor for
 // "theme". Gray is Mihon's ReaderGrayBackgroundColor.
@@ -816,6 +853,8 @@ if (typeof module !== "undefined") {
     dual: dual,
     spreadAt: spreadAt,
     splits: splits,
+    partsAt: partsAt,
+    LAST: LAST,
     turnTo: turnTo,
     spread: spread,
     transition: transition,

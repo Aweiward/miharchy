@@ -643,7 +643,7 @@ test("a wide page splits in two halves outside spreads, turned half by half", ()
   assert.deepEqual(seen, [[2, 0], [2, 1], [3, 0]]);
   const back = [];
   for (let i = 0; i < 3; i++) { r = turnIn(r, -1, layout); back.push([r.page, r.half]); }
-  assert.deepEqual(back, [[2, 1], [2, 0], [1, 1]], "back onto a split page shows its second half first");
+  assert.deepEqual(back, [[2, 1], [2, 0], [1, 0]], "back onto a split page shows its second half first");
   assert.equal(R.splits(Object.assign({}, r, { page: 2 }), Object.assign({}, layout, { dual: true })), false, "a spread shows a wide page whole");
   assert.equal(R.splits(Object.assign({}, r, { page: 2 }), Object.assign({}, layout, { split: false })), false);
 });
@@ -994,4 +994,76 @@ test("the tap zone rows are in the reader's settings panel (#442)", () => {
   const rows = R.panelRows(loaded(12, 5, {}, "paged-rtl"), S.initial().values);
   const text = (key) => rows.find((r) => r.key === key).text;
   assert.deepEqual(["tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"].map(text), ["Default", "None", "Default", "None"]);
+});
+
+// Split tall images (#447): page 2 is 800 x 8000, ten times as tall as wide.
+const tallAt = (r, sizes) => Object.fromEntries(r.pages.map((u, i) => [u, sizes[i] || { width: 800, height: 1200 }]));
+const tallLayout = (r, o) => Object.assign({ dual: false, split: false, splitTall: true, sizes: tallAt(r, { 2: { width: 800, height: 8000 } }) }, o);
+
+test("a page splits only when more than three times as tall as wide, in parts at most twice as tall as wide", () => {
+  const r = loaded(12, 4, {}, "paged-ltr");
+  const parts = (size, o) => R.partsAt(r, 2, tallLayout(r, Object.assign({ sizes: tallAt(r, { 2: size }) }, o)));
+  assert.equal(parts({ width: 800, height: 2400 }), 1, "exactly three times: whole");
+  assert.equal(parts({ width: 800, height: 2401 }), 2, "just past it: two parts");
+  assert.equal(parts({ width: 800, height: 8000 }), 5);
+  assert.equal(parts({ width: 690, height: 60000 }), 44, "a very tall strip");
+  assert.equal(parts({ width: 800, height: 1200 }), 1, "a normal page stays whole");
+  assert.equal(parts({ width: 800, height: 8000 }, { splitTall: false }), 1, "the setting off");
+  assert.equal(parts({ width: 800, height: 8000 }, { dual: true }), 1, "spreads show it whole");
+  assert.equal(R.partsAt(r, 2, tallLayout(r, { sizes: {} })), 1, "not loaded yet: whole");
+  assert.equal(parts({ width: 1600, height: 1200 }, { split: true }), 2, "a wide page still splits in halves");
+});
+
+test("a tall page turns part by part, and the saved page and page number stay the page's own", () => {
+  let r = loaded(12, 4, { lastPageRead: 1 }, "paged-ltr");
+  const layout = tallLayout(r);
+  const seen = [];
+  for (let i = 0; i < 6; i++) { r = turnIn(r, 1, layout); seen.push([r.page, r.half, R.savePayload(r).body.lastPageRead, r.read]); }
+  assert.deepEqual(seen, [[2, 0, 2, false], [2, 1, 2, false], [2, 2, 2, false], [2, 3, 2, false], [2, 4, 2, false], [3, 0, 3, true]]);
+  assert.equal(R.indicator(r, "screen", "60", 1, 0).split("   ")[0], "4 / 4", "the count stays the chapter's pages");
+  r = turnIn(r, -1, layout);
+  assert.deepEqual([r.page, r.half], [2, 4], "back onto it lands on its last part");
+  assert.equal(R.indicator(r, "screen", "60", 1, 0).split("   ")[0], "3 / 4");
+  r = turnIn(turnIn(turnIn(turnIn(turnIn(r, -1, layout), -1, layout), -1, layout), -1, layout), -1, layout);
+  assert.deepEqual([r.page, r.half], [1, 0], "back past its first part");
+});
+
+test("each part of a tall page shows as a clip of the page, inside its crop", () => {
+  const r = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 3 });
+  const view = { width: 1600, height: 1000 };
+  const it = R.spread(r, tallLayout(r), "screen", view, 1).items[0];
+  assert.deepEqual(it.part, { x: 0, y: 0.6, width: 1, height: 0.2 }, "the fourth of five parts");
+  assert.deepEqual([it.width, it.height, it.sourceHeight], [500, 1000, 5000], "the part fits the view; the whole page decodes five times its height");
+  assert.deepEqual(it.clip, { x: 0, y: 3000, width: 500, height: 1000 });
+  const box = { x: 0.1, y: 0.05, width: 0.8, height: 0.9 };
+  const cropped = R.spread(r, tallLayout(r, { crops: scanned(r, box) }), "screen", view, 1).items[0];
+  assert.deepEqual(cropped.part, { x: 0.1, y: 0.6, width: 0.8, height: 0.2 }, "Crop borders keeps its left and right");
+  const whole = R.spread(Object.assign({}, r, { page: 1, half: 0 }), tallLayout(r), "screen", view, 1).items[0];
+  assert.equal(whole.clip, null, "a normal page: no clip, as before");
+});
+
+test("turning split tall images off and on keeps the page, and the part where it can", () => {
+  const r = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 3 });
+  const view = { width: 1600, height: 1000 };
+  const off = R.spread(r, tallLayout(r, { splitTall: false }), "screen", view, 1).items[0];
+  assert.deepEqual([off.page, off.clip], [2, null], "off: the page whole");
+  assert.deepEqual(R.turnTo(r, 1, tallLayout(r, { splitTall: false })), { page: 3, half: 0 }, "off: a turn goes on to the next page");
+  assert.deepEqual(R.spread(r, tallLayout(r), "screen", view, 1).items[0].part.y, 0.6, "on again: the same part");
+});
+
+test("a chapter entered backwards opens on the last part of its tall last page", () => {
+  const toEnd = R.reduce(Object.assign(R.open(5, chapters, 12, "paged-ltr"), { toEnd: true }), { type: "pages", reply: pages(12, 4), config });
+  assert.equal(toEnd.page, 3);
+  const layout = tallLayout(toEnd, { sizes: tallAt(toEnd, { 3: { width: 800, height: 8000 } }) });
+  assert.deepEqual(R.spread(toEnd, layout, "screen", { width: 1600, height: 1000 }, 1).items[0].part.y, 0.8, "the fifth of five parts");
+  assert.deepEqual(R.turnTo(toEnd, -1, layout), { page: 3, half: 3 });
+});
+
+test("a tall last page reads the chapter only on its last part", () => {
+  let r = loaded(12, 4, { lastPageRead: 2 }, "paged-ltr");
+  const layout = tallLayout(r, { sizes: tallAt(r, { 3: { width: 800, height: 8000 } }) });
+  const read = [];
+  for (let i = 0; i < 5; i++) { r = turnIn(r, 1, layout); read.push([r.page, r.half, r.read]); }
+  assert.deepEqual(read, [[3, 0, false], [3, 1, false], [3, 2, false], [3, 3, false], [3, 4, true]]);
+  assert.deepEqual(R.savePayload(r).body, { ids: [12], lastPageRead: 3, isRead: true });
 });
