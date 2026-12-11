@@ -15,6 +15,9 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.jsoup.Jsoup
+import org.jsoup.nodes.Element
+import org.jsoup.parser.Parser
 import org.xml.sax.helpers.DefaultHandler
 import tachiyomi.domain.chapter.service.ChapterRecognition
 import java.io.ByteArrayInputStream
@@ -46,8 +49,8 @@ fun localFolder(c: Connection, default: Path): Path =
 
 /**
  * Mihon's local source (#374), source 0: a folder per manga directly under the local folder, whose url is the folder name;
- * a chapter is a sub-folder of images or a `.cbz`/`.zip` in it, whose url is `<folder>/<file>`, so backups and the phone
- * sync match Mihon's. [handle] answers the host's JSON ops. [folder] is read on each call, so a changed setting works
+ * a chapter is a sub-folder of images or an archive in it (`.cbz`, `.zip`, `.cbr`, `.rar`, `.cb7`, `.7z`, `.epub`), whose url is `<folder>/<file>`, so backups and
+ * the phone sync match Mihon's. An archive core cannot read stays in the chapter list, its name carrying the reason (#436). [handle] answers the host's JSON ops. [folder] is read on each call, so a changed setting works
  * at once. Core never writes here. Every url is untrusted: it comes from backups and the sync.
  */
 class Local(val folder: suspend () -> Path) {
@@ -149,7 +152,7 @@ class Local(val folder: suspend () -> Path) {
 
     private fun pageNames(chapter: Path): List<String> =
         if (chapter.isDirectory()) chapter.listDirectoryEntries().filter { it.isRegularFile() && isPageName(it.name) && !it.name.startsWith(".") }.map { it.name }.sortedWith(NATURAL)
-        else cbzPages(chapter)
+        else archivePages(chapter)
 
     private fun pages(root: Path, chapterUrl: String): JsonArray = JsonArray(pageNames(chapterPath(root, chapterUrl)).mapIndexed { i, name ->
         buildJsonObject { put("index", i); put("url", chapterUrl); put("imageUrl", name) }
@@ -163,10 +166,7 @@ class Local(val folder: suspend () -> Path) {
             if (!file.isRegularFile()) throw ApiError(Kind.notFound, "The chapter $chapterUrl has no page $entry.")
             return Files.readAllBytes(file)
         }
-        return ZipFile(chapter.toFile()).use { z ->
-            val e = z.getEntry(entry)?.takeIf { !it.isDirectory } ?: throw ApiError(Kind.notFound, "The chapter $chapterUrl has no page $entry.")
-            z.getInputStream(e).use { it.readBytes() }
-        }
+        return entryBytes(chapter, entry) ?: throw ApiError(Kind.notFound, "The chapter $chapterUrl has no page $entry.")
     }
 
     private fun update(root: Path, manga: JsonObject): JsonObject {
@@ -196,25 +196,34 @@ class Local(val folder: suspend () -> Path) {
 
     /**
      * Mihon's `getChapterList`: the name in natural order, descending. A chapter's ComicInfo gives its title, number,
-     * scanlator (Translator) and date (Year, Month, Day); else the file's name and mtime.
+     * scanlator (Translator) and date (Year, Month, Day); else the file's name and mtime. An archive whose first page core
+     * cannot read keeps its place, with the reason after its name.
      */
     private fun chapters(dir: Path, title: String): List<JsonObject> {
-        class Chapter(val file: Path, val name: String, val given: Double?, val scanlator: String?, val date: Long)
+        class Chapter(val file: Path, val name: String, val given: Double?, val scanlator: String?, val date: Long, val unreadable: String?)
         val found = chapterFiles(dir).map { f ->
             val info = if (f.isDirectory()) null else readXml(f)
             Chapter(
                 f, info?.get("Title") ?: if (f.isDirectory()) f.name else f.nameWithoutExtension, info?.get("Number")?.toDoubleOrNull(),
-                info?.get("Translator"), info?.let(::comicInfoDate) ?: mtime(f),
+                info?.get("Translator"), info?.let(::comicInfoDate) ?: mtime(f), if (f.isDirectory()) null else unreadable(f),
             )
         }.sortedWith { a, b -> NATURAL.compare(b.name, a.name) }
         val numbers = ChapterRecognition.parseChapterNumbers(title, found.map { ChapterRecognition.Chapter(it.name, it.given ?: -1.0) })
             .map { n -> n.chapter?.let(ChapterRecognition::toDouble) ?: -1.0 }
         return found.mapIndexed { i, c ->
             buildJsonObject {
-                put("url", "${dir.name}/${c.file.name}"); put("name", c.name); put("chapterNumber", c.given ?: numbers[i])
+                put("url", "${dir.name}/${c.file.name}"); put("name", c.unreadable?.let { "${c.name} — unreadable: $it" } ?: c.name); put("chapterNumber", c.given ?: numbers[i])
                 put("scanlator", c.scanlator); put("dateUpload", c.date); put("memo", JsonObject(emptyMap()))
             }
         }
+    }
+
+    /** Why core cannot show [file]'s pages, or null when it can read its first one. */
+    private fun unreadable(file: Path): String? = try {
+        val first = archivePages(file).firstOrNull()
+        if (first == null) "it has no pages." else if (entryBytes(file, first) == null) "its first page is missing." else null
+    } catch (e: Exception) {
+        if (e is java.util.zip.ZipException && "encrypted" in e.message.orEmpty()) PROTECTED else reason(e)
     }
 
     /** Mihon's rule: only with a year; a missing month or day is 1. The start of that day here. */
@@ -225,11 +234,10 @@ class Local(val folder: suspend () -> Path) {
         return runCatching { java.time.LocalDate.of(year, month, day).atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
     }
 
-    /** `ComicInfo.xml` in a folder, or inside a .cbz/.zip, as element name to text; null when it is missing or broken. */
+    /** `ComicInfo.xml` in a folder, or inside an archive, as element name to text; null when it is missing or broken. */
     private fun readXml(file: Path): Map<String, String>? = try {
-        val bytes = if (file.extension.lowercase() in ARCHIVES) ZipFile(file.toFile()).use { z ->
-            z.getEntry("ComicInfo.xml")?.let { e -> z.getInputStream(e).use { it.readNBytes(XML_BYTES) } }
-        } else if (file.isRegularFile()) Files.newInputStream(file).use { it.readNBytes(XML_BYTES) } else null
+        val bytes = if (file.extension.lowercase() in ARCHIVES) entryBytes(file, "ComicInfo.xml", XML_BYTES)
+        else if (file.isRegularFile()) Files.newInputStream(file).use { it.readNBytes(XML_BYTES) } else null
         bytes?.let(::parseXml)
     } catch (e: Exception) {
         null
@@ -252,10 +260,87 @@ class Local(val folder: suspend () -> Path) {
     }
 
     private companion object {
-        val ARCHIVES = setOf("cbz", "zip")
         const val XML_BYTES = 1 shl 20
         /** Mihon's `ComicInfoPublishingStatus`. */
         val STATUSES = mapOf("Ongoing" to 1, "Completed" to 2, "Licensed" to 3, "Publishing finished" to 4, "Cancelled" to 5, "On hiatus" to 6)
+    }
+}
+
+/** The chapter archives: `.cbz`, `.zip` and `.epub` read with Java's zip reader, [TAR_READ] with bsdtar (libarchive), which reads RAR4, RAR5 and 7z. */
+private val TAR_READ = setOf("cbr", "rar", "cb7", "7z")
+private val ARCHIVES = setOf("cbz", "zip", "epub") + TAR_READ
+private const val PROTECTED = "the archive is password-protected."
+
+/** An archive's pages in reading order: an EPUB's by its spine, any other's by name in natural order. */
+private fun archivePages(file: Path): List<String> = when (file.extension.lowercase()) {
+    "epub" -> ZipFile(file.toFile()).use { z -> epubPages(z).ifEmpty { pageEntries(z) } }
+    in TAR_READ -> pageOrder(String(bsdtar(file, null)!!, Charsets.UTF_8).lineSequence())
+    else -> cbzPages(file)
+}
+
+/** One entry's bytes, at most [limit] of them, or null when the archive has no such file. */
+private fun entryBytes(file: Path, entry: String, limit: Int = Int.MAX_VALUE): ByteArray? =
+    if (file.extension.lowercase() in TAR_READ) bsdtar(file, entry, limit)
+    else ZipFile(file.toFile()).use { z -> z.getEntry(entry)?.takeIf { !it.isDirectory }?.let { e -> z.getInputStream(e).use { it.readNBytes(limit) } } }
+
+/**
+ * An EPUB's images in spine order: `META-INF/container.xml` names the OPF, whose spine lists manifest items; an item is
+ * an image, or an XHTML page whose `<img>` or SVG `<image>` names one. Only entries the zip has count; jsoup's XML
+ * parser expands no entities.
+ */
+private fun epubPages(z: ZipFile): List<String> {
+    fun doc(name: String) = z.getEntry(name)?.let { e -> z.getInputStream(e).use { Jsoup.parse(String(it.readNBytes(1 shl 20), Charsets.UTF_8), "", Parser.xmlParser()) } }
+    // A prefixed OPF (`<opf:item>`) names its tags with the prefix.
+    fun Element.all(tag: String) = getAllElements().filter { it.tagName().substringAfter(':').equals(tag, ignoreCase = true) }
+    val opf = doc("META-INF/container.xml")?.all("rootfile")?.firstOrNull()?.attr("full-path")?.takeIf { it.isNotEmpty() } ?: return emptyList()
+    val pkg = doc(opf) ?: return emptyList()
+    val items = pkg.all("item").associate { it.attr("id") to epubPath(opf, it.attr("href")) }
+    return pkg.all("itemref").mapNotNull { items[it.attr("idref")] }.flatMap { item ->
+        if (isPageName(item)) listOf(item)
+        else doc(item)?.let { page -> page.all("img").map { it.attr("src") } + page.all("image").map { it.attr("xlink:href").ifEmpty { it.attr("href") } } }
+            .orEmpty().filter { it.isNotEmpty() }.map { epubPath(item, it) }
+    }.filter { isPageName(it) && z.getEntry(it)?.isDirectory == false }.distinct()
+}
+
+/** An EPUB href, relative to the entry [from] that holds it, as a zip entry name. */
+private fun epubPath(from: String, href: String): String {
+    val rel = href.substringBefore('#').let { runCatching { java.net.URLDecoder.decode(it.replace("+", "%2B"), Charsets.UTF_8) }.getOrDefault(it) }
+    val parts = ArrayDeque<String>()
+    for (s in ((if (rel.startsWith("/")) "" else from.substringBeforeLast('/', "")) + "/" + rel).split('/')) when (s) {
+        "", "." -> {}
+        ".." -> parts.removeLastOrNull()
+        else -> parts.addLast(s)
+    }
+    return parts.joinToString("/")
+}
+
+/**
+ * bsdtar's listing of [file] when [entry] is null, else that entry's bytes (at most [limit]), or null when it has none.
+ * A fixed passphrase stops bsdtar from asking for one on the terminal: an encrypted archive fails at once. The entry is
+ * a pattern to bsdtar, so its wildcards are escaped.
+ */
+private fun bsdtar(file: Path, entry: String?, limit: Int = Int.MAX_VALUE): ByteArray? {
+    val args = if (entry == null) listOf("-t") else listOf("-x", "-O", "-q")
+    val escaped = entry?.replace(Regex("""[\\*?\[\]]""")) { "\\" + it.value }
+    val p = try {
+        ProcessBuilder(listOf("bsdtar") + args + listOf("--passphrase", "none", "-f", file.toString(), "--") + listOfNotNull(escaped)).start()
+    } catch (e: IOException) {
+        throw IOException("reading .${file.extension} needs bsdtar (libarchive), which is not installed.")
+    }
+    // ponytail: one bsdtar per page, from the start of the archive; extract a chapter once to a cache if big RARs are slow.
+    val kill = java.util.concurrent.CompletableFuture.delayedExecutor(60, java.util.concurrent.TimeUnit.SECONDS)
+    kill.execute { p.destroyForcibly() }
+    p.outputStream.close()
+    val err = java.util.concurrent.CompletableFuture.supplyAsync { p.errorStream.use { String(it.readAllBytes(), Charsets.UTF_8) } }
+    val out = p.inputStream.use { it.readNBytes(limit) }
+    if (out.size == limit) p.destroy()
+    val code = p.waitFor()
+    if (code == 0 || out.size == limit) return out
+    val msg = err.get().lineSequence().map { it.removePrefix("bsdtar: ").trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("Error exit delayed") }
+    return when {
+        entry != null && msg?.endsWith("Not found in archive") == true -> null
+        msg != null && "passphrase" in msg -> throw IOException(PROTECTED)
+        else -> throw IOException(msg ?: "bsdtar stopped with exit code $code.")
     }
 }
 

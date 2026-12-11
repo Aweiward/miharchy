@@ -145,7 +145,7 @@ class LocalTest {
         val listed = browse.routes.call("source.popular", body("page" to 1))
         assertEquals(listOf("Fine", "Torn"), listed.titles())
         val torn = browse.routes.call("manga.refresh", buildJsonObject { put("id", listed.ids()[1]) })
-        assertEquals("Ch 1", torn["chapters"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content)
+        assertTrue(torn["chapters"]!!.jsonArray.single().jsonObject["name"]!!.jsonPrimitive.content.startsWith("Ch 1 — unreadable: "))
     }
 
     @Test
@@ -338,5 +338,137 @@ class LocalTest {
         val id = browse.routes.call("source.popular", body("page" to 1)).ids().single()
         val chapters = browse.routes.call("manga.refresh", buildJsonObject { put("id", id) })["chapters"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long }
         assertEquals(listOf(2, 1), chapters.map { browse.routes.call("chapter.pages", buildJsonObject { put("id", it) })["pages"]!!.jsonArray.size })
+    }
+
+    // Archive fixtures (#436): 7z from bsdtar itself; RAR as stored (uncompressed) RAR4 and RAR5, built byte by byte,
+    // since no free tool writes RAR. libarchive reads both as it reads WinRAR's.
+    private fun bsdtarCreate(file: Path, vararg args: String, entries: List<Pair<String, ByteArray>>) {
+        file.parent.createDirectories()
+        val dir = Files.createTempDirectory(work, "src")
+        for ((n, b) in entries) dir.resolve(n).also { it.parent.createDirectories() }.writeBytes(b)
+        val p = ProcessBuilder(listOf("bsdtar") + args + listOf("-cf", file.toString(), "-C", dir.toString(), "--") + entries.map { it.first }).redirectErrorStream(true).start()
+        val out = p.inputStream.readAllBytes().decodeToString()
+        assertEquals(0, p.waitFor(), out)
+    }
+
+    private fun sevenZip(file: Path, vararg entries: Pair<String, ByteArray>) = bsdtarCreate(file, "--format", "7zip", entries = entries.toList())
+
+    private fun crc(b: ByteArray) = java.util.zip.CRC32().apply { update(b) }.value
+    private fun le(v: Long, n: Int) = ByteArray(n) { (v shr (8 * it)).toByte() }
+    private fun vint(v: Long): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var x = v
+        do { val b = (x and 0x7f).toInt(); x = x ushr 7; out.write(if (x != 0L) b or 0x80 else b) } while (x != 0L)
+        return out.toByteArray()
+    }
+
+    private fun rar4(file: Path, vararg entries: Pair<String, ByteArray>) {
+        fun block(type: Int, flags: Int, body: ByteArray): ByteArray {
+            val h = byteArrayOf(type.toByte()) + le(flags.toLong(), 2) + le(7L + body.size, 2) + body
+            return le(crc(h) and 0xffff, 2) + h
+        }
+        var out = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00) + block(0x73, 0, ByteArray(6))
+        for ((n, d) in entries) {
+            val name = n.toByteArray()
+            // Packed and unpacked size, host OS (Unix), data CRC, DOS time, version 2.0, method store, name size, attributes.
+            val body = le(d.size.toLong(), 4) + le(d.size.toLong(), 4) + byteArrayOf(3) + le(crc(d), 4) + le(0x5a000000, 4) +
+                byteArrayOf(20, 0x30) + le(name.size.toLong(), 2) + le(0x81a4, 4) + name
+            out += block(0x74, 0x8000, body) + d
+        }
+        file.parent.createDirectories()
+        file.writeBytes(out + block(0x7b, 0x4000, ByteArray(0)))
+    }
+
+    private fun rar5(file: Path, vararg entries: Pair<String, ByteArray>) {
+        fun header(body: ByteArray) = (vint(body.size.toLong()) + body).let { le(crc(it), 4) + it }
+        var out = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01, 0x00) + header(vint(1) + vint(0) + vint(0))
+        for ((n, d) in entries) {
+            val name = n.toByteArray()
+            // File header with a data area; CRC present; store; Unix host.
+            val body = vint(2) + vint(2) + vint(d.size.toLong()) + vint(4) + vint(d.size.toLong()) + vint(0x81a4) + le(crc(d), 4) +
+                vint(0) + vint(1) + vint(name.size.toLong()) + name
+            out += header(body) + d
+        }
+        file.parent.createDirectories()
+        file.writeBytes(out + header(vint(5) + vint(0) + vint(0)))
+    }
+
+    /** The manga's chapters after a refresh, name to id, in the list's order. */
+    private suspend fun chaptersOf(browse: Browse, title: String): List<Pair<String, Long>> {
+        val id = browse.routes.call("source.search", body("query" to title)).ids().single()
+        return browse.routes.call("manga.refresh", buildJsonObject { put("id", id) })["chapters"]!!.jsonArray
+            .map { it.jsonObject["name"]!!.jsonPrimitive.content to it.jsonObject["id"]!!.jsonPrimitive.long }
+    }
+
+    /** Each page's bytes, in reading order, as the reader fetches them. */
+    private suspend fun pagesOf(browse: Browse, chapter: Long): List<ByteArray> {
+        val n = browse.routes.call("chapter.pages", buildJsonObject { put("id", chapter) })["pages"]!!.jsonArray.size
+        return (0 until n).map { browse.images.getValue("page")(listOf("$chapter", "$it")).bytes }
+    }
+
+    private fun assertPages(expected: List<ByteArray>, actual: List<ByteArray>) =
+        assertEquals(expected.map { it.toList() }, actual.map { it.toList() })
+
+    @Test
+    fun a7zAndACb7ReadTheirPagesInNaturalOrder() = withCore { _, browse ->
+        sevenZip(root.resolve("Foxtrot/Ch 1.cb7"), "page10.png" to png(10), "page2.png" to png(2), "page1.png" to png(1), "page[3].png" to png(3),
+            "ComicInfo.xml" to comicInfo("Title" to "Seven").toByteArray())
+        sevenZip(root.resolve("Foxtrot/Ch 2.7z"), "b/2.png" to png(22), "b/10.png" to png(20), "b/._1.png" to byteArrayOf(0))
+        val chapters = chaptersOf(browse, "Foxtrot").toMap()
+        // The .cb7's ComicInfo names it; a name with wildcards reads as itself.
+        assertPages(listOf(png(1), png(2), png(10), png(3)), pagesOf(browse, chapters.getValue("Seven")))
+        assertPages(listOf(png(22), png(20)), pagesOf(browse, chapters.getValue("Ch 2")))
+    }
+
+    @Test
+    fun aCbrAndARarReadTheirPagesInNaturalOrderAsRar4AndRar5() = withCore { _, browse ->
+        val pages = arrayOf("page10.jpg" to jpg(10), "page2.jpg" to jpg(2), "page1.jpg" to jpg(1))
+        rar4(root.resolve("Golf/Ch 1.cbr"), *pages)
+        rar5(root.resolve("Golf/Ch 2.rar"), *pages, "ComicInfo.xml" to comicInfo("Title" to "Five").toByteArray())
+        val chapters = chaptersOf(browse, "Golf").toMap()
+        assertEquals(setOf("Ch 1", "Five"), chapters.keys)
+        for (id in chapters.values) assertPages(listOf(jpg(1), jpg(2), jpg(10)), pagesOf(browse, id))
+    }
+
+    @Test
+    fun anEpubReadsItsPagesInSpineOrderNotByName() = withCore { _, browse ->
+        val xhtml = { img: String -> """<?xml version="1.0"?><!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml" xmlns:xlink="http://www.w3.org/1999/xlink"><body>$img</body></html>""".toByteArray() }
+        zip(root.resolve("India/Vol 1.epub"),
+            "mimetype" to "application/epub+zip".toByteArray(),
+            "META-INF/container.xml" to """<?xml version="1.0"?><container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>""".toByteArray(),
+            "OEBPS/content.opf" to """<?xml version="1.0"?><opf:package xmlns:opf="http://www.idpf.org/2007/opf"><opf:manifest>
+                <opf:item id="p1" href="Text/p%201.xhtml" media-type="application/xhtml+xml"/><opf:item id="p2" href="Text/p2.xhtml" media-type="application/xhtml+xml"/>
+                <opf:item id="i" href="Images/b.png" media-type="image/png"/><opf:item id="a" href="Images/a.png" media-type="image/png"/><opf:item id="c" href="Images/c.png" media-type="image/png"/>
+                </opf:manifest><opf:spine><opf:itemref idref="p1"/><opf:itemref idref="p2"/><opf:itemref idref="i"/></opf:spine></opf:package>""".toByteArray(),
+            "OEBPS/Text/p 1.xhtml" to xhtml("""<img src="../Images/c.png" alt=""/>"""),
+            "OEBPS/Text/p2.xhtml" to xhtml("""<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="../Images/a.png"/></svg>"""),
+            "OEBPS/Images/a.png" to png(1), "OEBPS/Images/b.png" to png(2), "OEBPS/Images/c.png" to png(3))
+        val chapter = chaptersOf(browse, "India").single()
+        assertEquals("Vol 1", chapter.first)
+        // The spine says c, a, b; the names say a, b, c.
+        assertPages(listOf(png(3), png(1), png(2)), pagesOf(browse, chapter.second))
+    }
+
+    @Test
+    fun anArchiveCoreCannotReadStaysListedWithItsReasonBesideReadableOnes() = withCore { _, browse ->
+        val dir = root.resolve("Juliet")
+        zip(dir.resolve("Ch 1.cbz"), "1.png" to png(1))
+        dir.resolve("Ch 2.cbr").writeText("not a rar")
+        sevenZip(work.resolve("whole.7z"), "1.png" to png(1), "2.png" to png(2))
+        dir.resolve("Ch 3.cb7").writeBytes(work.resolve("whole.7z").readBytes().let { it.copyOf(it.size / 2) })
+        bsdtarCreate(dir.resolve("Ch 4.cbz"), "--format", "zip", "--options", "zip:encryption=zipcrypt", "--passphrase", "secret", entries = listOf("1.png" to png(4)))
+        zip(dir.resolve("Ch 5.epub"), "mimetype" to "application/epub+zip".toByteArray())
+        val chapters = chaptersOf(browse, "Juliet")
+        assertEquals(5, chapters.size)
+        val byFile = chapters.associate { (name, id) -> name.substringBefore(" — ") to (name to id) }
+        assertEquals("Ch 1", byFile.getValue("Ch 1").first)
+        assertPages(listOf(png(1)), pagesOf(browse, byFile.getValue("Ch 1").second))
+        for (ch in listOf("Ch 2", "Ch 3", "Ch 4", "Ch 5")) {
+            val (name, id) = byFile.getValue(ch)
+            assertTrue(name.startsWith("$ch — unreadable: ") && name.length > "$ch — unreadable: ".length + 3, name)
+            if (ch != "Ch 5") browse.routes.expect(Kind.source, "chapter.pages", buildJsonObject { put("id", id) })
+        }
+        assertEquals("Ch 4 — unreadable: the archive is password-protected.", byFile.getValue("Ch 4").first)
+        assertEquals("Ch 5 — unreadable: it has no pages.", byFile.getValue("Ch 5").first)
     }
 }
