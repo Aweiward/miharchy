@@ -103,6 +103,10 @@ code { font-family: var(--mono); color: var(--green); }
 /* Hero: a VHS box. The spine on the left, the mark on the cover. */
 .hero { padding: 40px 0 72px; border: 0; }
 .box {
+  --bg-dark: #111216;
+  --bg-darker: #0c0d10;
+  --red: #E53935;
+  --fg: #F4F4F6;
   position: relative;
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
@@ -113,7 +117,7 @@ code { font-family: var(--mono); color: var(--green); }
 }
 .spine {
   background: var(--red);
-  color: var(--bg);
+  color: var(--bg-dark);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -152,16 +156,7 @@ code { font-family: var(--mono); color: var(--green); }
   display: grid;
   place-items: center;
 }
-.burst::before {
-  content: "";
-  position: absolute;
-  inset: -40%;
-  z-index: -1;
-  background: repeating-conic-gradient(from 0deg, rgba(247,118,142,.16) 0 6deg, transparent 6deg 18deg);
-  -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 68%);
-  mask-image: radial-gradient(circle, #000 20%, transparent 68%);
-}
-.burst svg { width: 100%; height: 100%; filter: drop-shadow(0 0 18px rgba(247,118,142,.45)); }
+.burst svg { width: 100%; height: 100%; }
 .burst .slash { fill: var(--red); }
 .burst .m { fill: var(--fg); }
 .title h1 {
@@ -169,14 +164,14 @@ code { font-family: var(--mono); color: var(--green); }
   line-height: .95;
   margin: 0;
   letter-spacing: -.02em;
-  text-shadow: 0 0 22px rgba(192,202,245,.25), 3px 0 0 rgba(247,118,142,.55), -3px 0 0 rgba(125,207,255,.35);
+  color: var(--fg);
+  text-shadow: none;
 }
 .title .kata {
   font: 900 clamp(22px, 3.6vw, 40px)/1 var(--jp);
   color: var(--red);
   margin: 0 0 12px;
   letter-spacing: .08em;
-  text-shadow: 0 0 16px rgba(247,118,142,.5);
 }
 .pitch { font-size: clamp(16px, 2vw, 20px); color: var(--fg); margin: 18px 0 0; max-width: 46ch; }
 .install {
