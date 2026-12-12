@@ -363,6 +363,7 @@ Rectangle {
     anchors.margins: view.theme.fontSize * 2
     theme: view.theme
     text: view.hint
+    scope: "downloads"
     onKey: function(event) { view.key(event) }
   }
 }

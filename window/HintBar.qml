@@ -15,10 +15,15 @@ Flow {
   property color color: theme.muted
   property int pixelSize: theme.fontSmall
   property real maxWidth: Infinity
+  // The command scope the hint's keys run in, for keys.json's rebound keys
+  // (Commands.hintText); "" keeps the text as written.
+  required property string scope
 
   signal key(var event)
 
-  readonly property var parts: Commands.hintParts(text)
+  // visible too: keys.json binds after the bars are made, and a bar hidden
+  // then reads it when it shows.
+  readonly property var parts: Commands.hintParts(Commands.hintText(text, visible ? scope : ""))
 
   width: Math.min(maxWidth, Math.ceil(oneLine.advanceWidth) + 1)
 

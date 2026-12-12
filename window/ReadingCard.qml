@@ -334,6 +334,7 @@ Rectangle {
       anchors.horizontalCenter: parent.horizontalCenter
       theme: view.theme
       text: view.hint
+      scope: "reading-card"
       onKey: function(event) { view.key(event) }
     }
 

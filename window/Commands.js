@@ -422,6 +422,88 @@ function matches(label, ev) {
 // then walks the few that apply, not the whole table.
 var inView = {}
 
+// Rebinding (#449): keys.json maps action ids to keys, as
+// { "library.search": "s", "window.quit": ["q", "Esc"] }. Main.qml reads it
+// at start and calls bind(). Each row keeps its table keys as defaults, so
+// bind starts from them and an action the file leaves out keeps its keys.
+commands.forEach(function(c) { c.defaults = c.keys })
+var rebound = false
+
+function isKey(k) {
+  return typeof k === "string" && (k === "Esc" || k === "Enter" || KEY_LABELS[k] === true || (k.length === 1 && k.trim() !== ""))
+}
+
+function overlap(a, b) {
+  if (!a.view || !b.view) return true
+  var bv = [].concat(b.view)
+  return [].concat(a.view).some(function(v) { return bv.indexOf(v) !== -1 })
+}
+
+// text: keys.json's text, "" when there is none. Sets every command's keys
+// and returns the problems, one line each; a binding with a problem is
+// ignored. An action's keys go on its rows that have keys (the palette row
+// of a keyed action has none), or on all its rows when none has. A key is
+// taken when another action in a shared view already has it; a row's own
+// defaults never count, so table order still settles those. Of two of the
+// file's bindings that want one key, the earlier one is refused. An empty list is refused,
+// so no action, the palette above all, loses its last key.
+function bind(text) {
+  commands.forEach(function(c) { c.keys = c.defaults })
+  inView = {}
+  rebound = false
+  if (!String(text || "").trim()) return []
+  var map
+  try { map = JSON.parse(text) } catch (e) { return ["keys.json is not JSON: " + e.message] }
+  if (map === null || typeof map !== "object" || Array.isArray(map)) return ["keys.json is not an object of action ids"]
+  var problems = []
+  var wanted = []
+  Object.keys(map).forEach(function(id) {
+    var rows = commands.filter(function(c) { return c.id === id })
+    if (!rows.length) return problems.push("unknown action " + id)
+    var keyed = rows.filter(function(c) { return c.defaults.length > 0 })
+    if (keyed.length) rows = keyed
+    var keys = [].concat(map[id])
+    if (!keys.length) return problems.push(id + ": no key")
+    var bad = keys.filter(function(k) { return !isKey(k) })
+    if (bad.length) return problems.push(id + ": not a key: " + JSON.stringify(bad[0]))
+    wanted.push({ id: id, rows: rows, keys: keys })
+  })
+  // Every binding goes on at once, so a swap (j for k, k for j) works; a
+  // conflicting one comes off, its defaults return, and the rest are checked
+  // again, until none conflicts.
+  var clash = true
+  while (clash) {
+    clash = false
+    commands.forEach(function(c) { c.keys = c.defaults })
+    wanted.forEach(function(w) { w.rows.forEach(function(r) { r.keys = w.keys }) })
+    for (var w = 0; w < wanted.length && !clash; w++) {
+      var taken = takenBy(wanted[w])
+      if (taken) {
+        problems.push(wanted[w].id + ": " + taken)
+        wanted.splice(w, 1)
+        clash = true
+      }
+    }
+  }
+  rebound = wanted.length > 0
+  return problems
+}
+
+// "<key> is taken by <id>" when another action in a view the binding's
+// rows share has one of its new keys, or "".
+function takenBy(w) {
+  for (var i = 0; i < w.rows.length; i++) {
+    for (var j = 0; j < commands.length; j++) {
+      var c = commands[j]
+      if (c.id === w.id || !overlap(w.rows[i], c)) continue
+      for (var k = 0; k < w.keys.length; k++) {
+        if (w.rows[i].defaults.indexOf(w.keys[k]) === -1 && c.keys.indexOf(w.keys[k]) !== -1) return w.keys[k] + " is taken by " + c.id
+      }
+    }
+  }
+  return ""
+}
+
 function commandsIn(view) {
   if (!inView[view]) inView[view] = commands.filter(function(c) { return !c.view || [].concat(c.view).indexOf(view) !== -1 })
   return inView[view]
@@ -484,6 +566,27 @@ function hintParts(hint) {
   })
 }
 
+var HINT_LABELS = { enter: "Enter", esc: "Esc", space: "Space", tab: "Tab" }
+
+// A hint line with rebound keys swapped in. The hints name the table's
+// default keys; each leading key word of a part ("j k move", "x remove")
+// becomes the first key now bound to the command that key ran in scope.
+// scope "" (an edit field's hint) keeps the text.
+function hintText(hint, scope) {
+  if (!rebound || !scope) return String(hint || "")
+  var here = commandsIn(scope)
+  return String(hint || "").split("   ").map(function(part) {
+    var words = part.split(" ")
+    for (var i = 0; i < words.length; i++) {
+      var label = HINT_LABELS[words[i]] || (words[i].length === 1 && !/[0-9]/.test(words[i]) ? words[i] : null)
+      if (!label) break
+      var ran = here.filter(function(c) { return c.defaults.indexOf(label) !== -1 })[0]
+      if (ran && ran.keys.indexOf(label) === -1) words[i] = ran.keys[0].length === 1 ? ran.keys[0] : ran.keys[0].toLowerCase()
+    }
+    return words.join(" ")
+  }).join("   ")
+}
+
 // The palette's rows for a query: listed commands whose title contains it,
 // ignoring case, in table order.
 function paletteRows(query) {
@@ -507,6 +610,8 @@ if (typeof module !== "undefined") {
     dispatch: dispatch,
     enter: enter,
     hintParts: hintParts,
+    hintText: hintText,
+    bind: bind,
     paletteRows: paletteRows,
     moveCursor: moveCursor
   }

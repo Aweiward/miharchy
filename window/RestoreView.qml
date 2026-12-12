@@ -145,6 +145,7 @@ Rectangle {
       HintBar {
         theme: view.theme
         text: Restore.hint(view.restore)
+        scope: "restore-" + view.restore.step
         onKey: function(event) { view.key(event) }
       }
     }

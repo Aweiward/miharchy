@@ -1161,6 +1161,7 @@ Rectangle {
         HintBar {
           visible: view.caughtUp > 0
           theme: view.theme
+          scope: "reader"
           text: "c continue this manga" + (view.upNext ? "   n next manga" : "")
           onKey: function(event) { view.key(event) }
         }
@@ -1340,6 +1341,7 @@ Rectangle {
       HintBar {
         topPadding: view.theme.fontSize * 0.8
         theme: view.theme
+        scope: "reader-settings"
         text: "j k move   enter change   esc close"
         onKey: function(event) { view.key(event) }
       }

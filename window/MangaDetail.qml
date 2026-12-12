@@ -695,6 +695,7 @@ Rectangle {
 
     HintBar {
       theme: view.theme
+      scope: "manga"
       text: !view.manga ? "" : view.detail.busy ? "saving" : view.manga.inLibrary ? "In library   a remove from library" : "a add to library"
       color: view.manga && view.manga.inLibrary ? view.theme.accent : view.theme.foreground
       pixelSize: view.theme.fontSize
@@ -1238,6 +1239,7 @@ Rectangle {
       maxWidth: dupesHead.width
       theme: view.theme
       text: "enter open   M migrate to this   a add anyway   esc cancel"
+      scope: "manga-duplicates"
       color: view.theme.foreground
       pixelSize: view.theme.fontSmall
       onKey: function(event) { view.key(event) }

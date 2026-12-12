@@ -74,6 +74,24 @@ Scope {
 
   Theme { id: theme }
 
+  // keys.json (#449): action ids to keys, read once at start. keyProblems
+  // is null until then; the bars in view wait for it.
+  property var keyProblems: null
+
+  FileView {
+    id: keysFile
+    path: Quickshell.env("HOME") + "/.config/miharchy/keys.json"
+    blockLoading: true
+    printErrors: false
+  }
+
+  Component.onCompleted: {
+    var problems = Commands.bind(keysFile.text())
+    problems.forEach(function(p) { console.warn("miharchy: keys.json: " + p) })
+    if (problems.length) libraryView.reduce({ type: "note", text: "keys.json: " + problems.join("; ") + " (ignored)" })
+    keyProblems = problems
+  }
+
   // Whether the window's code on disk differs from what this process loaded,
   // as after `omarchy plugin update`. Q restarts on the new code.
   property var code: Restart.INITIAL
@@ -1134,6 +1152,8 @@ Scope {
           anchors.right: parent.right
           anchors.verticalCenter: parent.verticalCenter
           text: root.overlay.hint
+          // An edit field's or a consent's hint names fixed keys.
+          scope: root.keyProblems === null || root.overlay.editing || setupView.confirming ? "" : root.overlay.scope
           maxWidth: parent.width - connectionText.width - theme.fontSize * 2 - (codeHint.visible ? codeHint.width + theme.fontSize * 2 : 0)
           theme: theme
           onKey: function(event) { root.handleKey(event) }
@@ -1146,6 +1166,7 @@ Scope {
           anchors.verticalCenter: parent.verticalCenter
           visible: root.code.changed
           text: root.code.changed ? "new version   Q restart" : ""
+          scope: root.overlay.scope
           color: theme.accent
           theme: theme
           onKey: function(event) { root.handleKey(event) }

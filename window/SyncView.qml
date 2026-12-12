@@ -162,6 +162,7 @@ Rectangle {
       HintBar {
         id: hint
         theme: view.theme
+        scope: view.sync.state === "held" && !view.healthMode ? "sync-held" : "sync"
         text: view.healthMode ? "esc close" : view.sync.state === "running" ? "esc hide (the sync goes on)" : view.sync.state === "held" ? "y apply   esc keep" : "esc close"
         onKey: function(event) { view.key(event) }
       }
