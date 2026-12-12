@@ -476,7 +476,7 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
     <div class="feat"><span class="ico">MOUSE</span><h3>Mouse too</h3><p>Click, double-click, scroll and tap zones in the reader. Hints are buttons.</p></div>
     <div class="feat"><span class="ico">READ</span><h3>Five reading modes</h3><p>Paged both ways, vertical, webtoon and continuous. Two-page spreads, page fit, split wide pages.</p></div>
     <div class="feat"><span class="ico">SRC</span><h3>Keiyoushi extensions</h3><p>Install from extension repos, search one source or all of them, set source filters and settings.</p></div>
-    <div class="feat"><span class="ico">TRACK</span><h3>Trackers</h3><p>Log in to the trackers Suwayomi offers. Progress goes out when you finish a chapter.</p></div>
+    <div class="feat"><span class="ico">TRACK</span><h3>Trackers</h3><p>MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi and MangaBaka. Progress goes out when you finish a chapter.</p></div>
     <div class="feat"><span class="ico">LOCAL</span><h3>Local manga</h3><p>Point it at a folder of chapters or CBZ files and read them like any source.</p></div>
     <div class="feat"><span class="ico">DL</span><h3>Downloads</h3><p>A queue you can reorder, CBZ, auto-download of new chapters, delete after reading.</p></div>
     <div class="feat"><span class="ico">TRIP</span><h3>Offline before a trip</h3><p>Download the next chapters of many manga at once. Failed chapters say why, and <kbd>r</kbd> retries them.</p></div>
@@ -491,22 +491,42 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
   </div>
 </section>
 
+<section id="next" aria-labelledby="next-h">
+  <p class="label">B-side · next release</p>
+  <h2 id="next-h">Recorded since v1.2.0</h2>
+  <p class="lede">On <code>main</code> now, in the next release. <code>omarchy plugin add</code> installs the latest release, v1.2.0, so these are not in it yet. No capture on this page shows them.</p>
+  <div class="grid">
+    <div class="feat"><span class="ico">GRID</span><h3>Library your way</h3><p>Comfortable, compact or cover-only grids in three cover sizes. A sort per category tab.</p></div>
+    <div class="feat"><span class="ico">SORT</span><h3>More sorts</h3><p>Latest chapter, fetch date, tracker mean score, random. A filter per logged-in tracker, and "Open a random manga".</p></div>
+    <div class="feat"><span class="ico">SOON</span><h3>Upcoming</h3><p><kbd>c</kbd> on Updates lists the manga whose next chapter is due, by day.</p></div>
+    <div class="feat"><span class="ico">SMART</span><h3>Smart updates</h3><p>Updates skip a manga outside its release period. <kbd>i</kbd> sets a manga's own interval. Failed manga list first, with the reason.</p></div>
+    <div class="feat"><span class="ico">VIEW</span><h3>Reader looks</h3><p>Split tall images, dim, color tint, grayscale, invert, five tap zone layouts. Per manga: chapter numbers or source titles.</p></div>
+    <div class="feat"><span class="ico">FAST</span><h3>Native page view</h3><p>An optional Setup step builds it, for page turns with fewer dropped frames.</p></div>
+    <div class="feat"><span class="ico">STATS</span><h3>Statistics</h3><p><kbd>s</kbd> on History: library, completed, chapters read and downloaded, tracked, mean score, read time.</p></div>
+    <div class="feat"><span class="ico">REMAP</span><h3>Rebindable keys</h3><p>Map any command to your keys in <code>~/.config/miharchy/keys.json</code>. Hints and the palette follow.</p></div>
+    <div class="feat"><span class="ico">TRACK</span><h3>Trackers, refreshed</h3><p>Tracks refresh from the tracker. Komga and Kavita work as enhanced trackers once their extension is in, no account.</p></div>
+    <div class="feat"><span class="ico">SRC</span><h3>Sources and covers</h3><p>Log in to a source in a WebView with <kbd>W</kbd>. FlareSolverr passes Cloudflare. Local CBR/RAR, 7z and EPUB. Your own covers.</p></div>
+    <div class="feat"><span class="ico">DATA</span><h3>Data maintenance</h3><p>Clear unused manga from the database, reset per-manga reader settings, refresh library covers.</p></div>
+    <div class="feat"><span class="ico">NOTE</span><h3>More notifications</h3><p>Extension updates, a failed backup, a failed update, each with its own switch. Hide titles for privacy.</p></div>
+  </div>
+</section>
+
 <section id="install" aria-labelledby="install-h">
   <p class="label">Install</p>
   <h2 id="install-h">One command, then Setup</h2>
   <pre><code>omarchy plugin add https://github.com/Aweiward/miharchy --enable</code></pre>
   <p class="note">This adds the mark to the bar. Middle click it to open the window. The first time, the window opens on Setup. Move with <kbd>j</kbd> and <kbd>k</kbd>, press <kbd>Enter</kbd> on a step, and <kbd>y</kbd> to run it. Setup never runs <code>sudo</code> out of sight: the step that installs packages opens Omarchy's terminal on the exact command, and you type your password there.</p>
   <ol class="setup">
-    <li><b>Packages</b>A JDK, Qt WebSockets and Suwayomi-Server, through Omarchy's installer.</li>
-    <li><b>Server</b>A local user service on 127.0.0.1, with its own password.</li>
+    <li><b>Packages</b>A JDK and Qt WebSockets, through Omarchy's installer.</li>
+    <li><b>miharchy-core</b>Builds Miharchy's own server, a few minutes.</li>
+    <li><b>Server</b>A local user service on 127.0.0.1, with a random secret.</li>
     <li><b>FlareSolverr</b>Optional, for Cloudflare sources (Docker).</li>
     <li><b>Sync folder</b>The folder Mihon and Miharchy share.</li>
     <li><b>Phone backups</b>Installs Syncthing and pairs the phone with a QR code.</li>
-    <li><b>Sync helper</b>Builds the sync helper once, a few minutes.</li>
     <li><b>App launcher entry</b>Miharchy in Super + Space.</li>
     <li><b>Peek key</b>Super + M for the peek, Super + Ctrl + M for the next manga.</li>
   </ol>
-  <p class="note">Update with <code>omarchy plugin update miharchy</code>, then <code>omarchy-restart-shell</code> so the bar runs the new code. The <a href="https://github.com/Aweiward/miharchy#readme">README</a> has the details and how to uninstall.</p>
+  <p class="note">Coming from Miharchy 1.1 with Suwayomi? An optional step moves your library into miharchy-core. Update with <code>omarchy plugin update miharchy</code>, then <code>omarchy-restart-shell</code> so the bar runs the new code. The <a href="https://github.com/Aweiward/miharchy#readme">README</a> has the details and how to uninstall.</p>
 </section>
 
 </main>
@@ -514,7 +534,7 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
 <footer class="wrap">
   <div class="row">
     <span><img src="miharchy.svg" alt="" width="32" height="32"><b>Miharchy</b> · MIT · <a href="https://github.com/Aweiward/miharchy">github.com/Aweiward/miharchy</a></span>
-    <span>Built on <a href="https://github.com/mihonapp/mihon">Mihon</a>, <a href="https://github.com/Suwayomi/Suwayomi-Server">Suwayomi-Server</a> and <a href="https://omarchy.org">Omarchy</a>.</span>
+    <span>Built on <a href="https://github.com/mihonapp/mihon">Mihon</a>, <a href="https://github.com/SELECT-stupidity-FROM-discord/NanoYomi">NanoYomi</a> and <a href="https://omarchy.org">Omarchy</a>.</span>
   </div>
   <p class="note">Miharchy is not affiliated with Mihon, Suwayomi or Omarchy. It provides no extensions or extension repos and hosts no content: extension repos are third-party, so add only ones you trust. Manga covers and pages in the captures belong to their authors and publishers, and are shown only to illustrate the reader.</p>
 </footer>

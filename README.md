@@ -6,11 +6,11 @@
 
 See it in action on [aweiward.github.io/miharchy](https://aweiward.github.io/miharchy/).
 
-A manga reader that feels native on [Omarchy](https://omarchy.org). It runs [Mihon](https://github.com/mihonapp/mihon)-compatible extensions from the extension repos you add, through its own server, miharchy-core, and it syncs your library with Mihon on your phone.
+A manga reader that feels native on [Omarchy](https://omarchy.org). It runs Keiyoushi extensions from the extension repos you add, through its own server, miharchy-core, and it syncs your library with [Mihon](https://github.com/mihonapp/mihon) on your phone.
 
 Miharchy is not affiliated with Mihon, Suwayomi or Omarchy. It provides no extensions or extension repos and hosts no content. Extension repos are third-party: add only ones you trust.
 
-Status: [v1.2.0](https://github.com/Aweiward/miharchy/releases/tag/v1.2.0), on its own server, miharchy-core. See `GLOSSARY.md` and `docs/adr/`.
+Status: the latest release is [v1.2.0](https://github.com/Aweiward/miharchy/releases/tag/v1.2.0). `omarchy plugin add` and `omarchy plugin update` install releases only, from the `stable` branch. This README follows `main`: the features under [Since v1.2.0](#since-v120) ship in the next release. See `GLOSSARY.md` and `docs/adr/`.
 
 ## Install
 
@@ -37,13 +37,14 @@ Setup lists the steps below. Move with `j` and `k`, press Enter on a step. A ste
 2. miharchy-core: builds Miharchy's server into `~/.local/share/miharchy/core-app`. The first build downloads Gradle and libraries and takes a few minutes. After `omarchy plugin update` the step shows "outdated" when the server changed; build it again.
 3. miharchy-core service: enables the `miharchy-core` user service on `127.0.0.1:4591`. On its first start it creates `~/.config/miharchy/core.json` with a random secret.
 4. Native page view (optional): builds the reader's native page view into `~/.local/share/miharchy/native`. It turns and scrolls pages with fewer dropped frames than the QML page view, which draws the pages until the build is in, or if it fails. The build needs these Arch packages: `cmake`, `make`, `gcc`, `pkgconf`, `libjpeg-turbo` and `libpng` (Qt 6 is already there). If one is missing, the step names it; install it with `sudo pacman -S --needed <package>`. After a Qt upgrade the step shows "outdated"; build it again. To read with the QML page view anyway, start the window with `MIHARCHY_NATIVE_PAGES=0`.
-5. Move from Suwayomi (optional): if you used Miharchy 1.1 or older with Suwayomi-Server, copies its library, extensions, downloads, settings and sync state into miharchy-core, once. It only reads Suwayomi.
-6. Stop Suwayomi (optional): stops and disables the old `miharchy-server` user service. The `suwayomi-server-bin` package and its data stay; remove them yourself (see Uninstall).
-7. FlareSolverr (optional, needs Docker): starts the `miharchy-flaresolverr` container on `127.0.0.1:8191` and turns it on in miharchy-core, so many Cloudflare sources load.
-8. Sync folder: the folder Mihon and Miharchy exchange backups through.
-9. Phone backups: done once a phone backup has landed in the sync folder. Until then it says what to do in Mihon, and checks again on its own while Setup is open. Without Syncthing, `y` installs and starts it in Omarchy's terminal. With Syncthing running, it pairs the phone: it shows this desktop's Syncthing ID as a QR code to scan in Syncthing-Fork, then `y` accepts the phone and the folder it shares, into the sync folder. Several offered folders, none named `autobackup`: accept the right one in Syncthing's page (http://127.0.0.1:8384). A sync folder that holds only a folder named `autobackup` is Mihon's storage folder: set the sync folder to that `autobackup` folder instead.
-10. App launcher entry: writes `~/.local/share/applications/miharchy.desktop`, so Miharchy shows in the app launcher (Super + Space).
-11. Peek key: adds `SUPER + M` (the peek key) and `SUPER + CTRL + M` (the next key) to `~/.config/hypr/bindings.lua`, once each. It adds only the one that is missing. If a key is taken, or the file is missing, Setup shows the line to add yourself with another key. A bind you moved to another key stays as it is.
+5. WebView login (optional): builds the helper behind Open in WebView (`W` on a source in Browse) into `~/.local/share/miharchy/native`. It logs you in to a source, or passes its Cloudflare check by hand. It needs `qt6-webengine`, which the step installs in Omarchy's terminal after `y`, and the same build tools as the native page view.
+6. Move from Suwayomi (optional): if you used Miharchy 1.1 or older with Suwayomi-Server, copies its library, extensions, downloads, settings and sync state into miharchy-core, once. It only reads Suwayomi.
+7. Stop Suwayomi (optional): stops and disables the old `miharchy-server` user service. The `suwayomi-server-bin` package and its data stay; remove them yourself (see Uninstall).
+8. FlareSolverr (optional, needs Docker): starts the `miharchy-flaresolverr` container on `127.0.0.1:8191` and turns it on in miharchy-core, so many Cloudflare sources load.
+9. Sync folder: the folder Mihon and Miharchy exchange backups through.
+10. Phone backups: done once a phone backup has landed in the sync folder. Until then it says what to do in Mihon, and checks again on its own while Setup is open. Without Syncthing, `y` installs and starts it in Omarchy's terminal. With Syncthing running, it pairs the phone: it shows this desktop's Syncthing ID as a QR code to scan in Syncthing-Fork, then `y` accepts the phone and the folder it shares, into the sync folder. Several offered folders, none named `autobackup`: accept the right one in Syncthing's page (http://127.0.0.1:8384). A sync folder that holds only a folder named `autobackup` is Mihon's storage folder: set the sync folder to that `autobackup` folder instead.
+11. App launcher entry: writes `~/.local/share/applications/miharchy.desktop`, so Miharchy shows in the app launcher (Super + Space).
+12. Peek key: adds `SUPER + M` (the peek key) and `SUPER + CTRL + M` (the next key) to `~/.config/hypr/bindings.lua`, once each. It adds only the one that is missing. If a key is taken, or the file is missing, Setup shows the line to add yourself with another key. A bind you moved to another key stays as it is.
 
 ## Peek
 
@@ -129,6 +130,26 @@ Settings → Phone sync shows the age of the last phone backup, whether the phon
 
 A Mihon restore only adds: it cannot remove a manga from the library, take it out of every category, mark a chapter unread, remove a bookmark or lower the last page read. After a sync the window lists those changes. Repeat them on the phone.
 
+## Since v1.2.0
+
+These features are on `main` and ship in the next release.
+
+- Library: grid styles (Comfortable, Compact, Cover only) and three cover sizes in the `F` panel. More sorts: total chapters, latest chapter, chapter fetch date, tracker mean score and Random. A filter row for each logged-in tracker. "Sort per category" gives each category tab its own sort. The palette's "Open a random manga" opens one manga from the shown tab.
+- Upcoming: `c` on Updates lists the library manga whose next chapter is expected today or later, grouped by day. Enter opens the manga.
+- Smart updates: the Settings row "Skip manga outside their release period" (on by default) skips a manga whose next chapter is not due yet. `i` on a manga sets its own fetch interval, from 1 to 28 days.
+- Updates: the last update's failed manga come first, under "Failed to update", with the source and the reason. Enter opens the manga.
+- Reader: split tall images (a page over 3 times as tall as wide shows in parts), dim, color tint, grayscale and invert, and a choice of tap zone layouts (L, Kindle, Edge, Right and left, Disabled) that you can invert. Each is a Settings row and a row in the reader's `s` panel.
+- Chapter label: the `F` panel on a manga picks the source's chapter title or "Chapter N". The label follows in the chapter list, Updates, History and the reader.
+- Covers: on a manga, `e` sets a cover from a file, `E` resets it to the source's, `S` saves it and `C` copies it.
+- Statistics: `s` on History shows your library count, completed manga, chapters read and downloaded, tracked manga, mean score and read time.
+- Trackers: the tracking panel (`t`) refreshes each track from its tracker when it opens. Komga and Kavita work as enhanced trackers: once their extension is installed, Enter on their Settings row turns them on, with no account. "Refresh trackers during library updates" does the same in each update.
+- Local source: chapters can also be CBR or RAR, 7z and EPUB files, next to image folders and CBZ.
+- Native page view: the optional Setup step "Native page view" builds a page view that turns and scrolls pages with fewer dropped frames.
+- Open in WebView: `W` on a source opens it in a WebView to log in, after the Setup step "WebView login".
+- Rebindable keys: `~/.config/miharchy/keys.json` maps a command id from `window/Commands.js` to a key or a list of keys, for example `{"library.search": "%"}`. The window reads it at start. The hint bar and the palette show the new keys, and a bad entry is named in the hint bar and ignored.
+- Data maintenance: Settings has "Clear the database" (deletes manga outside the library that hold nothing of yours), "Reset per-manga reader settings" and "Refresh library covers". The first two ask for a second Enter.
+- Notifications: the bar mark also notifies about extension updates, a failed automatic backup and a library update that failed for some manga. A Settings row turns each one off. "Hide notification content" leaves the titles out.
+
 ## Uninstall
 
 Remove Miharchy in this order. Each command names one file or one thing; none deletes a folder of your data.
@@ -171,15 +192,15 @@ Remove Miharchy in this order. Each command names one file or one thing; none de
 
 These folders stay. Delete them yourself when you no longer want what they hold:
 
-- `~/.config/miharchy`: the server's address and secret (`core.json`), and `server.json` from a Suwayomi install.
-- `~/.local/share/miharchy`: the server's library, downloads, backups, settings and sync baselines (`core/`) and its build (`core-app/`, `core-src/`). A Suwayomi install also left `suwayomi/` (with its password in `server.conf`), `helper/`, `sync-src/` and `sync/` there.
+- `~/.config/miharchy`: the server's address and secret (`core.json`), your `keys.json` if you wrote one, and `server.json` from a Suwayomi install.
+- `~/.local/share/miharchy`: the server's library, downloads, backups, settings and sync baselines (`core/`) and its build (`core-app/`, `core-src/`), and the native page view and WebView helper (`native/`). A Suwayomi install also left `suwayomi/` (with its password in `server.conf`), `helper/`, `sync-src/` and `sync/` there.
 - Your sync folder: the phone backups and the backups Miharchy wrote for the phone.
 - `~/Pictures/Miharchy`, or your "Save pages to" folder: the pages and reading cards you saved.
 - `~/.gradle`: Gradle and the libraries the server build downloaded. Other projects may use it too.
 
 Files under `$XDG_RUNTIME_DIR/miharchy` go at logout.
 
-The packages Setup installed stay: `jdk-openjdk`, `qt6-websockets`, and `syncthing` with its user service, plus `suwayomi-server-bin` if an older Miharchy installed it. Other programs may need them. Syncthing keeps the phone and the folder you paired. If you use Syncthing for nothing else, you can stop its service:
+The packages Setup installed stay: `jdk-openjdk`, `qt6-websockets`, `qt6-webengine` if you built the WebView helper, and `syncthing` with its user service, plus `suwayomi-server-bin` if an older Miharchy installed it. Other programs may need them. Syncthing keeps the phone and the folder you paired. If you use Syncthing for nothing else, you can stop its service:
 
 ```sh
 systemctl --user disable --now syncthing
@@ -191,4 +212,4 @@ Run the window from a checkout with `window/miharchy`. Its Setup builds miharchy
 
 ## License
 
-Miharchy is under the MIT License (`LICENSE`). The backup schema classes in `sync/src/main/kotlin/eu/kanade/tachiyomi/data/backup/models/` are copied from [Mihon](https://github.com/mihonapp/mihon) under the Apache License 2.0 (`LICENSE-Apache-2.0.txt` in that folder); each file names its source commit. Miharchy installs Suwayomi-Server and the other packages listed under Setup; each keeps its own license.
+Miharchy is under the MIT License (`LICENSE`). The backup schema classes in `sync/src/main/kotlin/eu/kanade/tachiyomi/data/backup/models/` are copied from [Mihon](https://github.com/mihonapp/mihon) under the Apache License 2.0 (`LICENSE-Apache-2.0.txt` in that folder); each file names its source commit. The extension host in `core/host/` comes from [NanoYomi](https://github.com/SELECT-stupidity-FROM-discord/NanoYomi) under the Mozilla Public License 2.0 (`core/host/LICENSE-MPL-2.0.txt`). The tracker clients in `core/server/src/main/kotlin/eu/kanade/tachiyomi/data/track/` are ported from Mihon under the Apache License 2.0; each file names its source commit. The packages Setup installs each keep their own license.
