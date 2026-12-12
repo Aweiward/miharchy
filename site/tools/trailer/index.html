@@ -305,7 +305,7 @@ function shotIn(target, t, fromX = 140) {
 // ---- S1 cold open ----
 tl.fromTo("#s1-body", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, B * 2);
 tl.fromTo("#s1-leg", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, B * 3);
-tl.fromTo("#s1-slash", { opacity: 0, scale: 2.4, x: 18, y: -18 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.18, ease: "power4.in", transformOrigin: "50% 50%" }, B * 4 - 0.18);
+tl.fromTo("#s1-slash", { opacity: 0, scale: 2.4, x: 18, y: -18, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.18, ease: "power4.in", transformOrigin: "50% 50%" }, B * 4 - 0.18);
 tl.fromTo("#s1 .lockup", { x: -14 }, { x: 0, duration: 0.35, ease: "elastic.out(1.2,0.3)" }, B * 4);
 tl.fromTo("#s1-kata", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, B * 5);
 tl.fromTo("#s1-name span", { opacity: 0, yPercent: 60 }, { opacity: 1, yPercent: 0, duration: 0.22, stagger: B / 8, ease: "power3.out" }, B * 6);
@@ -348,7 +348,7 @@ tl.fromTo("#s11-cursor", { opacity: 1 }, { opacity: 0, duration: B / 2, ease: "s
 
 // ---- S12 end card ----
 tl.fromTo("#s12-box", { scale: 1.12, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 28.37);
-tl.fromTo("#s12-slash", { opacity: 0, scale: 2.2, x: 14, y: -14 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.2, ease: "power4.in", transformOrigin: "50% 50%" }, 28.37 + B);
+tl.fromTo("#s12-slash", { opacity: 0, scale: 2.2, x: 14, y: -14, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.2, ease: "power4.in", transformOrigin: "50% 50%" }, 28.37 + B);
 tl.fromTo("#s12-pitch", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 28.37 + B * 2);
 tl.fromTo("#s12-credit", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 28.37 + B * 3);
 tl.fromTo("#s12-box", { y: 0 }, { y: -8, duration: 4.6, ease: "none" }, 28.37);
