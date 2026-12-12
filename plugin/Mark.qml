@@ -105,6 +105,7 @@ Panel {
       root.mark = Mark.reduce(root.mark, { type: "reply", reply: reply, config: cfg, now: Date.now() })
       var n = Mark.notification(root.mark)
       if (n) Quickshell.execDetached(Mark.notifyCommand(n, root.launcher, root.notifyIcon))
+      root.mark.alerts.forEach(function(a) { Quickshell.execDetached(Mark.notifyCommand(a, root.launcher, root.notifyIcon)) })
       root.now = Date.now()
       if (root.mark.syncFolder && !newestPhone.running) {
         newestPhone.command = Mark.newestPhoneCommand(root.mark.syncFolder)

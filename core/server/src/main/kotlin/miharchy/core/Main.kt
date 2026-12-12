@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.data.track.shikimori.Shikimori
 import yomi.host.startHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonArray
@@ -44,6 +45,13 @@ fun main() {
     eu.kanade.tachiyomi.network.FlareSolverr.settings = { runBlocking { db.readPage(::solver) } }
     val extensions = Extensions(db, host, data.resolve("extensions"))
     runBlocking { extensions.start() }
+    // Mihon's ExtensionUpdateJob: a daily read of the repos, so the bar mark can notify about extension updates (#452).
+    CoroutineScope(Dispatchers.IO).launch {
+        while (true) {
+            runCatching { extensions.refresh() }.onFailure { System.err.println("miharchy-core: reading the extension repos failed: ${it.message}") }
+            delay(24 * 3_600_000L)
+        }
+    }
     // The default folder only: a folder the user set is never created.
     val localDefault = Files.createDirectories(data.resolve("local"))
     // A local page fetch reads the folder too, so it reads on the page reader and never queues behind Up next.

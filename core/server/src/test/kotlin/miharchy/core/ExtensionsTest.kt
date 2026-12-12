@@ -43,6 +43,9 @@ class ExtensionsTest {
     private fun jar(classes: List<Class<*>>, ks: Path?) = repo.jar(classes, ks)
     private fun publish(key: String, code: Int, jar: ByteArray?) = repo.publish(key, code, jar)
 
+    private suspend fun dueMeta(db: Database): String? =
+        db.run { c -> c.query("SELECT value FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", UPDATES_DUE) { it.getString(1) }.firstOrNull() }
+
     private fun extensions(db: Database) = Extensions(db, TestHost.host, work.resolve("extensions"))
     private suspend fun Extensions.call(route: String, body: JsonObject = JsonObject(emptyMap())) = routes.call(route, body)
     private suspend fun Extensions.expect(kind: Kind, route: String, body: JsonObject) = routes.expect(kind, route, body)
@@ -114,10 +117,15 @@ class ExtensionsTest {
             publish(key, 2, jar(listOf(FixtureA::class.java), good))
             val row = ext.call("extension.list")["extensions"]!!.jsonArray.single().jsonObject
             assertEquals("true", row["hasUpdate"].toString())
+            // The bar mark notifies from this meta (#452); refresh() is the daily read of the repos.
+            ext.refresh()
+            assertEquals("""[{"pkgName":"$pkg","name":"Fixture","version":2}]""", dueMeta(db))
             ext.call("extension.updateAll", buildJsonObject {})
             assertTrue(loaded(4242))
             assertFalse(loaded(4343), "the update dropped this source")
             assertEquals(setOf("$pkg-2.jar", "$pkg.json"), Files.list(dir).use { s -> s.map { it.fileName.toString() }.toList() }.toSet())
+            ext.call("extension.list", buildJsonObject { put("cached", true) })
+            assertEquals("[]", dueMeta(db), "an installed update leaves the meta")
         }
         // A restart loads what is installed, with the key pinned at install.
         Database(work.resolve("core.db")).use { db ->

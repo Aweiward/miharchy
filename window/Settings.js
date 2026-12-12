@@ -179,6 +179,12 @@ var ROWS = [
   // Read by the bar mark (plugin/Mark.js), which sends the notification
   // when its poll finds chapters above the newest it saw.
   { key: "notifyNewChapters", label: "Notify about new chapters", type: "bool", default: true, store: "meta" },
+  // Also read by the bar mark (#452), from core's records.
+  { key: "notifyExtensionUpdates", label: "Notify about extension updates", type: "bool", default: true, store: "meta" },
+  { key: "notifyBackupFailed", label: "Notify when an automatic backup fails", type: "bool", default: true, store: "meta" },
+  { key: "notifyUpdateFailures", label: "Notify when a library update fails for some manga", type: "bool", default: true, store: "meta" },
+  // Mihon's "Hide notification content": titles leave every notification.
+  { key: "hideNotificationContent", label: "Hide notification content", type: "bool", default: false, store: "meta" },
   // The library update skips these manga while on, as Mihon does. On
   // means skip, the server's own sense, so a fresh library may skip all.
   { key: "excludeUnreadChapters", label: "Skip manga with unread chapters", type: "bool", default: true, store: "server" },

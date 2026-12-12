@@ -7,6 +7,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -112,17 +118,32 @@ class Backups(
                 "INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value",
                 LAST, now.toEpochMilli().toString(),
             )
+            c.update("DELETE FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", FAILED)
         }
         autoBackupsToPrune(plan.folder, plan.ttl, now).forEach { if (it != file) Files.deleteIfExists(it) }
     }
 
-    private fun report(message: String?) {
-        if (message != problem && message != null) System.err.println("miharchy-core: automatic backup: $message")
+    private suspend fun report(message: String?) {
+        if (message != problem && message != null) {
+            System.err.println("miharchy-core: automatic backup: $message")
+            // The bar mark notifies once per `at` (#452). A failure that goes on, after a restart or with a new message,
+            // keeps its first `at`, so it notifies once; a later success deletes it.
+            runCatching {
+                db.run { c ->
+                    val stored = c.query("SELECT value FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", FAILED) { it.getString(1) }.firstOrNull()
+                    val at = stored?.let { runCatching { Json.parseToJsonElement(it).jsonObject["at"]?.jsonPrimitive?.longOrNull }.getOrNull() } ?: clock().toEpochMilli()
+                    val failed = buildJsonObject { put("at", at); put("message", message) }.toString()
+                    c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value", FAILED, failed)
+                }
+            }.onFailure { if (it is CancellationException) throw it }
+        }
         problem = message
     }
 
     companion object {
         const val LAST = "miharchy.lastAutoBackup"
         const val SINCE = "miharchy.autoBackupSince"
+        // The last automatic backup's failure, `{ at (ms), message }`, until one succeeds.
+        const val FAILED = "miharchy.autoBackupFailed"
     }
 }

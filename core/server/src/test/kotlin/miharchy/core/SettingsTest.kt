@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -11,6 +12,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.long
 import kotlinx.serialization.json.put
 import miharchy.sync.decodeBackup
 import miharchy.sync.exportsToPrune
@@ -267,7 +269,7 @@ class SettingsTest {
         }
     }
 
-    @Test fun `a refused automatic backup logs once, writes no meta, and runs once the folder is fixed`() = runBlocking {
+    @Test fun `a refused automatic backup logs and records its failure once, and a backup once the folder is fixed clears it`() = runBlocking {
         val now = at("2026-11-21T09:00")
         val rig = rig { now }
         rig.db.use {
@@ -288,8 +290,16 @@ class SettingsTest {
             }
             assertNull(meta(rig.db, Backups.LAST))
             assertEquals(0, target.listDirectoryEntries().size)
+            // The bar mark notifies once per value (#452).
+            val failed = Json.parseToJsonElement(meta(rig.db, Backups.FAILED)!!).jsonObject
+            assertEquals(now.toEpochMilli(), failed.getValue("at").jsonPrimitive.long)
+            assertTrue(failed.getValue("message").jsonPrimitive.content.contains("is the sync folder"))
+            // A restart with the failure still there keeps its first time, so the mark does not notify again.
+            Backups(rig.db, Sync(rig.db, work.resolve("state"), "", setOf(2)), rig.folder, { now.plusSeconds(600) }, { zone }, tick = 3_600_000).use { it.check() }
+            assertEquals(now.toEpochMilli(), Json.parseToJsonElement(meta(rig.db, Backups.FAILED)!!).jsonObject.getValue("at").jsonPrimitive.long)
             setMeta(rig.db, Sync.SYNC_FOLDER_KEY, work.resolve("elsewhere").toString())
             Backups(rig.db, Sync(rig.db, work.resolve("state"), "", setOf(2)), rig.folder, { now }, { zone }, tick = 3_600_000).use { it.check() }
+            assertNull(meta(rig.db, Backups.FAILED), "a backup that succeeds clears the failure")
             val made = target.listDirectoryEntries().single()
             assertTrue(decodeBackup(made.readBytes()).backupManga.single().chapters.isEmpty(), "the include rows choose the parts")
             assertEquals(1, err.toString().lines().count { it.contains("is the sync folder") }, err.toString())

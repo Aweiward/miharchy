@@ -16,6 +16,17 @@ var NOTIFY_KEY = "miharchy.notifyNewChapters"
 // The Settings rows "Sync when a phone backup arrives" and "Sync folder".
 var AUTO_SYNC_KEY = "miharchy.autoSync"
 var SYNC_FOLDER_KEY = "miharchy.syncFolder"
+// The Settings rows for the other notifications (#452), on by default, and
+// "Hide notification content", off by default.
+var NOTIFY_EXTENSIONS_KEY = "miharchy.notifyExtensionUpdates"
+var NOTIFY_BACKUP_KEY = "miharchy.notifyBackupFailed"
+var NOTIFY_FAILED_KEY = "miharchy.notifyUpdateFailures"
+var HIDE_KEY = "miharchy.hideNotificationContent"
+// Core's records: the extensions a repo offers a newer version of
+// (Extensions.kt) and the last automatic backup's failure (Backups.kt).
+var EXTENSION_UPDATES_KEY = "miharchy.extensionUpdates"
+var BACKUP_FAILED_KEY = "miharchy.autoBackupFailed"
+var META_KEYS = [NOTIFY_KEY, AUTO_SYNC_KEY, SYNC_FOLDER_KEY, NOTIFY_EXTENSIONS_KEY, NOTIFY_BACKUP_KEY, NOTIFY_FAILED_KEY, HIDE_KEY, EXTENSION_UPDATES_KEY, BACKUP_FAILED_KEY]
 
 // mark.state: "loading" | "ok" | "no-config" | "down" | "unauthorized" | "error"
 // count: every unread update; rows: the newest LIMIT of them, as
@@ -23,8 +34,11 @@ var SYNC_FOLDER_KEY = "miharchy.syncFolder"
 // top: the highest update chapter id seen, null before the first answer;
 // fresh: the updates above the top before this answer, which the
 // notification names; notify, autoSync, syncFolder: the Settings rows.
+// alerts: the other notifications due after this answer (#452), from
+// core's records; seen: what those records held at the last answer, so each
+// notifies once. A start notifies no stored backup or update failure.
 function initial() {
-  return { state: "loading", message: "", count: 0, rows: [], top: null, fresh: [], notify: true, autoSync: false, syncFolder: "" }
+  return { state: "loading", message: "", count: 0, rows: [], top: null, fresh: [], notify: true, autoSync: false, syncFolder: "", alerts: [], seen: null }
 }
 
 // One poll's reply: the window's updates and the notification and sync
@@ -41,14 +55,24 @@ function load(send, now, done) {
     }
     chapters(function(ch) {
       if (ch.state !== "ok") return done(ch)
-      send({ route: "meta.get", body: { scope: "global", keys: [NOTIFY_KEY, AUTO_SYNC_KEY, SYNC_FOLDER_KEY] } }, function(meta) {
+      send({ route: "meta.get", body: { scope: "global", keys: META_KEYS } }, function(meta) {
         if (meta.state !== "ok") return done(meta)
-        var data = Updates.fromCore(lib.data, ch.data, {}, { metas: [] }, now)
-        var value = function(key) { return meta.data.metas.filter(function(m) { return m.key === key }).map(function(m) { return { value: m.value } }) }
-        data.notify = { nodes: value(NOTIFY_KEY) }
-        data.autoSync = { nodes: value(AUTO_SYNC_KEY) }
-        data.syncFolder = { nodes: value(SYNC_FOLDER_KEY) }
-        done({ state: "ok", message: "", data: data, kind: "" })
+        send({ route: "update.status" }, function(status) {
+          if (status.state !== "ok") return done(status)
+          var data = Updates.fromCore(lib.data, ch.data, {}, { metas: [] }, now)
+          var value = function(key) { return meta.data.metas.filter(function(m) { return m.key === key }).map(function(m) { return { value: m.value } }) }
+          data.notify = { nodes: value(NOTIFY_KEY) }
+          data.autoSync = { nodes: value(AUTO_SYNC_KEY) }
+          data.syncFolder = { nodes: value(SYNC_FOLDER_KEY) }
+          data.notifyExtensions = { nodes: value(NOTIFY_EXTENSIONS_KEY) }
+          data.notifyBackup = { nodes: value(NOTIFY_BACKUP_KEY) }
+          data.notifyFailed = { nodes: value(NOTIFY_FAILED_KEY) }
+          data.hide = { nodes: value(HIDE_KEY) }
+          data.extensionUpdates = { nodes: value(EXTENSION_UPDATES_KEY) }
+          data.backupFailed = { nodes: value(BACKUP_FAILED_KEY) }
+          data.updateStatus = status.data
+          done({ state: "ok", message: "", data: data, kind: "" })
+        })
       })
     })
   })
@@ -66,20 +90,97 @@ function metaValue(data, alias) {
 function reduce(mark, event) {
   switch (event.type) {
     case "config-missing":
-      return { state: "no-config", message: "", count: 0, rows: [], top: null, fresh: [], notify: mark.notify, autoSync: mark.autoSync, syncFolder: mark.syncFolder }
+      return { state: "no-config", message: "", count: 0, rows: [], top: null, fresh: [], notify: mark.notify, autoSync: mark.autoSync, syncFolder: mark.syncFolder, hide: mark.hide, alerts: [], seen: null }
     case "reply":
       var r = event.reply
-      if (r.state !== "ok") return { state: r.state, message: r.message, count: 0, rows: [], top: mark.top, fresh: [], notify: mark.notify, autoSync: mark.autoSync, syncFolder: mark.syncFolder }
+      if (r.state !== "ok") return { state: r.state, message: r.message, count: 0, rows: [], top: mark.top, fresh: [], notify: mark.notify, autoSync: mark.autoSync, syncFolder: mark.syncFolder, hide: mark.hide, alerts: [], seen: mark.seen }
       var rows = Updates.rows(r.data, event.config, event.now)
       var top = rows.reduce(function(t, row) { return Math.max(t, row.id) }, mark.top || 0)
       var fresh = mark.top === null ? [] : rows.filter(function(row) { return row.id > mark.top })
+      var hide = metaValue(r.data, "hide") === "true"
+      var seen = records(r.data)
       return {
         state: "ok", message: "", count: rows.length, rows: rows.slice(0, LIMIT), top: top, fresh: fresh,
         notify: metaValue(r.data, "notify") !== "false",
-        autoSync: metaValue(r.data, "autoSync") === "true", syncFolder: metaValue(r.data, "syncFolder") || ""
+        autoSync: metaValue(r.data, "autoSync") === "true", syncFolder: metaValue(r.data, "syncFolder") || "",
+        hide: hide, alerts: alerts(mark.seen, seen, r.data, hide), seen: seen
       }
   }
   return mark
+}
+
+function parsed(text, fallback) {
+  try { return text ? JSON.parse(text) : fallback } catch (e) { return fallback }
+}
+
+// Core's records in one answer. extensions: the pending updates, each
+// { pkgName, name, version }; backup: the failure's time, 0 for none;
+// ended: the start of the last run that ended, -1 while a run goes.
+function records(data) {
+  var status = data.updateStatus || {}
+  var list = parsed(metaValue(data, "extensionUpdates"), [])
+  var failure = parsed(metaValue(data, "backupFailed"), null)
+  return {
+    extensions: Array.isArray(list) ? list : [],
+    backup: failure && Number(failure.at) || 0,
+    backupMessage: failure ? String(failure.message || "") : "",
+    ended: status.isRunning ? -1 : Number(status.lastUpdateTimestamp) || 0,
+    failed: !status.isRunning && Array.isArray(status.failed) ? status.failed : []
+  }
+}
+
+// Titles for a notification body: the first five, then how many more. The
+// notification spec reads the body as markup; titles come from sources.
+function names(titles) {
+  var shown = titles.slice(0, 5).join("\n") + (titles.length > 5 ? "\nand " + (titles.length - 5) + " more" : "")
+  return escaped(shown)
+}
+
+function escaped(text) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+}
+
+// The notifications due between two answers' records (#452), each once:
+// Mihon's ExtensionUpdateNotifier, BackupNotifier's failure and
+// LibraryUpdateNotifier's failures. before: null on the first answer, when
+// only the pending extension updates notify; the markers keep that to one
+// across bars and restarts within a day. hide: titles, and the backup
+// failure's message, leave every body.
+// A row turned off still moves seen on, so turning it on never floods.
+// open: the launcher command a click runs; "" makes no action.
+function alerts(before, now, data, hide) {
+  var out = []
+  var ids = function(r) { return r.extensions.map(function(e) { return e.pkgName + "@" + e.version }) }
+  var was = before ? ids(before) : []
+  var pending = ids(now)
+  if (pending.some(function(id) { return was.indexOf(id) === -1 }) && metaValue(data, "notifyExtensions") !== "false") {
+    out.push({
+      key: "ext-" + digits(pending.slice().sort().join(" ")),
+      title: pending.length === 1 ? "1 extension update available" : pending.length + " extension updates available",
+      body: hide ? "" : names(now.extensions.map(function(e) { return String(e.name) })),
+      open: ""
+    })
+  }
+  if (before && now.backup && now.backup !== before.backup && metaValue(data, "notifyBackup") !== "false")
+    out.push({ key: "backup-" + now.backup, title: "Automatic backup failed", body: hide ? "" : escaped(now.backupMessage), open: "" })
+  if (before && now.ended > 0 && now.ended !== before.ended && now.failed.length && metaValue(data, "notifyFailed") !== "false") {
+    var titles = []
+    now.failed.forEach(function(f) { var t = String(f.title || "manga " + f.mangaId); if (titles.indexOf(t) === -1) titles.push(t) })
+    out.push({
+      key: "failed-" + now.ended,
+      title: "Failed to update " + now.failed.length + " manga",
+      body: hide ? "" : names(titles),
+      open: "open-updates"
+    })
+  }
+  return out
+}
+
+// A marker name holds digits only: a 32-bit FNV-1a hash of text.
+function digits(text) {
+  var h = 0x811c9dc5
+  for (var i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193) >>> 0
+  return String(h)
 }
 
 // The desktop notification due after this answer, or null: Mihon's
@@ -89,13 +190,11 @@ function notification(mark) {
   if (!mark.notify || !mark.fresh.length) return null
   var titles = []
   mark.fresh.forEach(function(row) { if (titles.indexOf(row.title) === -1) titles.push(row.title) })
-  var shown = titles.slice(0, 5).join("\n") + (titles.length > 5 ? "\nand " + (titles.length - 5) + " more" : "")
   var n = mark.fresh.length
   return {
     key: String(mark.fresh.reduce(function(t, row) { return Math.max(t, row.id) }, 0)),
     title: n === 1 ? "1 new chapter" : n + " new chapters",
-    // The notification spec reads the body as markup; titles come from sources.
-    body: shown.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+    body: mark.hide ? "" : names(titles)
   }
 }
 
@@ -109,12 +208,14 @@ var NOTIFY_SCRIPT = "[ -n \"$XDG_RUNTIME_DIR\" ] || exit 0\n"
   + "[ -d \"$dir\" ] && [ ! -L \"$dir\" ] && [ -O \"$dir\" ] || exit 0\n"
   + "(set -C; : > \"$dir/notified-$1\") 2>/dev/null || exit 0\n"
   + "find \"$dir\" -maxdepth 1 -name 'notified-*' -mmin +1440 -delete 2>/dev/null\n"
-  + "[ \"$(notify-send -a Miharchy -i \"$5\" -A default=Open -- \"$2\" \"$3\")\" = default ] && exec sh \"$4\" open-updates\n"
+  + "if [ -z \"$6\" ]; then notify-send -a Miharchy -i \"$5\" -- \"$2\" \"$3\"; exit 0; fi\n"
+  + "[ \"$(notify-send -a Miharchy -i \"$5\" -A default=Open -- \"$2\" \"$3\")\" = default ] && exec sh \"$4\" \"$6\"\n"
   + "exit 0"
 
-// launcher: window/miharchy; icon: icons/miharchy.svg.
+// launcher: window/miharchy; icon: icons/miharchy.svg. n.open: the
+// launcher command a click runs, open-updates when unset; "" for none.
 function notifyCommand(n, launcher, icon) {
-  return ["sh", "-c", NOTIFY_SCRIPT, "sh", n.key, n.title, n.body, launcher, icon]
+  return ["sh", "-c", NOTIFY_SCRIPT, "sh", n.key, n.title, n.body, launcher, icon, n.open === undefined ? "open-updates" : n.open]
 }
 
 // The newest phone backup in the sync folder newer than core's phone
