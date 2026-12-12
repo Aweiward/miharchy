@@ -1,4 +1,9 @@
-<a href="https://aweiward.github.io/miharchy/"><img src="site/banner.png" alt="Miharchy: a keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone." width="1280"></a>
+<a href="https://aweiward.github.io/miharchy/">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="icons/miharchy-wordmark-on-dark.svg">
+    <img src="icons/miharchy-wordmark-on-light.svg" alt="Miharchy: a keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone." width="467">
+  </picture>
+</a>
 
 # Miharchy
 

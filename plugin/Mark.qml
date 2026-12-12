@@ -242,12 +242,12 @@ Panel {
     bar: root.bar
     tooltipText: Mark.tooltip(root.mark)
     onPressed: function(button) { root.pressed(button) }
-    // The rays turn green while a sync runs (icons/miharchy-active.svg).
+    // The slash turns green while a sync runs.
     iconComponent: Component {
       MiharchyIcon {
         iconSize: icon.opticalSize
         color: icon.foreground
-        rayColor: root.sync.state === "running" ? "#9ece6a" : color
+        slashColor: root.sync.state === "running" ? "#9ece6a" : color
         badgeColor: root.bar ? root.bar.urgent : Commons.Color.urgent
         warning: Mark.down(root.mark)
       }
