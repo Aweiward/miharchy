@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Miharchy trailer poster</title>
+<!-- Static 1920x1080 poster frame; build.sh screenshots it with headless Chromium. -->
+<style>
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin.woff2") format("woff2"); font-weight: 400 800; }
+@font-face { font-family: "Noto Sans JP"; src: url("assets/fonts/noto-sans-jp-900-sub.woff2") format("woff2"); font-weight: 900; }
+:root { --bg: #111216; --bg-dark: #16171b; --bg-darker: #0c0d10; --panel: #1e1f25; --line: #2e3038; --fg: #F4F4F6; --fg-dim: #A9ABB4; --red: #E53935;
+  --mono: "JetBrains Mono", monospace; --jp: "Noto Sans JP", sans-serif; }
+* { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--fg); font-family: var(--mono); }
+.cover { position: absolute; inset: 0; display: grid; grid-template-columns: 150px 1fr; }
+.spine { background: var(--red); color: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 44px 0; }
+.spine .v { writing-mode: vertical-rl; font: 800 46px/1 var(--mono); letter-spacing: .42em; }
+.spine .jp { writing-mode: vertical-rl; font: 900 58px/1 var(--jp); letter-spacing: .08em; }
+.spine .sp { font: 800 30px/1 var(--mono); border: 4px solid var(--bg); padding: 8px 10px; }
+.face { position: relative; overflow: hidden; background: var(--bg-darker); }
+/* Manga speed lines radiating from the mark, and a halftone field. */
+.speed { position: absolute; left: 1210px; top: 540px; width: 3200px; height: 3200px; margin: -1600px 0 0 -1600px;
+  background: repeating-conic-gradient(from 0deg, rgba(244,244,246,.055) 0deg .7deg, transparent .7deg 4.5deg); border-radius: 50%; }
+.dots { position: absolute; inset: 0; background: radial-gradient(circle, rgba(229,57,53,.38) 1.8px, transparent 2.2px) 0 0 / 24px 24px;
+  -webkit-mask-image: radial-gradient(circle at 1210px 540px, #000 0 380px, transparent 760px); mask-image: radial-gradient(circle at 1210px 540px, #000 0 380px, transparent 760px); }
+.sun { position: absolute; left: 1210px; top: 540px; width: 700px; height: 700px; margin: -350px 0 0 -350px; border-radius: 50%; background: var(--red); }
+.sun::after { content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: repeating-linear-gradient(to bottom, transparent 0 22px, var(--bg-darker) 22px 30px); -webkit-mask-image: linear-gradient(to bottom, transparent 58%, #000 60%); mask-image: linear-gradient(to bottom, transparent 58%, #000 60%); }
+.mark { position: absolute; left: 1210px; top: 540px; width: 560px; height: 560px; margin: -300px 0 0 -280px; overflow: visible; filter: drop-shadow(18px 18px 0 var(--bg-darker)); }
+.mark .m { fill: var(--fg); }
+.mark .slash { fill: var(--red); stroke: var(--bg-darker); stroke-width: 1.2; paint-order: stroke; }
+.kanji { position: absolute; right: 40px; top: 120px; writing-mode: vertical-rl; font: 900 150px/1 var(--jp); color: var(--fg); opacity: .9; letter-spacing: .05em; text-shadow: 8px 8px 0 var(--red); }
+.title { position: absolute; left: 90px; top: 250px; width: 760px; }
+.kata { margin: 0; font: 900 92px/1 var(--jp); color: var(--red); letter-spacing: .1em; }
+.name { margin: 14px 0 0; font: 800 150px/.95 var(--mono); letter-spacing: -.03em; }
+.pitch { margin: 34px 0 0; font: 400 34px/1.4 var(--mono); color: var(--fg-dim); max-width: 700px; }
+.pitch b { color: var(--fg); font-weight: 800; }
+.top { position: absolute; left: 90px; right: 90px; top: 56px; display: flex; justify-content: space-between; align-items: center; font: 800 30px/1 var(--mono); letter-spacing: .14em; }
+.top .rec { display: flex; align-items: center; gap: 14px; }
+.top .dot { width: 24px; height: 24px; border-radius: 50%; background: var(--red); }
+.top .jp { font-family: var(--jp); font-weight: 900; }
+.label { position: absolute; left: 90px; bottom: 70px; display: flex; gap: 0; border: 2px solid var(--fg); }
+.label span { padding: 14px 20px; font: 700 24px/1 var(--mono); letter-spacing: .16em; text-transform: uppercase; }
+.label span + span { border-left: 2px solid var(--fg); }
+.label .r { background: var(--fg); color: var(--bg-darker); }
+.url { position: absolute; right: 90px; bottom: 82px; font: 400 26px/1 var(--mono); color: var(--fg-dim); letter-spacing: .06em; }
+.rule { position: absolute; left: 0; right: 0; bottom: 170px; height: 6px; background: var(--red); }
+.rule::after { content: ""; position: absolute; left: 0; right: 0; top: 12px; height: 2px; background: var(--red); }
+.scan { position: absolute; inset: 0; background: repeating-linear-gradient(to bottom, rgba(0,0,0,.16) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.45) 100%); pointer-events: none; }
+</style>
+</head>
+<body>
+<div class="cover">
+  <div class="spine"><span class="sp">SP</span><span class="v">MIHARCHY</span><span class="jp">漫画</span></div>
+  <div class="face">
+    <div class="speed"></div>
+    <div class="dots"></div>
+    <div class="sun"></div>
+    <svg class="mark" viewBox="0 0 48 48" aria-hidden="true">
+      <path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/>
+      <path class="slash" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/>
+    </svg>
+    <div class="kanji">漫画</div>
+    <div class="top"><span class="rec"><span class="dot"></span>REC</span><span>SP · <span class="jp">標準</span> · TAPE 01</span></div>
+    <div class="title">
+      <p class="kata">ミハーキー</p>
+      <p class="name">MIHARCHY</p>
+      <p class="pitch"><b>A keyboard-first manga reader for Omarchy.</b> Keiyoushi extensions, synced with Mihon.</p>
+    </div>
+    <div class="rule"></div>
+    <div class="label"><span class="r">▶ Trailer</span><span>0:33</span><span>Omarchy plugin</span></div>
+    <div class="url">github.com/Aweiward/miharchy</div>
+    <div class="scan"></div>
+  </div>
+</div>
+</body>
+</html>

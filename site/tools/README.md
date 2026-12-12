@@ -30,6 +30,7 @@ Never run them inside an installed clone (`~/.config/omarchy/plugins/miharchy`):
 | `steps/card.js` | Drive steps: History, the reading card (`c`), then the card's own save (`S`) into the run home. |
 | `mark.sh` | Renders the real bar mark and its popup offscreen in a stand-in bar (`mark/harness.qml`, `mark/KeyboardPanel.qml`). |
 | `images.sh` | Converts the captures to `site/img/*.webp` with ImageMagick and copies `icons/miharchy.svg` to `site/`. |
+| `trailer/build.sh` | Builds `site/img/trailer.mp4` and `site/img/trailer-poster.webp` from the HyperFrames project in `trailer/` (`index.html` is the film, `poster.html` the poster). `trailer/music.sh` cuts the music edit from `Zambolino - Machine.mp3` in the repo root, which is never committed. |
 | `render/render.js` | Renders full-page previews of `site/index.html` (desktop, phone) and writes `site/banner.png` from the hero. It also prints any element past the right edge. |
 
 | Capture in `$MIHARCHY_VERIFY_DIR/evidence/` | Made by | Becomes |

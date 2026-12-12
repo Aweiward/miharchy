@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1920, height=1080" />
+<title>Miharchy trailer</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<style>
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin.woff2") format("woff2"); font-weight: 400 800; }
+@font-face { font-family: "Noto Sans JP"; src: url("assets/fonts/noto-sans-jp-900-sub.woff2") format("woff2"); font-weight: 900; }
+:root {
+  --bg: #111216; --bg-dark: #16171b; --bg-darker: #0c0d10; --panel: #1e1f25; --line: #2e3038;
+  --fg: #F4F4F6; --fg-dim: #A9ABB4; --red: #E53935; --red-hi: #FF6B66;
+  --mono: "JetBrains Mono", monospace; --jp: "Noto Sans JP", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--mono); }
+#root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--bg); }
+.clip { position: absolute; inset: 0; }
+
+/* Shared backdrop: halftone dots and the huge 漫画, as on the site. */
+.dots { position: absolute; right: 0; top: 0; width: 60%; height: 100%;
+  background: radial-gradient(circle, rgba(229,57,53,.32) 1.6px, transparent 2px) 0 0 / 22px 22px;
+  -webkit-mask-image: linear-gradient(to left, #000 0%, transparent 85%); mask-image: linear-gradient(to left, #000 0%, transparent 85%); }
+.kanji { position: absolute; right: -40px; top: -60px; font: 900 900px/1 var(--jp); color: var(--fg); opacity: .035; writing-mode: vertical-rl; }
+
+/* Logo lockup. */
+.lockup { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 64px; }
+.logo { width: 300px; height: 300px; overflow: visible; }
+.logo .m { fill: var(--fg); }
+.logo .slash { fill: var(--red); }
+.word { display: flex; flex-direction: column; gap: 6px; }
+.kata { margin: 0; font: 900 64px/1 var(--jp); color: var(--red); letter-spacing: .12em; }
+.name { margin: 0; font: 800 176px/1 var(--mono); letter-spacing: -.02em; display: flex; }
+.name span { display: block; }
+
+/* Capture scenes: copy column on the left, the real capture on the right. */
+.copy { position: absolute; left: 120px; top: 0; bottom: 0; width: 600px; display: flex; flex-direction: column; justify-content: center; gap: 26px; }
+.chip { align-self: flex-start; margin: 0; font: 700 22px/1 var(--mono); letter-spacing: .2em; text-transform: uppercase; color: var(--bg); background: var(--red); padding: 8px 14px; }
+h2 { margin: 0; font: 800 76px/1.04 var(--mono); letter-spacing: -.02em; }
+h2 .mask { display: block; overflow: hidden; padding-bottom: 6px; }
+h2 .ln { display: block; }
+h2 em { font-style: normal; color: var(--red); }
+.sub { margin: 0; font: 400 27px/1.45 var(--mono); color: var(--fg-dim); }
+kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); background: var(--fg); padding: 4px 10px 3px; border-bottom: 4px solid var(--fg-dim); border-radius: 4px; }
+.shot { position: absolute; margin: 0; overflow: hidden; background: var(--bg-dark); border: 1px solid var(--line); box-shadow: 0 40px 80px rgba(0,0,0,.55), 14px 14px 0 var(--red); }
+.shot img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top left; }
+.shot.std { left: 780px; top: 215px; width: 1040px; height: 650px; }
+.tag { position: absolute; left: -1px; bottom: -1px; font: 700 18px/1 var(--mono); letter-spacing: .18em; background: var(--bg-darker); color: var(--fg); padding: 9px 12px; border: 1px solid var(--line); }
+.tag b { color: var(--red); }
+
+/* Kinetic type cards. */
+.big { position: absolute; left: 140px; right: 140px; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; }
+.big .mask { display: block; overflow: hidden; }
+.big .ln { display: block; font: 800 136px/1.08 var(--mono); letter-spacing: -.03em; }
+.big em { font-style: normal; color: var(--red); }
+.keyrow { display: flex; gap: 22px; margin-top: 48px; }
+.keyrow kbd { font-size: 44px; padding: 14px 22px 10px; border-bottom-width: 8px; }
+
+/* Keys scene. */
+.keys-stage { position: absolute; left: 860px; top: 260px; width: 920px; display: flex; flex-direction: column; gap: 40px; }
+.capbox { position: relative; width: 260px; height: 260px; }
+.cap { position: absolute; inset: 0; display: grid; place-items: center; font: 800 150px/1 var(--mono); color: var(--bg); background: var(--fg); border-radius: 22px; border-bottom: 18px solid var(--fg-dim); }
+.cap.red { background: var(--red); color: var(--fg); border-bottom-color: #8e1f1c; }
+.code { margin: 0; background: var(--bg-darker); border: 1px solid var(--line); border-left: 6px solid var(--red); padding: 26px 30px; font: 400 34px/1.5 var(--mono); color: var(--fg); white-space: pre; }
+.code .c { color: var(--fg-dim); }
+.code .s { color: var(--red-hi); }
+
+/* Bar + sync scene. */
+.popup { position: absolute; left: 790px; top: 160px; width: 372px; height: 755px; overflow: hidden; border: 1px solid var(--line); box-shadow: 0 40px 80px rgba(0,0,0,.55), 12px 12px 0 var(--red); }
+.popup img { position: absolute; left: -301px; top: -33px; width: 778px; height: auto; max-width: none; }
+.sync { position: absolute; left: 1250px; top: 300px; width: 560px; display: flex; flex-direction: column; gap: 0; }
+.node { border: 1px solid var(--line); background: var(--bg-dark); padding: 26px 30px; }
+.node .dev { font: 700 20px/1 var(--mono); letter-spacing: .2em; color: var(--red-hi); }
+.node h3 { margin: 12px 0 0; font: 800 44px/1 var(--mono); }
+.node p { margin: 10px 0 0; font: 400 24px/1.3 var(--mono); color: var(--fg-dim); }
+.arrow { display: flex; align-items: center; justify-content: center; gap: 20px; height: 120px; color: var(--red); font: 800 56px/1 var(--mono); }
+.arrow kbd { font-size: 30px; text-shadow: none; }
+
+/* Install. */
+.term { position: absolute; left: 160px; right: 160px; top: 520px; background: var(--bg-darker); border: 1px solid var(--line); border-left: 8px solid var(--red); padding: 40px 44px; font: 400 38px/1.4 var(--mono); white-space: nowrap; }
+.term .p { color: var(--red); font-weight: 800; }
+.cursor { display: inline-block; width: 22px; height: 44px; background: var(--fg); vertical-align: -8px; margin-left: 4px; }
+.install-h { position: absolute; left: 160px; top: 300px; display: flex; flex-direction: column; }
+
+/* End card: a VHS box face. */
+.box { position: absolute; left: 150px; right: 150px; top: 170px; bottom: 170px; background: var(--bg-darker); border: 1px solid var(--line); display: grid; grid-template-columns: 110px 1fr; overflow: hidden; }
+.spine { background: var(--red); color: var(--bg); display: flex; flex-direction: column; align-items: center; justify-content: space-between; padding: 30px 0; }
+.spine span { writing-mode: vertical-rl; font: 800 34px/1 var(--mono); letter-spacing: .4em; }
+.spine span.jp { font: 900 40px/1 var(--jp); letter-spacing: .1em; }
+.face { position: relative; }
+.face .lockup { inset: 0 0 150px 0; gap: 56px; }
+.face .logo { width: 250px; height: 250px; }
+.face .name { font-size: 150px; }
+.face .kata { font-size: 56px; }
+.pitch { position: absolute; left: 80px; right: 80px; bottom: 70px; display: flex; justify-content: space-between; align-items: flex-end; font: 400 28px/1.4 var(--mono); color: var(--fg-dim); }
+.pitch b { color: var(--fg); font-weight: 800; }
+.credit { position: absolute; left: 0; right: 0; bottom: 98px; text-align: center; font: 400 20px/1 var(--mono); letter-spacing: .14em; color: var(--fg-dim); }
+
+/* VHS layer: scanlines, vignette, noise, tracking band, OSD. */
+.scan { position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(to bottom, rgba(0,0,0,.2) 0 1px, transparent 1px 3px), radial-gradient(ellipse at center, transparent 58%, rgba(0,0,0,.5) 100%); }
+.noise { position: absolute; inset: -40px; opacity: .04; mix-blend-mode: screen; pointer-events: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.4 -.2'/></filter><rect width='300' height='300' filter='url(%23n)'/></svg>"); }
+.band { position: absolute; left: 0; right: 0; top: 0; height: 90px; opacity: 0; background: linear-gradient(to bottom, transparent, rgba(244,244,246,.22) 40%, rgba(229,57,53,.25) 60%, transparent); mix-blend-mode: screen; }
+.wipe { position: absolute; top: -10%; bottom: -10%; left: 0; width: 70%; background: var(--red); opacity: 0; }
+.flash { position: absolute; inset: 0; background: var(--fg); opacity: 0; }
+.osd { position: absolute; font: 800 30px/1 var(--mono); letter-spacing: .12em; color: var(--fg); text-shadow: 0 0 10px rgba(244,244,246,.35); }
+.osd.tl { left: 64px; top: 52px; display: flex; gap: 14px; align-items: center; }
+.osd.tr { right: 64px; top: 52px; }
+.osd.bl { left: 64px; bottom: 52px; font-weight: 400; }
+.osd.br { right: 64px; bottom: 52px; font-weight: 400; color: var(--fg-dim); }
+.jp { font-family: var(--jp); font-weight: 900; }
+.dot { width: 22px; height: 22px; border-radius: 50%; background: var(--red); box-shadow: 0 0 14px var(--red); }
+.state { position: relative; display: block; width: 170px; height: 30px; }
+.state span { position: absolute; left: 0; top: 0; white-space: nowrap; }
+.blackout { position: absolute; inset: 0; background: #000; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="main" data-start="0" data-width="1920" data-height="1080" data-duration="33">
+
+  <audio id="music" src="assets/music.wav" data-start="0" data-duration="32.84" data-track-index="9"></audio>
+
+  <!-- Backdrop under every scene. -->
+  <div id="bg" class="clip" data-start="0" data-duration="33" data-track-index="0">
+    <div class="dots"></div>
+    <div class="kanji" id="kanji">漫画</div>
+  </div>
+
+  <!-- S1 0.00 cold open: the mark builds on the beat. -->
+  <section id="s1" class="clip" data-start="0" data-duration="4.7" data-track-index="1">
+    <div class="lockup">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+        <path id="s1-body" class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31Z"/>
+        <path id="s1-leg" class="m" d="M44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/>
+        <path id="s1-slash" class="slash" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/>
+      </svg>
+      <div class="word">
+        <p class="kata" id="s1-kata">ミハーキー</p>
+        <p class="name" id="s1-name"><span>M</span><span>I</span><span>H</span><span>A</span><span>R</span><span>C</span><span>H</span><span>Y</span></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- S2 4.70 tagline. -->
+  <section id="s2" class="clip" data-start="4.7" data-duration="2.35" data-track-index="1">
+    <div class="big">
+      <span class="mask"><span class="ln">A keyboard-first</span></span>
+      <span class="mask"><span class="ln"><em>manga</em> reader</span></span>
+      <span class="mask"><span class="ln">for Omarchy.</span></span>
+      <div class="keyrow"><kbd>j</kbd><kbd>k</kbd><kbd>/</kbd><kbd>F</kbd><kbd>Space</kbd><kbd>Enter</kbd></div>
+    </div>
+  </section>
+
+  <!-- S3 7.05 Library. -->
+  <section id="s3" class="clip" data-start="7.05" data-duration="2.35" data-track-index="1">
+    <div class="copy">
+      <p class="chip">01 · Library</p>
+      <h2><span class="mask"><span class="ln">Your library,</span></span><span class="mask"><span class="ln"><em>one key</em> away.</span></span></h2>
+      <p class="sub">Grid styles and sizes: <kbd>F</kbd></p>
+    </div>
+    <figure class="shot std"><img src="assets/img/library.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> LIBRARY</span></figure>
+  </section>
+
+  <!-- S4 9.40 Keiyoushi extensions. -->
+  <section id="s4" class="clip" data-start="9.4" data-duration="2.36" data-track-index="1">
+    <div class="copy">
+      <p class="chip">02 · Browse</p>
+      <h2><span class="mask"><span class="ln"><em>Keiyoushi</em></span></span><span class="mask"><span class="ln">extensions.</span></span></h2>
+      <p class="sub">From the repos you add.</p>
+    </div>
+    <figure class="shot std"><img src="assets/img/browse.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> BROWSE</span></figure>
+  </section>
+
+  <!-- S5 11.76 reader: paged, then webtoon on the half bar. -->
+  <section id="s5" class="clip" data-start="11.76" data-duration="2.35" data-track-index="1">
+    <div class="copy">
+      <p class="chip">03 · Reader</p>
+      <h2><span class="mask"><span class="ln">Paged.</span></span><span class="mask"><span class="ln"><em>Webtoon.</em></span></span></h2>
+      <p class="sub">Tall images split into parts.</p>
+    </div>
+    <figure class="shot" id="s5-paged" style="left:740px;top:150px;width:880px;height:550px"><img src="assets/img/reader-paged.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> PAGED</span></figure>
+    <figure class="shot" id="s5-strip" style="left:1000px;top:380px;width:820px;height:512px"><img src="assets/img/reader-webtoon.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> WEBTOON</span></figure>
+  </section>
+
+  <!-- S6 14.11 breakdown. -->
+  <section id="s6" class="clip" data-start="14.11" data-duration="2.36" data-track-index="1">
+    <div class="big">
+      <span class="mask"><span class="ln" id="s6-a">Know when</span></span>
+      <span class="mask"><span class="ln" id="s6-b">the next chapter</span></span>
+      <span class="mask"><span class="ln" id="s6-c"><em>lands.</em></span></span>
+    </div>
+  </section>
+
+  <!-- S7 16.47 the drop: Updates. -->
+  <section id="s7" class="clip" data-start="16.47" data-duration="2.35" data-track-index="1">
+    <div class="copy">
+      <p class="chip">04 · Updates</p>
+      <h2><span class="mask"><span class="ln"><em>Upcoming</em> &amp;</span></span><span class="mask"><span class="ln">smart updates.</span></span></h2>
+      <p class="sub"><kbd>c</kbd> shows what is due, by day.</p>
+    </div>
+    <figure class="shot std"><img src="assets/img/updates.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> UPDATES</span></figure>
+  </section>
+
+  <!-- S8 18.82 reading stats (card cropped below its header). -->
+  <section id="s8" class="clip" data-start="18.82" data-duration="2.35" data-track-index="1">
+    <div class="copy">
+      <p class="chip">05 · Stats</p>
+      <h2><span class="mask"><span class="ln">Your reading</span></span><span class="mask"><span class="ln"><em>week.</em></span></span></h2>
+      <p class="sub">Chapters, progress, streak.</p>
+    </div>
+    <figure class="shot" style="left:780px;top:300px;width:1040px;height:472px"><img src="assets/img/reading-card.webp" alt="" style="position:absolute;top:-113px;left:0;width:1040px;height:585px" /><span class="tag" data-layout-ignore><b>●</b> READING CARD</span></figure>
+  </section>
+
+  <!-- S9 21.17 rebindable keys. -->
+  <section id="s9" class="clip" data-start="21.17" data-duration="2.35" data-track-index="1">
+    <div class="copy">
+      <p class="chip">06 · Keys</p>
+      <h2><span class="mask"><span class="ln">Every key,</span></span><span class="mask"><span class="ln"><em>yours.</em></span></span></h2>
+      <p class="sub">Rebind any command.</p>
+    </div>
+    <div class="keys-stage">
+      <div class="capbox"><div class="cap" id="s9-old">/</div><div class="cap red" id="s9-new">%</div></div>
+      <pre class="code"><span class="c">~/.config/miharchy/keys.json</span>
+<span id="s9-type">{"library.search": <span class="s">"%"</span>}</span></pre>
+    </div>
+  </section>
+
+  <!-- S10 23.52 the bar popup, then sync with Mihon on the half bar. -->
+  <section id="s10" class="clip" data-start="23.52" data-duration="2.35" data-track-index="1">
+    <div class="copy">
+      <p class="chip">07 · Bar + Sync</p>
+      <h2><span class="mask"><span class="ln">In the bar.</span></span><span class="mask"><span class="ln"><em>On your phone.</em></span></span></h2>
+      <p class="sub"><kbd>s</kbd> syncs with Mihon.</p>
+    </div>
+    <div class="popup" id="s10-popup"><img src="assets/img/bar-popup.webp" alt="" /></div>
+    <div class="sync" id="s10-sync">
+      <div class="node"><div class="dev">DESKTOP</div><h3>Miharchy</h3><p>Library, history, categories</p></div>
+      <div class="arrow"><span>⇅</span><kbd>s</kbd></div>
+      <div class="node"><div class="dev">PHONE</div><h3>Mihon</h3><p>Automatic backups</p></div>
+    </div>
+  </section>
+
+  <!-- S11 25.87 install. -->
+  <section id="s11" class="clip" data-start="25.87" data-duration="2.5" data-track-index="1">
+    <div class="install-h">
+      <p class="chip">Install</p>
+      <h2 style="margin-top:26px;font-size:110px"><span class="mask"><span class="ln">One command.</span></span></h2>
+    </div>
+    <div class="term"><span class="p">$ </span><span id="s11-cmd"></span><span class="cursor" id="s11-cursor"></span></div>
+  </section>
+
+  <!-- S12 28.37 end card on the outro hit. -->
+  <section id="s12" class="clip" data-start="28.37" data-duration="4.63" data-track-index="1">
+    <div class="box" id="s12-box">
+      <div class="spine"><span>MIHARCHY</span><span class="jp">漫画</span></div>
+      <div class="face">
+        <div class="lockup">
+          <svg class="logo" viewBox="0 0 48 48" aria-hidden="true">
+            <path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/>
+            <path class="slash" id="s12-slash" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/>
+          </svg>
+          <div class="word">
+            <p class="kata">ミハーキー</p>
+            <p class="name">MIHARCHY</p>
+          </div>
+        </div>
+        <div class="pitch" id="s12-pitch"><span><b>A keyboard-first manga reader for Omarchy.</b></span><span>github.com/Aweiward/miharchy</span></div>
+      </div>
+    </div>
+    <p class="credit" id="s12-credit">Music · “Machine” by Zambolino</p>
+  </section>
+
+  <!-- VHS layer over everything. -->
+  <div id="vhs" class="clip" data-start="0" data-duration="33" data-track-index="5">
+    <div class="wipe" id="wipe"></div>
+    <div class="flash" id="flash"></div>
+    <div class="noise" id="noise"></div>
+    <div class="band" id="band"></div>
+    <div class="scan"></div>
+    <div class="osd tl"><div class="dot" id="recdot"></div><span class="state"><span id="st-rec">REC</span><span id="st-pause" style="opacity:0">‖ PAUSE</span><span id="st-play" style="opacity:0">▶ PLAY</span><span id="st-stop" style="opacity:0">■ STOP</span></span></div>
+    <div class="osd tr">SP · <span class="jp">漫画</span></div>
+    <div class="osd bl" id="counter">0:00:00</div>
+    <div class="osd br">MIHARCHY · ミハーキー</div>
+    <div class="blackout" id="blackout"></div>
+  </div>
+</div>
+
+<script>
+const B = 0.5865;                       // one beat at 102.3 BPM
+const tl = gsap.timeline({ paused: true });
+const sel = (s) => document.querySelector(s);
+
+// ---- copy + capture entrances, shared by the capture scenes ----
+function copyIn(id, t) {
+  tl.fromTo(`#${id} .chip`, { x: -50, opacity: 0 }, { x: 0, opacity: 1, duration: 0.25, ease: "power3.out" }, t);
+  tl.fromTo(`#${id} h2 .ln`, { yPercent: 110 }, { yPercent: 0, duration: 0.4, stagger: 0.09, ease: "power4.out" }, t + 0.04);
+  tl.fromTo(`#${id} .sub`, { opacity: 0, y: 18 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out" }, t + B * 0.75);
+}
+function shotIn(target, t, fromX = 140) {
+  tl.fromTo(target, { x: fromX, opacity: 0 }, { x: 0, opacity: 1, duration: 0.32, ease: "expo.out" }, t);
+}
+
+// ---- S1 cold open ----
+tl.fromTo("#s1-body", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, B * 2);
+tl.fromTo("#s1-leg", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.3, ease: "power3.out" }, B * 3);
+tl.fromTo("#s1-slash", { opacity: 0, scale: 2.4, x: 18, y: -18 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.18, ease: "power4.in", transformOrigin: "50% 50%" }, B * 4 - 0.18);
+tl.fromTo("#s1 .lockup", { x: -14 }, { x: 0, duration: 0.35, ease: "elastic.out(1.2,0.3)" }, B * 4);
+tl.fromTo("#s1-kata", { opacity: 0, x: -30 }, { opacity: 1, x: 0, duration: 0.3, ease: "power3.out" }, B * 5);
+tl.fromTo("#s1-name span", { opacity: 0, yPercent: 60 }, { opacity: 1, yPercent: 0, duration: 0.22, stagger: B / 8, ease: "power3.out" }, B * 6);
+tl.fromTo("#s1 .lockup", { scale: 1 }, { scale: 1.06, duration: 4.7 - B * 4, ease: "none" }, B * 4);
+
+// ---- S2 tagline, one line per beat ----
+tl.fromTo("#s2 .ln", { yPercent: 110 }, { yPercent: 0, duration: 0.32, stagger: B, ease: "power4.out" }, 4.7);
+tl.fromTo("#s2 kbd", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.2, stagger: B / 8, ease: "back.out(2)" }, 4.7 + B * 3);
+
+// ---- S3..S5 captures ----
+copyIn("s3", 7.05); shotIn("#s3 .shot", 7.05);
+copyIn("s4", 9.4);  shotIn("#s4 .shot", 9.4);
+copyIn("s5", 11.76); shotIn("#s5-paged", 11.76); shotIn("#s5-strip", 11.76 + B * 2, 220);
+
+// ---- S6 breakdown: one phrase per beat, pause OSD ----
+tl.fromTo(["#s6-a", "#s6-b", "#s6-c"], { yPercent: 110 }, { yPercent: 0, duration: 0.3, stagger: B, ease: "power4.out" }, 14.11 + 0.02);
+tl.fromTo("#s6 .big", { scale: 1 }, { scale: 1.08, duration: 2.36, ease: "power1.in", transformOrigin: "20% 50%" }, 14.11);
+
+// ---- S7..S10 ----
+copyIn("s7", 16.47); shotIn("#s7 .shot", 16.47);
+copyIn("s8", 18.82); shotIn("#s8 .shot", 18.82);
+copyIn("s9", 21.17);
+tl.fromTo("#s9 .keys-stage", { x: 120, opacity: 0 }, { x: 0, opacity: 1, duration: 0.32, ease: "expo.out" }, 21.17);
+tl.fromTo("#s9-type", { clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0% 0 0)", duration: B * 1.5, ease: "steps(24)" }, 21.17 + B);
+tl.fromTo("#s9-old", { rotationX: 0, opacity: 1 }, { rotationX: 90, opacity: 0, duration: 0.14, ease: "power2.in" }, 21.17 + B * 2);
+tl.fromTo("#s9-new", { rotationX: -90, opacity: 0 }, { rotationX: 0, opacity: 1, duration: 0.2, ease: "back.out(2.5)" }, 21.17 + B * 2 + 0.14);
+copyIn("s10", 23.52);
+shotIn("#s10-popup", 23.52);
+tl.fromTo("#s10-sync .node", { x: 80, opacity: 0 }, { x: 0, opacity: 1, duration: 0.28, stagger: B / 2, ease: "expo.out" }, 23.52 + B * 2);
+tl.fromTo("#s10-sync .arrow", { scale: 0.4, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.25, ease: "back.out(3)" }, 23.52 + B * 2.5);
+
+// ---- S11 install: type the real command ----
+const cmd = "omarchy plugin add https://github.com/Aweiward/miharchy --enable";
+copyIn("s11", 25.87);
+const typer = { n: 0 };
+tl.fromTo(typer, { n: 0 }, { n: cmd.length, duration: B * 2.5, ease: "none",
+  onUpdate: () => { sel("#s11-cmd").textContent = cmd.slice(0, Math.round(typer.n)); } }, 25.87 + B * 0.5);
+tl.fromTo(".term", { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.3, ease: "expo.out" }, 25.87);
+tl.fromTo("#s11-cursor", { opacity: 1 }, { opacity: 0, duration: B / 2, ease: "steps(1)", repeat: 4, yoyo: true }, 25.87);
+
+// ---- S12 end card ----
+tl.fromTo("#s12-box", { scale: 1.12, opacity: 0 }, { scale: 1, opacity: 1, duration: 0.45, ease: "expo.out" }, 28.37);
+tl.fromTo("#s12-slash", { opacity: 0, scale: 2.2, x: 14, y: -14 }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.2, ease: "power4.in", transformOrigin: "50% 50%" }, 28.37 + B);
+tl.fromTo("#s12-pitch", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 28.37 + B * 2);
+tl.fromTo("#s12-credit", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 28.37 + B * 3);
+tl.fromTo("#s12-box", { y: 0 }, { y: -8, duration: 4.6, ease: "none" }, 28.37);
+tl.fromTo("#blackout", { opacity: 0 }, { opacity: 1, duration: 0.9, ease: "power1.in" }, 32.1);
+
+// ---- VHS layer ----
+tl.fromTo("#noise", { opacity: 0.55 }, { opacity: 0.04, duration: 0.5, ease: "power2.out" }, 0);
+tl.fromTo("#recdot", { opacity: 1 }, { opacity: 0.15, duration: B, ease: "steps(1)", repeat: 55, yoyo: true }, 0);
+tl.fromTo("#kanji", { yPercent: 0 }, { yPercent: -12, duration: 33, ease: "none" }, 0);
+const clock = { s: 0 };
+tl.fromTo(clock, { s: 0 }, { s: 33, duration: 33, ease: "none", onUpdate: () => {
+  const s = Math.floor(clock.s);
+  sel("#counter").textContent = `0:00:${String(s).padStart(2, "0")}`;
+} }, 0);
+
+// Tape state in the OSD: REC, PAUSE on the breakdown, PLAY on the drop, STOP at the end.
+const states = ["#st-rec", "#st-pause", "#st-play", "#st-stop"];
+function osd(state, t) {
+  states.forEach((s) => tl.set(s, { opacity: s === state ? 1 : 0 }, t));
+}
+osd("#st-pause", 14.11); osd("#st-play", 16.47); osd("#st-rec", 18.82); osd("#st-stop", 30.7);
+
+// A tracking glitch on every cut.
+const cuts = [4.7, 7.05, 9.4, 11.76, 14.11, 16.47, 18.82, 21.17, 23.52, 25.87, 28.37];
+cuts.forEach((t, i) => {
+  tl.fromTo("#noise", { opacity: 0.32 }, { opacity: 0.04, duration: 0.18, ease: "power2.out", immediateRender: false }, t);
+  tl.fromTo("#noise", { backgroundPosition: `${i * 97}px ${i * 61}px` }, { backgroundPosition: `${i * 97 + 54}px ${i * 61 + 36}px`, duration: 0.2, ease: "steps(6)", immediateRender: false }, t);
+  tl.fromTo("#band", { opacity: 0.9, y: 120 + (i * 173) % 760 }, { opacity: 0, y: 260 + (i * 173) % 760, duration: 0.2, ease: "power1.out", immediateRender: false }, t);
+});
+// Red slash wipes on the three big hits: title, drop, outro.
+[4.7, 16.47, 28.37].forEach((t) => {
+  tl.fromTo("#wipe", { xPercent: -160, skewX: -22, opacity: 1 }, { xPercent: 260, skewX: -22, opacity: 1, duration: 0.42, ease: "power3.inOut", immediateRender: false }, t - 0.2);
+  tl.set("#wipe", { opacity: 0 }, t + 0.23);
+});
+// White flash on the mark's slash and the drop.
+[B * 4, 16.47].forEach((t) => tl.fromTo("#flash", { opacity: 0.35 }, { opacity: 0, duration: 0.22, ease: "power2.out", immediateRender: false }, t));
+
+window.__timelines["main"] = tl;
+</script>
+</body>
+</html>
