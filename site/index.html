@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Miharchy</title>
 <meta name="description" content="A keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone.">
-<meta name="theme-color" content="#1a1b26">
+<meta name="theme-color" content="#111216">
 <meta property="og:title" content="Miharchy">
 <meta property="og:description" content="A keyboard-first manga reader for Omarchy that syncs with Mihon.">
 <meta property="og:image" content="https://aweiward.github.io/miharchy/banner.png">
@@ -15,19 +15,15 @@
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Noto+Sans+JP:wght@900&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #1a1b26;
-  --bg-dark: #13141c;
-  --bg-darker: #0e0e14;
-  --panel: #24283b;
-  --line: #414868;
-  --fg: #c0caf5;
-  --fg-dim: #a9b1d6;
-  --red: #f7768e;
-  --blue: #7aa2f7;
-  --green: #9ece6a;
-  --yellow: #e0af68;
-  --magenta: #bb9af7;
-  --cyan: #7dcfff;
+  --bg: #111216;
+  --bg-dark: #16171b;
+  --bg-darker: #0c0d10;
+  --panel: #1e1f25;
+  --line: #2e3038;
+  --fg: #F4F4F6;
+  --fg-dim: #A9ABB4;
+  --red: #E53935;
+  --red-hi: #FF6B66;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --jp: "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   color-scheme: dark;
@@ -43,10 +39,10 @@ body {
   overflow-x: hidden;
 }
 img { max-width: 100%; height: auto; display: block; }
-a { color: var(--blue); text-underline-offset: 3px; }
+a { color: var(--red-hi); text-underline-offset: 3px; }
 a:hover { color: var(--fg); }
-:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
-.skip { position: absolute; left: -999px; top: 8px; background: var(--yellow); color: var(--bg); padding: 6px 10px; z-index: 10; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--fg); color: var(--bg); padding: 6px 10px; z-index: 10; }
 .skip:focus { left: 16px; }
 
 /* CRT: scanlines over everything, drifting slowly; a soft vignette. */
@@ -98,26 +94,22 @@ kbd {
   padding: 1px 6px;
   border-bottom: 2px solid var(--line);
 }
-code { font-family: var(--mono); color: var(--green); }
+code { font-family: var(--mono); color: var(--fg); }
 
 /* Hero: a VHS box. The spine on the left, the mark on the cover. */
 .hero { padding: 40px 0 72px; border: 0; }
 .box {
-  --bg-dark: #111216;
-  --bg-darker: #0c0d10;
-  --red: #E53935;
-  --fg: #F4F4F6;
   position: relative;
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
-  background: var(--bg-dark);
+  background: var(--bg);
   border: 1px solid var(--line);
   overflow: hidden;
   animation: tracking .9s steps(1, end) 1;
 }
 .spine {
   background: var(--red);
-  color: var(--bg-dark);
+  color: var(--bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -262,7 +254,7 @@ code { font-family: var(--mono); color: var(--green); }
   background: var(--bg-dark);
   padding: 20px;
 }
-.node .dev { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--red); }
+.node .dev { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--red-hi); }
 .node h3 { margin-top: 6px; }
 .node p { margin: 0; color: var(--fg-dim); font-size: 14px; }
 .arrow {
@@ -272,7 +264,7 @@ code { font-family: var(--mono); color: var(--green); }
   color: var(--red);
   font-size: 28px;
   font-weight: 800;
-  text-shadow: 0 0 12px rgba(247,118,142,.6);
+  text-shadow: 0 0 12px rgba(229,57,53,.6);
 }
 .steps { counter-reset: s; list-style: none; padding: 0; margin: 32px 0 0; display: grid; gap: 14px; max-width: 80ch; }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 44px 1fr; gap: 12px; color: var(--fg-dim); }
@@ -290,7 +282,7 @@ code { font-family: var(--mono); color: var(--green); }
 /* Features. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
 .feat { background: var(--bg-dark); padding: 22px 20px; }
-.feat .ico { color: var(--red); font-weight: 800; font-size: 13px; letter-spacing: .15em; }
+.feat .ico { color: var(--red-hi); font-weight: 800; font-size: 13px; letter-spacing: .15em; }
 .feat p { margin: 0; color: var(--fg-dim); font-size: 14px; }
 
 /* Install. */
@@ -302,7 +294,7 @@ pre {
   padding: 14px 16px;
   overflow-x: auto;
   font: 14px/1.6 var(--mono);
-  color: var(--green);
+  color: var(--fg);
 }
 .setup { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
 .setup li { border: 1px solid var(--line); background: var(--bg-dark); padding: 14px 16px; color: var(--fg-dim); font-size: 14px; }
