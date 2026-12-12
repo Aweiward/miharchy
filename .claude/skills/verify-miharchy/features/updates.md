@@ -1,12 +1,16 @@
 # Updates
 
-The Updates view (key `2`): chapters fetched after the manga joined the library and uploaded in the last 3 months (Mihon's rule), through the user's filters, and the library update check.
+The Updates view (key `2`): chapters fetched after the manga joined the library and uploaded in the last 3 months (Mihon's rule), through the user's filters, and the library update check. The 3-month rule picks which chapters show; the release period (#440) picks which manga an update fetches.
 
 ## Sub-features
 - List grouped by fetch day; `Enter` opens the chapter in the reader. A read update shows dimmed.
 - Downloaded only (see `library.md`) forces the Downloaded filter on (`Prefs.force`), over the stored choice, as in Mihon.
 - `F` opens the filters (Mihon's `UpdatesFilterDialog`, `Updates.PREFS` in global meta `miharchy.updates*`): Unread, Downloaded, Started, Bookmarked (each off, `[+]` include, `[-]` exclude), Hide excluded scanlators (each manga's `miharchy.excludedScanlators`), and with categories, Default (no category) and each category, off, include or exclude. Unread starts on include, so the list starts as the mark's; Mihon starts with every filter off. `j`/`k` move, `Enter`/`Space` change, `Esc`/`F` close; a click moves the cursor, a double click changes the row.
 - `u` starts a library update; progress comes live through core's `updates` topic while the view shows (see the SKILL's live updates section); the header names skip reasons from the Settings filters. It skips manga in a category excluded from updates (see `library.md`).
+- Release period (#440, Settings "Skip manga outside their release period", core setting `excludeOutsideReleasePeriod`, on by default): an update skips a manga whose `nextUpdate` (`manga.get`, ms; column `manga.state_chapter_next_update`) is after today, and the header names "outside release period" (`updatesView.updates.skipReasons`). Each manga's interval is in `manga.md`. Run on 2026-12-12: a manga with next update 3 days ahead, the other three skip filters off, `update.start` gave `totalJobs` 3 and `skippedMangasCount` 1; the drive logged `[1, ["outside release period"]]`.
+- The last run's failed manga (#435) come first, under "Failed to update"; Enter on one opens the manga. Core keeps each failure's title, source and reason (`update.status` `failed`) across restarts.
+- `c` opens Upcoming (`upcoming.md`).
+- Row labels follow the chapter display mode (`manga.md`).
 - `C` stops a running update (`update.stop`, Mihon's cancel on the update notification); the hint shows `C stop` in place of `u check` while one runs. The progress line says `Stopped checking for new chapters at 6 / 23` until the next run starts; `update.status` then reads `stopped` true. To have time to stop one, turn the Settings skip filters off and have 20+ manga in the library (`source.popular` page 1, `manga.update` with `inLibrary` on 20 ids). Not yet timed on core.
 - The bar mark counts unread updates only (`Mark.load`, `Updates.count`), whatever the view's filters.
 - Actions (Mihon's `UpdatesScreen` bottom bar): `Space` selects or deselects the update under the cursor, `A` selects all, `I` inverts, `Esc` clears the selection (with none, it quits). `R` read, `U` unread (not `u`: it checks here), `b` bookmark toggle, `d` download, `x` delete downloads; `x` asks first and the second `x` deletes (Mihon's `UpdatesDeleteConfirmationDialog`), any other key keeps them. Each acts on the selection, or on the cursor's update when nothing is selected, then ends the selection, as Mihon does.
@@ -57,5 +61,5 @@ Read back: `.claude/skills/verify-miharchy/scripts/core.sh api chapter.list '{"i
 
 ## Gotchas
 - Chapters fetched when a manga joins the library are backlog, not updates. To create updates, add a manga to the library before fetching its chapters: the core seed in SKILL.md does it (`manga.update` with `inLibrary`, wait 2 s, `manga.refresh`). A fetch in the same second as the add makes no rows. Only chapters uploaded in the last 3 months count, so pick manga with recent uploads (`source.latest` lists them). The row count depends on the manga: Berserk of Gluttony gave 4 on 2026-11-22.
-- The skip filters (`excludeUnreadChapters`, `excludeNotStarted`, `excludeCompleted`) default on and skip most manga on a fresh core; turn them off with `settings.set` (SKILL.md, Live updates).
+- The skip filters (`excludeUnreadChapters`, `excludeNotStarted`, `excludeCompleted`, `excludeOutsideReleasePeriod`) default on and skip most manga on a fresh core; turn them off with `settings.set` (SKILL.md, Live updates).
 - `updateMangas` (Settings "Refresh metadata during library updates", default off): off, a library update fetches chapters only (`needsDetails` false), except for a manga that is not initialized or has no cover; a manual `manga.refresh` always fetches the details.

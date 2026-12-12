@@ -9,7 +9,10 @@ The manga detail's chapter list: mark read or unread, bookmark, mark every earli
 - `P` marks every chapter before the cursor in reading order read, among the chapters shown, without the one under it (Mihon's `markPreviousChapterRead`): below the cursor when the list is descending, above it when ascending. A chapter the filter hides stays as it is.
 - `F` opens the filter and sort panel. Filters: unread, downloaded, bookmarked, each off, include or exclude. Sorts: by source, chapter number, upload date. Choosing the current sort flips its direction; a new sort starts ascending (Mihon's `SetMangaChapterFlags`). Descending is newest first; source order breaks ties.
 - The `F` panel also lists the manga's scanlators (A to Z, ignoring case) between the filters and the sorts. Enter on one excludes it (`[-]`) or lets it back (`[ ]`), saved at once to manga meta `miharchy.excludedScanlators` as a JSON list (Mihon's `ScanlatorFilterDialog`). An excluded scanlator's chapters leave the list, the next-chapter pick, and the reader's chapter list even with skip filtered off; the chapter opened stays. Save as default never touches them. The panel scrolls when the rows run past the window.
-- The choices are per manga: manga meta `miharchy.chapterFilterUnread`, `chapterFilterDownloaded`, `chapterFilterBookmarked`, `chapterSort`, `chapterSortDirection`. The same keys in global meta are the default. "Save as default" writes the current five to global meta; "for every manga in the library" also drops those keys from every library manga (`meta.delete`), so they follow the default.
+- The choices are per manga: manga meta `miharchy.chapterFilterUnread`, `chapterFilterDownloaded`, `chapterFilterBookmarked`, `chapterSort`, `chapterSortDirection`, `chapterDisplay`. The same keys in global meta are the default. "Save as default" writes the current six to global meta; "for every manga in the library" also drops those keys from every library manga (`meta.delete`), so they follow the default.
+- Chapter label (#448): the `F` panel's "Chapter label" rows (kind `display`: `title`, the source's chapter name, or `number`, "Chapter N") set manga meta `miharchy.chapterDisplay`. The label follows in the chapter list, Updates, History and the reader; a chapter with no number keeps its title.
+- Fetch interval (#440): with Settings' "Skip manga outside their release period" on (core setting `excludeOutsideReleasePeriod`, the default), the detail shows "Next update expected YYYY-MM-DD   every N days" (", set by you" for an override) and `i` opens a field: 0 is automatic, 1–28 your own days. It sends `manga.update` with `fetchInterval`; `manga.get` answers `fetchInterval` (an override reads negative) and `nextUpdate` (ms). Off, the line and `i` go.
+- Cover (#437): `e` opens a path field (absolute, `~` allowed) and Enter sets the cover (`manga.setCover`; the file lands in `<RUN>/core/data/covers/custom/<id>` and `thumbnailUrl` gains `?v=`), `E` resets it to the source's (`manga.resetCover`), `S` saves it to the "Save pages to" folder as `<manga>/<manga> - cover.<ext>`, `C` copies the image (`wl-copy --type`; stub it). The note says "Cover set" / "Cover reset to the source's".
 - The header shows the chapter count, how many the filter hides, and `Start: space` or `Resume chapter N: space`. Space opens the first unread chapter in reading order among those shown (Mihon's `getNextUnread`); the reader opens it at its `lastPageRead`.
 - The reader gets the chapters in the manga's chosen sort, read ascending, like Mihon's `ReaderViewModel` (`getChapterSort(manga, sortDescending = false)`), minus what the skip settings drop (`Chapters.readingOrder`, see `reader.md`). Proof: set `miharchy.chapterSort` to `uploadDate` with `core.sh api meta.set '{"metas":[{"scope":"manga","owner":<id>,"key":"miharchy.chapterSort","value":"uploadDate"}]}'`, open a chapter from the detail, wait 2 s, and log `reader.reader.chapters` ids: they follow upload date, oldest first.
 - A mark read sends `track.progress` for the manga after the mark succeeds when the setting "Update trackers when marking chapters read" (`miharchy.trackOnMarkRead`) is "always", the default; "ask" checks first and asks (`y update n keep`), "never" sends nothing. With "Delete downloads marked read" on, the chapters it marks read lose their downloads (`downloads.md`).
@@ -41,7 +44,7 @@ On the core seed, give one chapter a page read first, so `u` has a reset to do:
 ```
 Read back: `.claude/skills/verify-miharchy/scripts/core.sh api chapter.list '{"mangaIds":[<manga id>]}' | jq -c '[.chapters[] | [.id, .isRead, .lastPageRead, .lastReadAt, .sourceOrder]]'`, and `unreadCount` in `library.list`.
 
-Bookmark, filter, sort and resume. The panel rows run unread, downloaded, bookmarked, one row per scanlator (the seeded MangaDex manga have at least one), by source, by number, by upload date, save as default, save as default for every manga, so count the `j` presses from `mangaDetail.optionRows`. Indexes of `mangaDetail.shown` are what the cursor sees; `mangaDetail.optionRows` shows the choices:
+Bookmark, filter, sort and resume. The panel rows run unread, downloaded, bookmarked, one row per scanlator (the seeded MangaDex manga have at least one), by source, by number, by upload date, the two chapter label rows, save as default, save as default for every manga, so count the `j` presses from `mangaDetail.optionRows`. Indexes of `mangaDetail.shown` are what the cursor sees; `mangaDetail.optionRows` shows the choices:
 ```js
 [
   [5000, function() { key("Enter") }],
@@ -56,7 +59,25 @@ Bookmark, filter, sort and resume. The panel rows run unread, downloaded, bookma
 ```
 Read back: `.claude/skills/verify-miharchy/scripts/core.sh api manga.get '{"id":<id>}' | jq -c '{meta: .manga.meta, chapters: [.manga.chapters[] | [.id, .isBookmarked, .isRead]]}'` and `core.sh api meta.get '{"scope":"global"}' | jq -c '[.metas[] | select(.key | startswith("miharchy.chapter"))]'`. Run the window a second time to see the choices come back from meta.
 
+Label, interval and cover, run on 2026-12-12 on a local-source manga in the library (the text fields are the child of `mangaDetail` with `activeFocus` and `cursorPosition`):
+```js
+[
+ [5000, function() { mangaDetail.openManga(<id>, false) }],
+ [3000, function() { key("F") }],
+ [800, function() { var rows = mangaDetail.optionRows.map(function(r) { return r.kind + ":" + r.id }), t = rows.indexOf("display:number"); while (mangaDetail.optionsCursor !== t) key(mangaDetail.optionsCursor < t ? "j" : "k"); key("Enter") }],
+ [1200, function() { log("display", mangaDetail.prefs.chapterDisplay); key("Esc") }],
+ [1200, function() { key("i") }],
+ [800, function() { find(mangaDetail, function(i) { return i.cursorPosition !== undefined && i.activeFocus }).text = "3"; key("Enter") }],
+ [2500, function() { log("interval", mangaDetail.note); grab("interval"); key("e") }],
+ [800, function() { find(mangaDetail, function(i) { return i.cursorPosition !== undefined && i.activeFocus }).text = "<an image path>"; key("Enter") }],
+ [2500, function() { log("cover", mangaDetail.note); key("E") }],
+ [2500, function() { log("reset", mangaDetail.note); done() }]
+]
+```
+It logged `display "number"`, "Interval saved", "Cover set", "Cover reset to the source's"; `manga.get` read `fetchInterval` -3 with `nextUpdate` 3 days ahead and `thumbnailUrl` back to `/api/cover/<id>`; the capture showed "Next update expected 2026-12-15   every 3 days, set by you" and "Chapter 3" rows.
+
 ## Gotchas
+- `optionRows` ids repeat across kinds (`sort:number`, `display:number`): match `kind` and `id`.
 - `grab()` saves asynchronously; a `done()` in the same step quits before the file is written.
 - `chapter.update` stamps `lastReadAt` whenever the body carries `lastPageRead` and no `isRead: false`, which puts the chapter in History. So `u` resets only chapters with a page read; a mark read never sends `lastPageRead`.
 - Core does not clamp `lastPageRead` to the page count, so a seed needs no page fetch.

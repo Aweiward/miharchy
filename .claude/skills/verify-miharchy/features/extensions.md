@@ -5,6 +5,7 @@ Browse (key `4`), then `Tab`: the extension repos and the extensions, grouped Up
 ## Sub-features
 - List (scope `extensions`): `Enter` installs an available extension and opens an installed one's details; `u` updates the row's extension; `U` updates every installed extension with an update in one `extension.updateAll` (Mihon's Update all; the hint shows it only while there is one); `x x` uninstalls or removes a repo; `a` adds a repo by URL; `/` filters; `l` toggles languages; `r` refreshes.
 - Details (scope `extension`, Mihon's extension details): name, version, language, content warning, package name, then the extension's sources (`sources` of its row in `extension.list`). `j`/`k` move, `Enter` or `S` opens a source's settings when it has some (`isConfigurable`), `u` updates, `x x` uninstalls and closes the details, `Esc` goes back to the list.
+- Core writes the pending updates to global meta `miharchy.extensionUpdates` on each `extension.list` and a daily repo read; the bar mark notifies about each new `pkgName@version` (README, the mark).
 - A source's settings from the details are Browse's settings panel (`browseView.panel`, scope `source-settings`): BrowseView stays visible over the Extensions screen while its panel is open. `Esc` returns to the details.
 
 ## How to get to it (user POV)

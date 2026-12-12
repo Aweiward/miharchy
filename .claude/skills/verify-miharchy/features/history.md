@@ -6,6 +6,8 @@ The History view (key `3`): one entry per manga, its last opened chapter, newest
 - `Enter` resumes the entry's chapter in the reader; `r` reloads.
 - `x x` hides one entry (manga meta `miharchy.historyHiddenAt`), `X X` hides all (global meta `miharchy.historyClearedAt`). Read state stays: the hide writes only those metas, and core's `history.list` still lists the chapters. Up next reads the same cutoffs (`peek.md`): a hidden manga counts as not started.
 - `c` opens the reading card (`reading-card.md`).
+- `s` opens Statistics (`stats.md`).
+- Chapter names follow the display mode (`manga.md`): manga meta `miharchy.chapterDisplay`, then global, then the source title.
 - `/` searches: the field filters by manga title as it types, ignoring case (Mihon's `HistoryScreen` search). `Enter` keeps the search and closes the field, `Esc` in the field clears it. Outside the field `Esc` clears a kept search, and with none it quits. The search does not persist. `X X` still clears the whole history, not only what the search shows.
 
 ## How to get to it (user POV)

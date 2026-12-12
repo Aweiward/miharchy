@@ -10,7 +10,8 @@ Browse (key `4`): installed sources, a source's popular/latest/search lists, the
 - Global search (`/` on Sources, screen `global`): one row per enabled source, pinned sources first (Mihon's `SearchViewModel`). `p` searches the pinned sources only, or every source again (for the window's life, as Mihon keeps it per screen; Mihon starts on pinned only, Miharchy on every source since no one has pins yet). `F` shows only the sources that finished with results, or every source again (global meta `miharchy.globalSearchHasResults`, as Mihon keeps `globalSearchFilterState`); `hjkl` and Enter walk the rows shown (`browseView.globalShown`). The filters on show at the right of the query line.
 - Source filters (`F` on a source, scope `source-filters`): `j`/`k` move, `Enter`/`Space` toggles a checkbox, cycles a tri-state, opens a group, select or sort, picks an option, or opens the text field; `a` applies, `x` resets, `Esc`/`F` closes. Applying always runs `source.search` (core passes filters only there), keeping the query of a search already showing. Panels live in `browseView.filterPanels` per source id for the window's life.
 - Source settings (`S` on the sources screen or a source, only when `isConfigurable`, scope `source-settings`): each change saves at once with `source.setSetting`; closing it over a source reloads the listing.
-- Detail overlay: `a` add/remove library, `c` categories, `t` tracking, `M` migrate, `Enter` read.
+- Detail overlay: `a` add/remove library, `c` categories, `t` tracking, `M` migrate, `Enter` read; `i` fetch interval and `e`/`E`/`S`/`C` cover (`manga.md`).
+- Open in WebView (#98, `W` on Sources or a source with a `baseUrl`, command `source.webview`): runs `$HOME/.local/share/miharchy/native/miharchy-webview <baseUrl>` (built by Setup's "WebView login" step; needs `qt6-webengine` and `cmake`), reads the one JSON line it prints on close (`{url, userAgent, cookies}`) and sends `source.setCookies`; core keeps cookies of the site's registrable domain. `browseView.webviewNote` says the outcome. A verify run's `HOME` is `$RUN/home`, so a stub helper there stands in for the real Qt WebEngine window. Run on 2026-12-12 on MangaDex (EN): without a helper the note read "Open in WebView needs the WebView helper. Build it with the Setup step \"WebView login\"."; with a stub that logs its argument and echoes one `.mangadex.org` cookie it read "Saved 1 cookies for MangaDex (EN)." and the stub got `https://mangadex.org`. Core has no route that lists cookies; `window/tests/webview.test.js` pins the parsing.
 
 ## How to get to it (user POV)
 Press `4`, pick a source with `j`/`k`, `Enter`.
@@ -43,7 +44,7 @@ A text row: `key("Enter")` on it, then `keyRoot.Window.window.activeFocusItem.te
 
 ## Gotchas
 - Setting `sourceCursor` directly is the one allowed setter (picking a row by name); navigation keys are tested elsewhere.
-- Cloudflare sources need FlareSolverr; without it the grid shows "This source needs FlareSolverr".
+- A Cloudflare source shows "This source sits behind Cloudflare" (press `W`, or turn FlareSolverr on); a login source "This source needs a WebView" (`Model.BLOCKED`).
 - A manga opened from a source refreshes from the source once (network).
 - `grab()` is asynchronous: a key sent in the same step can land before the capture. Grab in a step of its own.
 - A filter change addresses the server's full list by position, headers and separators included; a wrong kind at a position fails with "Expected ... state change at position N".
