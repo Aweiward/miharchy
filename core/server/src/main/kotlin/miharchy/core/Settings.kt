@@ -140,7 +140,32 @@ class Settings(
         "cache.clear" to { _ -> buildJsonObject { put("freed", clearCovers()) } },
         // Settings' storage rows (#385): the window cannot know core's data folder, so core measures it.
         "storage.get" to { _ -> storage() },
+        // Mihon's "Data and storage" (#450).
+        "database.clear" to { _ -> buildJsonObject { put("deleted", clearDatabase()) } },
+        "readingModes.reset" to { _ ->
+            buildJsonObject { put("reset", db.run { c -> c.transaction { c.update("DELETE FROM metas WHERE scope = 'manga' AND key = 'miharchy.readingMode'") } }) }
+        },
     )
+
+    /**
+     * Mihon's "Clear database": deletes the manga outside the library that have no read history, with their chapters
+     * (the schema cascades) and metas, and answers how many. A manga with read, bookmarked or partly read chapters, a
+     * download, a queued download, a track or a custom cover stays.
+     */
+    private suspend fun clearDatabase(): Int = db.run { c ->
+        c.transaction {
+            // A stat per candidate, on the database thread, so nothing changes between the check and the delete.
+            val gone = c.query(
+                """SELECT id FROM manga WHERE user_favorite_at IS NULL
+                   AND id NOT IN (SELECT manga_id FROM history)
+                   AND id NOT IN (SELECT manga_id FROM chapter WHERE user_read = 1 OR user_bookmark = 1 OR user_last_page_read > 0 OR download_path IS NOT NULL)
+                   AND id NOT IN (SELECT ch.manga_id FROM download_queue q JOIN chapter ch ON ch.id = q.chapter_id)
+                   AND id NOT IN (SELECT manga_id FROM manga_track)""",
+            ) { it.getLong(1) }.filterNot { Files.exists(customCover(covers, it)) }
+            c.update("DELETE FROM metas WHERE scope = 'manga' AND ${among("owner")}", idList(gone))
+            c.update("DELETE FROM manga WHERE ${among("id")}", idList(gone))
+        }
+    }
 
     /**
      * `{ settings: { key: value } }`, some or all keys; all are checked before any is stored. A `downloadsPath` that names another

@@ -12,10 +12,11 @@ import "Storage.js" as Storage
 import "Trackers.js" as Trackers
 
 // The Settings view: one row per Settings.ROWS entry, the cache clear (row
-// Settings.ROWS.length) under the storage sizes, then one per tracker the
-// server offers. Its edit fields send every key to `key` first, so the
-// window's one dispatcher decides what Esc and Enter do. The tracker rows
-// talk to the server themselves; Trackers.js decides.
+// Settings.ROWS.length) under the storage sizes, one per Storage.ACTIONS
+// entry, then one per tracker the server offers (from trackerStart). Its
+// edit fields send every key to `key` first, so the window's one
+// dispatcher decides what Esc and Enter do. The tracker rows talk to the
+// server themselves; Trackers.js decides.
 Item {
   id: view
 
@@ -52,6 +53,14 @@ Item {
   property string storageNote: ""
   property bool clearing: false
   property bool measuring: false
+  // The data actions (#450): the one a first Enter armed (-1 none), the one
+  // running (-1 none), and each one's last outcome.
+  property int armedAction: -1
+  property int runningAction: -1
+  property var actionNotes: Storage.ACTIONS.map(function() { return "" })
+  readonly property int trackerStart: Settings.ROWS.length + 1 + Storage.ACTIONS.length
+  // Any move, or leaving the view, drops an armed action.
+  onCursorChanged: armedAction = -1
   // A string, so a settings load that keeps the folder measures nothing.
   readonly property string downloadsPath: values.downloadsPath || ""
 
@@ -82,6 +91,7 @@ Item {
   }
 
   onVisibleChanged: if (visible) {
+    armedAction = -1
     healthWanted()
     checkWanted()
     loadTrackers()
@@ -162,6 +172,23 @@ Item {
       view.clearing = false
       view.storageNote = reply.state === "ok" ? "Freed " + Storage.format(reply.data.freed) : reply.message || Model.problem(reply, view.configPath).title
       view.measure()
+    })
+  }
+
+  function runAction(i) {
+    if (!config || runningAction !== -1) return
+    var p = Storage.press(i, armedAction)
+    armedAction = p.armed
+    if (!p.run) return
+    runningAction = i
+    var notes = actionNotes.slice()
+    notes[i] = ""
+    actionNotes = notes
+    send(Storage.ACTIONS[i].payload, function(reply) {
+      view.runningAction = -1
+      var after = view.actionNotes.slice()
+      after[i] = Storage.outcome(i, reply) || reply.message || Model.problem(reply, view.configPath).title
+      view.actionNotes = after
     })
   }
 
@@ -385,6 +412,70 @@ Item {
       }
 
       Column {
+        width: Math.min(parent.width, view.theme.fontSize * 60)
+
+        Text {
+          textFormat: Text.PlainText
+          leftPadding: view.theme.fontSize * 0.75
+          bottomPadding: view.theme.fontSize * 0.5
+          text: "Data"
+          color: view.theme.accent
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+        }
+
+        Repeater {
+          model: Storage.ACTIONS
+
+          Rectangle {
+            id: action
+            required property var modelData
+            required property int index
+            readonly property int row: Settings.ROWS.length + 1 + index
+            readonly property bool current: view.cursor === row
+            readonly property bool armed: view.armedAction === index
+            width: parent.width
+            height: view.theme.fontSize * 2.4
+            color: current ? view.theme.selected : "transparent"
+            onCurrentChanged: if (current) view.reveal(action)
+
+            MouseArea {
+              anchors.fill: parent
+              onClicked: view.point(action.row, false)
+              onDoubleClicked: view.point(action.row, true)
+            }
+
+            Text {
+              id: actionLabel
+              textFormat: Text.PlainText
+              anchors.left: parent.left
+              anchors.leftMargin: view.theme.fontSize * 0.75
+              anchors.verticalCenter: parent.verticalCenter
+              text: action.modelData.label
+              color: action.current ? view.theme.selectedText : view.theme.foreground
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSize
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.left: actionLabel.right
+              anchors.leftMargin: view.theme.fontSize * 2
+              anchors.right: parent.right
+              anchors.rightMargin: view.theme.fontSize * 0.75
+              anchors.verticalCenter: parent.verticalCenter
+              horizontalAlignment: Text.AlignRight
+              elide: Text.ElideLeft
+              text: action.armed ? action.modelData.armed : view.runningAction === action.index ? "running" : view.actionNotes[action.index] || ""
+              color: action.armed ? view.theme.urgent : action.current ? view.theme.selectedText : view.theme.muted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSize
+            }
+          }
+        }
+      }
+
+      Column {
         id: trackerRows
         width: Math.min(parent.width, view.theme.fontSize * 60)
 
@@ -405,7 +496,7 @@ Item {
             id: tracker
             required property var modelData
             required property int index
-            readonly property bool current: index + Settings.ROWS.length + 1 === view.cursor
+            readonly property bool current: index + view.trackerStart === view.cursor
             width: parent.width
             height: view.theme.fontSize * 2.4
             color: current ? view.theme.selected : "transparent"
@@ -413,8 +504,8 @@ Item {
 
             MouseArea {
               anchors.fill: parent
-              onClicked: view.point(tracker.index + Settings.ROWS.length + 1, false)
-              onDoubleClicked: view.point(tracker.index + Settings.ROWS.length + 1, true)
+              onClicked: view.point(tracker.index + view.trackerStart, false)
+              onDoubleClicked: view.point(tracker.index + view.trackerStart, true)
             }
 
             Text {

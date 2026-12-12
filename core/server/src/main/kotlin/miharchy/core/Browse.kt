@@ -120,6 +120,7 @@ class Browse(
         "manga.refresh" to { input -> refresh(input.id("id"), manual = true) },
         "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
         "manga.resetCover" to { input -> resetCover(input.id("id")) },
+        "covers.refresh" to { _ -> refreshCovers() },
         // By manga (mangaIds) or by chapter (ids), as Downloads.autoDeleteQuery asks. unread and since (upload time in ms)
         // narrow it, so the bar mark's poll reads only the recent unread chapters (#386).
         "chapter.list" to { input ->
@@ -483,13 +484,16 @@ class Browse(
         return Image(bytes, sniff(bytes))
     }
 
-    /** The original cover's file: the custom cover when one is set, else the source's; a cover not on disk is fetched and written first. */
-    private suspend fun coverFile(id: Long): Path {
-        customCover(covers, id).let { if (withContext(Dispatchers.IO) { Files.isRegularFile(it) }) return it }
+    /**
+     * The original cover's file: the custom cover when one is set, else the source's; a cover not on disk is fetched and written first.
+     * [fresh] fetches the source's cover again even when it is on disk, and leaves a custom cover alone; the old file stays until the new one is in.
+     */
+    private suspend fun coverFile(id: Long, fresh: Boolean = false): Path {
+        if (!fresh) customCover(covers, id).let { if (withContext(Dispatchers.IO) { Files.isRegularFile(it) }) return it }
         val row = db.run { c -> row(c, id) }
         val url = row.fields.s("thumbnailUrl") ?: throw ApiError(Kind.notFound, "Manga $id has no cover.")
         val file = covers.resolve("$id-${sha1(url).take(16)}")
-        if (withContext(Dispatchers.IO) { Files.exists(file) }) return file
+        if (!fresh && withContext(Dispatchers.IO) { Files.exists(file) }) return file
         val image = if (row.source.toString() == LOCAL_SOURCE) {
             val bytes = try { local.image(url) } catch (e: ApiError) { local.coverOf(row.fields.s("url").orEmpty())?.let { local.image(it) } ?: throw e }
             Image(bytes, sniff(bytes))
@@ -578,6 +582,28 @@ class Browse(
         }
         makeGrid(id)
         return buildJsonObject { put("manga", detail(id)) }
+    }
+
+    /**
+     * Mihon's "Refresh library covers" (#450): fetches every library manga's source cover again and remakes its grid file, and
+     * answers `{ refreshed, failed }`. Downloads and custom covers stay; a cover that fails to fetch keeps its old file.
+     */
+    private suspend fun refreshCovers(): JsonObject {
+        val ids = db.run { c -> c.query("SELECT id FROM manga WHERE user_favorite_at IS NOT NULL AND remote_cover IS NOT NULL ORDER BY id") { it.getLong(1) } }
+        var refreshed = 0
+        // ponytail: one cover at a time; fetch per source in parallel, as the library update does, if a big library waits too long.
+        for (id in ids) {
+            try {
+                coverFile(id, fresh = true)
+                refreshed++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                continue
+            }
+            makeGrid(id)
+        }
+        return buildJsonObject { put("refreshed", refreshed); put("failed", ids.size - refreshed) }
     }
 
     /** Drops the custom cover, so the source's shows again, with its grid file. */

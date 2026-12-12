@@ -153,6 +153,59 @@ class SettingsTest {
         }
     }
 
+    @Test fun `clearing the database deletes only unread manga outside the library, and a second clear deletes nothing`() = runBlocking {
+        Database(work.resolve("core.db")).use { db ->
+            val covers = Files.createDirectories(work.resolve("covers"))
+            val routes = Settings(db, covers).routes
+            assertEquals(0, routes.call("database.clear").getValue("deleted").jsonPrimitive.int, "an empty database")
+            db.run { c ->
+                // 1 library; 2 stale; 3 read; 4 history; 5 downloaded; 6 queued; 7 tracked; 8 custom cover; 9 stale, no chapters; 10 bookmark; 11 part read.
+                c.update("INSERT INTO manga (id, source_id, remote_url, remote_title, user_favorite_at) VALUES (1, 1, '/1', 'Lib', 1)")
+                for (id in 2..11) c.update("INSERT INTO manga (id, source_id, remote_url, remote_title) VALUES (?, 1, ?, 'M')", id, "/$id")
+                for (id in listOf(1, 2, 3, 4, 5, 6, 7, 8, 10, 11)) {
+                    c.update("INSERT INTO chapter (id, manga_id, remote_url, remote_name, remote_chapter_number, remote_order, state_date_fetch) VALUES (?, ?, '/c', 'C', 1, 0, 0)", id * 10, id)
+                }
+                c.update("UPDATE chapter SET user_read = 1 WHERE id = 30")
+                c.update("INSERT INTO history (manga_id, chapter_id, read_at) VALUES (4, 40, 5)")
+                c.update("UPDATE chapter SET download_path = 'S/M/c.cbz' WHERE id = 50")
+                c.update("INSERT INTO download_queue (chapter_id, position) VALUES (60, 0)")
+                c.update("INSERT INTO manga_track (manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, total_chapters, status, score) VALUES (7, 1, 1, '', 'T', 0, 0, 0, 0)")
+                c.update("UPDATE chapter SET user_bookmark = 1 WHERE id = 100")
+                c.update("UPDATE chapter SET user_last_page_read = 3 WHERE id = 110")
+                c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('manga', 2, 'miharchy.notes', 'x'), ('manga', 3, 'miharchy.notes', 'y'), ('global', 0, 'miharchy.k', 'v')")
+            }
+            Files.createDirectories(covers.resolve(CUSTOM)).resolve("8").writeBytes(ByteArray(10))
+
+            assertEquals(2, routes.call("database.clear").getValue("deleted").jsonPrimitive.int)
+            db.run { c ->
+                assertEquals(listOf(1L, 3, 4, 5, 6, 7, 8, 10, 11), c.query("SELECT id FROM manga ORDER BY id") { it.getLong(1) })
+                assertEquals(0, c.query("SELECT count(*) FROM chapter WHERE manga_id = 2") { it.getInt(1) }.single(), "its chapters go with it")
+                assertEquals(listOf("3", "0"), c.query("SELECT owner FROM metas ORDER BY scope DESC, owner") { it.getString(1) }, "its metas go; the others stay")
+                assertEquals(1, c.query("SELECT count(*) FROM download_queue") { it.getInt(1) }.single())
+            }
+            assertTrue(customCover(covers, 8).exists())
+            assertEquals(0, routes.call("database.clear").getValue("deleted").jsonPrimitive.int, "a second clear")
+        }
+    }
+
+    @Test fun `resetting the reader settings drops every manga's reading mode and nothing else`() = runBlocking {
+        Database(work.resolve("core.db")).use { db ->
+            val routes = Settings(db, work.resolve("covers")).routes
+            assertEquals(0, routes.call("readingModes.reset").getValue("reset").jsonPrimitive.int, "nothing to reset")
+            db.run { c ->
+                c.update(
+                    """INSERT INTO metas (scope, owner, key, value) VALUES ('manga', 1, 'miharchy.readingMode', 'webtoon'),
+                       ('manga', 2, 'miharchy.readingMode', 'paged-rtl'), ('manga', 1, 'miharchy.notes', 'n'), ('global', 0, 'miharchy.readingMode', 'paged-ltr')""",
+                )
+            }
+            assertEquals(2, routes.call("readingModes.reset").getValue("reset").jsonPrimitive.int)
+            db.run { c ->
+                assertEquals(listOf("global miharchy.readingMode", "manga miharchy.notes"), c.query("SELECT scope || ' ' || key FROM metas ORDER BY scope") { it.getString(1) }, "the global default and other metas stay")
+            }
+            assertEquals(0, routes.call("readingModes.reset").getValue("reset").jsonPrimitive.int, "a second reset")
+        }
+    }
+
     @Test fun `a backup is due at each slot, catches up a missed one, and keeps the next on time`() {
         val midnight = LocalTime.of(0, 0)
         val evening = LocalTime.of(21, 0)

@@ -127,6 +127,39 @@ class CoverTest {
     }
 
     @Test
+    fun refreshingLibraryCoversFetchesTheSourceCoverAgainAndKeepsCustomCoversAndDownloads() = withCore { browse, library, id ->
+        browse.images.getValue("cover")(listOf("$id", "512"))
+        val (_, grid) = listed(library)
+        assertTrue(colorOf(grid!!.readBytes()).isRed())
+        val download = work.resolve("downloads/Local/Alpha/c.cbz").also { it.parent.createDirectories(); it.writeBytes(ByteArray(7)) }
+
+        // The source's cover changes on disk, but its stored URL does not: only a refresh fetches it again.
+        root.resolve("Alpha/cover.jpg").writeBytes(image(Color.BLUE, "jpeg"))
+        assertTrue(colorOf(browse.coverBytes(id)).isRed(), "the cached cover")
+        val reply = browse.routes.call("covers.refresh")
+        assertEquals(1L, reply["refreshed"]!!.jsonPrimitive.long)
+        assertEquals(0L, reply["failed"]!!.jsonPrimitive.long)
+        assertTrue(colorOf(browse.coverBytes(id)).isBlue())
+        val (_, fresh) = listed(library)
+        assertTrue(fresh!!.exists() && colorOf(fresh.readBytes()).isBlue(), "the grid file is made again")
+        assertContentEquals(ByteArray(7), download.readBytes(), "downloads stay")
+
+        // A custom cover stays what the manga shows.
+        val picked = work.resolve("picked.png").also { it.writeBytes(image(Color.GREEN, "png")) }
+        browse.routes.call("manga.setCover", idBody(id, picked.toString()))
+        assertEquals(1L, browse.routes.call("covers.refresh")["refreshed"]!!.jsonPrimitive.long, "a second refresh")
+        assertTrue(customCover(covers, id).exists())
+        assertContentEquals(image(Color.GREEN, "png"), browse.coverBytes(id))
+
+        // A cover that fails to fetch keeps its old file.
+        browse.routes.call("manga.resetCover", idBody(id))
+        Files.delete(root.resolve("Alpha/cover.jpg"))
+        Files.delete(root.resolve("Alpha/Chapter 1/1.png"))
+        assertEquals(1L, browse.routes.call("covers.refresh")["failed"]!!.jsonPrimitive.long)
+        assertTrue(colorOf(browse.coverBytes(id)).isBlue())
+    }
+
+    @Test
     fun aFileThatIsNoImageIsRefusedAndTheCoverStays() = withCore { browse, library, id ->
         val before = listed(library)
         val text = work.resolve("notes.txt").also { Files.writeString(it, "not an image") }

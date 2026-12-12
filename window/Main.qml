@@ -726,16 +726,20 @@ Scope {
         break
       case "settings.up":
       case "settings.down":
-        settingsCursor = Commands.moveCursor(settingsCursor, id === "settings.up" ? -1 : 1, Settings.ROWS.length + 1 + settingsView.trackers.list.length)
+        settingsCursor = Commands.moveCursor(settingsCursor, id === "settings.up" ? -1 : 1, settingsView.trackerStart + settingsView.trackers.list.length)
         break
       case "settings.activate":
-        // After the rows: the cache clear, then the trackers.
+        // After the rows: the cache clear, the data actions, then the trackers.
         if (settingsCursor === Settings.ROWS.length) {
           settingsView.clearCache()
           break
         }
+        if (settingsCursor >= settingsView.trackerStart) {
+          settingsView.startLogin(settingsCursor - settingsView.trackerStart)
+          break
+        }
         if (settingsCursor > Settings.ROWS.length) {
-          settingsView.startLogin(settingsCursor - Settings.ROWS.length - 1)
+          settingsView.runAction(settingsCursor - Settings.ROWS.length - 1)
           break
         }
         var srow = Settings.ROWS[settingsCursor]
