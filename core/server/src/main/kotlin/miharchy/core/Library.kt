@@ -45,7 +45,36 @@ class Library(
         "history.list" to { input -> history(input) },
         "upNext.list" to { input -> upNext(input) },
         "upcoming.list" to { _ -> db.read { c -> upcoming(c, java.time.ZonedDateTime.now()) } },
+        "stats.get" to { _ -> db.read(::stats) },
     )
+
+    /**
+     * Mihon's statistics overview (#451), over library manga only, except `readDuration`: all of History, as Mihon's
+     * `getTotalReadDuration`, in ms. `completedCount`: Mihon's COMPLETED status with no unread chapter.
+     * `meanScore`: each scored manga's mean 10-point score, then their mean, as Mihon's `getTrackMeanScore`; a score
+     * of 0 is unscored and left out, and no scored manga is null. Incognito reads write no history and no read state,
+     * so they never reach these numbers.
+     */
+    internal fun stats(c: Connection): JsonObject {
+        val counts = c.query(
+            """SELECT count(*), coalesce(sum(m.remote_status = 2 AND coalesce(ch.unread, 0) = 0), 0), coalesce(sum(ch.read), 0), coalesce(sum(ch.disk), 0)
+               FROM manga m LEFT JOIN (SELECT manga_id, sum(user_read = 0) AS unread, sum(user_read = 1) AS read, count(download_path) AS disk
+                                       FROM chapter GROUP BY manga_id) ch ON ch.manga_id = m.id
+               WHERE m.user_favorite_at IS NOT NULL""",
+        ) { r -> List(4) { r.getInt(it + 1) } }.single()
+        val tracks = c.query(
+            "SELECT t.manga_id, t.tracker_id, t.score FROM manga_track t JOIN manga m ON m.id = t.manga_id WHERE m.user_favorite_at IS NOT NULL",
+        ) { r -> Triple(r.getLong(1), r.getLong(2), r.getDouble(3)) }
+        val means = tracks.filter { it.third > 0 }.groupBy { it.first }
+            .map { (_, ts) -> ts.map { tenPoint(it.second, it.third) }.average() }.filter { it.isFinite() }
+        return buildJsonObject {
+            put("libraryCount", counts[0]); put("completedCount", counts[1])
+            put("readCount", counts[2]); put("downloadCount", counts[3])
+            put("trackedCount", tracks.map { it.first }.distinct().size)
+            put("meanScore", if (means.isEmpty()) null else means.average())
+            put("readDuration", c.query("SELECT coalesce(sum(read_duration), 0) FROM history") { it.getLong(1) }.single())
+        }
+    }
 
     /**
      * Mihon's Upcoming (#446), `{ mangas, leftOutCount }`: the library manga still publishing (ONGOING or

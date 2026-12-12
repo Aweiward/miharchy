@@ -7,7 +7,7 @@ const L = require("./load")("Library.js");
 // The window with nothing open, on the Library; each change(s) opens one thing.
 const state = (...changes) => {
   const s = {
-    trackAsk: null, readingCard: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
+    trackAsk: null, readingCard: { open: false }, stats: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
     restoreView: { open: false, editing: false, restore: { step: "confirm" } },
     syncView: { open: false, sync: { state: "done" }, healthMode: false }, downloadsView: { open: false },
     reader: { open: false, panelOpen: false, editing: false },
@@ -46,6 +46,8 @@ test("the top open overlay gives the scope, in stack order", () => {
   const cases = [
     [[trackAsk, card], "track-ask"],
     [[card, next], "reading-card"],
+    [[card, set("stats.open", true)], "reading-card"],
+    [[set("stats.open", true), next], "stats"],
     [[next, downloads], "next-chapters"],
     [[restore("running"), sync, next], "restore-running"],
     [[sync, next], "sync"],
@@ -141,7 +143,7 @@ test("every overlay or screen scope in Commands.js is one the stack returns", ()
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];
   const states = [
-    [trackAsk], [card], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
+    [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
     [track], [track, set("trackPanel.picking", true)],
     ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
     ...views.map((v) => [set("view", v)]),

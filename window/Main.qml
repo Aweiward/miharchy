@@ -48,7 +48,7 @@ Scope {
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
   // The top overlay's scope, editing prefix and hint (Overlays.js).
-  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
+  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
   property var settingsState: Settings.initial()
   // The folder core's local source reads (settings.get and settings.set), for Browse's empty-listing notice.
@@ -218,6 +218,7 @@ Scope {
     mangaDetail.close()
     downloadsView.open = false
     readingCard.open = false
+    stats.open = false
   }
 
   // The mark's update rows land here, through the launcher's open-chapter.
@@ -649,6 +650,10 @@ Scope {
     }
     if (id.indexOf("readingCard.") === 0) {
       readingCard.run(id)
+      return
+    }
+    if (id.indexOf("stats.") === 0) {
+      stats.run(id)
       return
     }
     if (id === "history.clearSearch" && !historyView.query) {
@@ -1246,6 +1251,15 @@ Scope {
         onKey: function(event) { event.accepted = root.handleKey(event) }
         onEditEnded: keyRoot.forceActiveFocus()
         onRestored: root.reloadAfterImport()
+      }
+
+      StatsView {
+        id: stats
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        configPath: root.configPath
+        onKey: function(event) { root.handleKey(event) }
       }
 
       ReadingCard {

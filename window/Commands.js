@@ -55,6 +55,7 @@ var commands = [
   { id: "migrate.batch", title: "Migrate a source", keys: [] },
   { id: "nextChapters.upNext", title: "Download next chapters of Up next", keys: [] },
   { id: "readingCard.open", title: "Reading card", keys: [] },
+  { id: "stats.open", title: "Statistics", keys: [] },
   // Mihon's random entry: a manga from the Library's shown tab, as filtered.
   { id: "library.random", title: "Open a random manga", keys: [] },
   // Before library.reload and window.quit: on these screens r and Esc mean
@@ -139,6 +140,9 @@ var commands = [
   { id: "readingCard.save", title: "Save the reading card", keys: ["S"], view: "reading-card", hidden: true },
   { id: "readingCard.copy", title: "Copy the reading card", keys: ["Y"], view: "reading-card", hidden: true },
   { id: "readingCard.covers", title: "Hide or show the covers", keys: ["h"], view: "reading-card", hidden: true },
+  { id: "stats.open", title: "Statistics", keys: ["s"], view: "history", hidden: true },
+  { id: "stats.close", title: "Close the statistics", keys: ["Esc", "Backspace", "q", "s"], view: "stats", hidden: true },
+  { id: "stats.reload", title: "Count again", keys: ["r"], view: "stats", hidden: true },
   { id: "library.reload", title: "Reload library", keys: ["r"] },
   { id: "window.quit", title: "Quit", keys: ["q", "Esc"] },
   // Q, as q quits: quits, then starts a window on the code now on disk.

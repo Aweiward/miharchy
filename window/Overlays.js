@@ -22,6 +22,8 @@ var ROWS = [
     hint: function() { return "y update   n keep" } },
   { open: function(s) { return s.readingCard.open },
     scope: function() { return "reading-card" } },
+  { open: function(s) { return s.stats.open },
+    scope: function() { return "stats" } },
   { open: function(s) { return s.restoreView.open },
     scope: function(s) { return "restore-" + s.restoreView.restore.step },
     hint: function() { return "" } },
