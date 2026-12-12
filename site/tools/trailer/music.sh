@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Cuts the trailer's 32.8 s music edit from "Zambolino - Machine.mp3" (repo root, never committed)
+# Cuts the trailer's 31.3 s music edit from "Zambolino - Machine.mp3" (repo root, never committed)
 # and normalizes it to -14 LUFS integrated. It masters to -1.5 dBTP so the AAC encode stays under -1 dBTP. Writes assets/music.wav (gitignored).
 #
 # Track: 102.3 BPM, one bar = 2.346 s. Each cut sits on a measured downbeat:
 #   A  5.21 –  9.91  intro, 2 bars                 -> trailer  0.00 –  4.70
 #   B  9.91 – 19.32  kick groove, 4 bars           -> trailer  4.70 – 14.11
 #   C 63.88 – 75.64  breakdown bar, drop at 66.25  -> trailer 14.11 – 25.87 (drop at 16.47)
-#   D 99.03 –106.00  last full bar, outro, tail    -> trailer 25.87 – 32.84 (outro hit at 28.36)
+#   D 99.03 –104.36  last full bar, outro hit, short tail -> trailer 25.87 – 31.20 (outro hit at 28.36)
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 src=${1:-"$here/../../../Zambolino - Machine.mp3"}
@@ -17,7 +17,7 @@ cut='
 [0:a]atrim=5.21:9.91,asetpts=N/SR/TB,afade=t=in:d=0.01,afade=t=out:st=4.685:d=0.015[a];
 [0:a]atrim=9.91:19.32,asetpts=N/SR/TB,afade=t=in:d=0.005,afade=t=out:st=9.395:d=0.015[b];
 [0:a]atrim=63.88:75.64,asetpts=N/SR/TB,afade=t=in:d=0.005,afade=t=out:st=11.745:d=0.015[c];
-[0:a]atrim=99.03:106.00,asetpts=N/SR/TB,afade=t=in:d=0.005,afade=t=out:st=5.2:d=1.77[d];
+[0:a]atrim=99.03:104.36,asetpts=N/SR/TB,afade=t=in:d=0.005,afade=t=out:st=4.03:d=1.3[d];
 [a][b][c][d]concat=n=4:v=0:a=1,aresample=48000[m]'
 
 # Pass 1: measure. Pass 2: linear loudnorm to the target.

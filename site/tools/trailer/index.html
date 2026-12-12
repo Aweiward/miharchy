@@ -78,7 +78,7 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
 .arrow kbd { font-size: 30px; text-shadow: none; }
 
 /* Install. */
-.term { position: absolute; left: 160px; right: 160px; top: 520px; background: var(--bg-darker); border: 1px solid var(--line); border-left: 8px solid var(--red); padding: 40px 44px; font: 400 38px/1.4 var(--mono); white-space: nowrap; }
+.term { position: absolute; left: 160px; right: 160px; top: 520px; background: var(--bg-darker); border: 1px solid var(--line); border-left: 8px solid var(--red); padding: 40px 44px; font: 400 33px/1.4 var(--mono); white-space: nowrap; }
 .term .p { color: var(--red); font-weight: 800; }
 .cursor { display: inline-block; width: 22px; height: 44px; background: var(--fg); vertical-align: -8px; margin-left: 4px; }
 .install-h { position: absolute; left: 160px; top: 300px; display: flex; flex-direction: column; }
@@ -118,12 +118,12 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
 </style>
 </head>
 <body>
-<div id="root" data-composition-id="main" data-start="0" data-width="1920" data-height="1080" data-duration="33">
+<div id="root" data-composition-id="main" data-start="0" data-width="1920" data-height="1080" data-duration="31.3">
 
-  <audio id="music" src="assets/music.wav" data-start="0" data-duration="32.84" data-track-index="9"></audio>
+  <audio id="music" src="assets/music.wav" data-start="0" data-duration="31.3" data-track-index="9"></audio>
 
   <!-- Backdrop under every scene. -->
-  <div id="bg" class="clip" data-start="0" data-duration="33" data-track-index="0">
+  <div id="bg" class="clip" data-start="0" data-duration="31.3" data-track-index="0">
     <div class="dots"></div>
     <div class="kanji" id="kanji">漫画</div>
   </div>
@@ -180,8 +180,8 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
       <h2><span class="mask"><span class="ln">Paged.</span></span><span class="mask"><span class="ln"><em>Webtoon.</em></span></span></h2>
       <p class="sub">Tall images split into parts.</p>
     </div>
-    <figure class="shot" id="s5-paged" style="left:740px;top:150px;width:880px;height:550px"><img src="assets/img/reader-paged.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> PAGED</span></figure>
-    <figure class="shot" id="s5-strip" style="left:1000px;top:380px;width:820px;height:512px"><img src="assets/img/reader-webtoon.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> WEBTOON</span></figure>
+    <figure class="shot" id="s5-paged" style="left:740px;top:150px;width:800px;height:500px"><img src="assets/img/reader-paged.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> PAGED</span></figure>
+    <figure class="shot" id="s5-strip" style="left:940px;top:380px;width:820px;height:512px"><img src="assets/img/reader-webtoon.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> WEBTOON</span></figure>
   </section>
 
   <!-- S6 14.11 breakdown. -->
@@ -189,7 +189,7 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
     <div class="big">
       <span class="mask"><span class="ln" id="s6-a">Know when</span></span>
       <span class="mask"><span class="ln" id="s6-b">the next chapter</span></span>
-      <span class="mask"><span class="ln" id="s6-c"><em>lands.</em></span></span>
+      <span class="mask"><span class="ln" id="s6-c">lands<em>.</em></span></span>
     </div>
   </section>
 
@@ -197,7 +197,7 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
   <section id="s7" class="clip" data-start="16.47" data-duration="2.35" data-track-index="1">
     <div class="copy">
       <p class="chip">04 · Updates</p>
-      <h2><span class="mask"><span class="ln"><em>Upcoming</em> &amp;</span></span><span class="mask"><span class="ln">smart updates.</span></span></h2>
+      <h2 style="font-size:66px;line-height:1.12"><span class="mask"><span class="ln"><em>Upcoming</em> &amp;</span></span><span class="mask"><span class="ln">smart updates.</span></span></h2>
       <p class="sub"><kbd>c</kbd> shows what is due, by day.</p>
     </div>
     <figure class="shot std"><img src="assets/img/updates.webp" alt="" /><span class="tag" data-layout-ignore><b>●</b> UPDATES</span></figure>
@@ -252,7 +252,7 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
   </section>
 
   <!-- S12 28.37 end card on the outro hit. -->
-  <section id="s12" class="clip" data-start="28.37" data-duration="4.63" data-track-index="1">
+  <section id="s12" class="clip" data-start="28.37" data-duration="2.93" data-track-index="1">
     <div class="box" id="s12-box">
       <div class="spine"><span>MIHARCHY</span><span class="jp">漫画</span></div>
       <div class="face">
@@ -273,7 +273,7 @@ kbd { display: inline-block; font: 800 .85em/1 var(--mono); color: var(--bg); ba
   </section>
 
   <!-- VHS layer over everything. -->
-  <div id="vhs" class="clip" data-start="0" data-duration="33" data-track-index="5">
+  <div id="vhs" class="clip" data-start="0" data-duration="31.3" data-track-index="5">
     <div class="wipe" id="wipe"></div>
     <div class="flash" id="flash"></div>
     <div class="noise" id="noise"></div>
@@ -351,8 +351,8 @@ tl.fromTo("#s12-box", { scale: 1.12, opacity: 0 }, { scale: 1, opacity: 1, durat
 tl.fromTo("#s12-slash", { opacity: 0, scale: 2.2, x: 14, y: -14, transformOrigin: "50% 50%" }, { opacity: 1, scale: 1, x: 0, y: 0, duration: 0.2, ease: "power4.in", transformOrigin: "50% 50%" }, 28.37 + B);
 tl.fromTo("#s12-pitch", { opacity: 0, y: 20 }, { opacity: 1, y: 0, duration: 0.4, ease: "power2.out" }, 28.37 + B * 2);
 tl.fromTo("#s12-credit", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 28.37 + B * 3);
-tl.fromTo("#s12-box", { y: 0 }, { y: -8, duration: 4.6, ease: "none" }, 28.37);
-tl.fromTo("#blackout", { opacity: 0 }, { opacity: 1, duration: 0.9, ease: "power1.in" }, 32.1);
+tl.fromTo("#s12-box", { y: 0 }, { y: -8, duration: 2.9, ease: "none" }, 28.37);
+tl.fromTo("#blackout", { opacity: 0 }, { opacity: 1, duration: 0.55, ease: "power1.in" }, 30.7);
 
 // ---- VHS layer ----
 tl.fromTo("#noise", { opacity: 0.55 }, { opacity: 0.04, duration: 0.5, ease: "power2.out" }, 0);
