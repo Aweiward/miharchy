@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "miharchy",
   "name": "Miharchy",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "author": "Aweiward",
   "license": "MIT",
   "description": "Miharchy: a manga reader for Omarchy. The mark shows new chapters; the window reads them.",
