@@ -27,6 +27,7 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -471,5 +472,39 @@ class LocalTest {
         }
         assertEquals("Ch 4 — unreadable: the archive is password-protected.", byFile.getValue("Ch 4").first)
         assertEquals("Ch 5 — unreadable: it has no pages.", byFile.getValue("Ch 5").first)
+    }
+
+    @Test
+    fun aPageOverTheByteCapIsRefusedAndTheChapterStaysListed() = withCore { _, browse ->
+        val dir = root.resolve("Hotel")
+        dir.createDirectories()
+        // Zeros deflate to almost nothing: the archive is small, the page is one byte over the cap.
+        ZipOutputStream(Files.newOutputStream(dir.resolve("Ch 1.cbz"))).use { z ->
+            z.putNextEntry(ZipEntry("1.png")); z.write(png(1)); z.write(ByteArray(PAGE_BYTES - 5)); z.write(0); z.closeEntry()
+            z.putNextEntry(ZipEntry("2.png")); z.write(png(2)); z.closeEntry()
+        }
+        val (name, id) = chaptersOf(browse, "Hotel").single()
+        assertEquals("Ch 1", name)
+        browse.routes.call("chapter.pages", buildJsonObject { put("id", id) })
+        assertFailsWith<ApiError> { browse.images.getValue("page")(listOf("$id", "0")) }
+        // A normal page beside it is served whole.
+        assertEquals(5, browse.images.getValue("page")(listOf("$id", "1")).bytes.size)
+    }
+
+    @Test
+    fun aListingOverTheByteCapIsRefusedAndLeavesNoBsdtarBehind() {
+        val file = work.resolve("many.7z")
+        sevenZip(file, *(1..40).map { "page-$it.png" to png(it) }.toTypedArray())
+        assertEquals(40, String(bsdtarList(file), Charsets.UTF_8).lines().count { it.isNotBlank() })
+        val e = assertFailsWith<java.io.IOException> { bsdtarList(file, 100) }
+        assertTrue("lists more than" in e.message.orEmpty(), e.message)
+        assertFalse(ProcessHandle.allProcesses().anyMatch { it.info().commandLine().orElse("").contains(file.toString()) })
+    }
+
+    @Test
+    fun noisyDiagnosticOutputIsCappedAndDrained() {
+        val noise = java.io.ByteArrayInputStream(ByteArray(1 shl 20) { 'x'.code.toByte() })
+        assertEquals(ERR_BYTES, drainCapped(noise, ERR_BYTES).size)
+        assertEquals(0, noise.available())
     }
 }

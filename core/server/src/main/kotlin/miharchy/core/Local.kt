@@ -166,7 +166,9 @@ class Local(val folder: suspend () -> Path) {
             if (!file.isRegularFile()) throw ApiError(Kind.notFound, "The chapter $chapterUrl has no page $entry.")
             return Files.readAllBytes(file)
         }
-        return entryBytes(chapter, entry) ?: throw ApiError(Kind.notFound, "The chapter $chapterUrl has no page $entry.")
+        val bytes = entryBytes(chapter, entry, PAGE_BYTES + 1) ?: throw ApiError(Kind.notFound, "The chapter $chapterUrl has no page $entry.")
+        if (bytes.size > PAGE_BYTES) throw ApiError(Kind.source, "The page $entry of $chapterUrl is larger than ${PAGE_BYTES shr 20} MiB.")
+        return bytes
     }
 
     private fun update(root: Path, manga: JsonObject): JsonObject {
@@ -218,10 +220,10 @@ class Local(val folder: suspend () -> Path) {
         }
     }
 
-    /** Why core cannot show [file]'s pages, or null when it can read its first one. */
+    /** Why core cannot show [file]'s pages, or null when it can read its first one: one byte of it proves that, so a huge page costs nothing. */
     private fun unreadable(file: Path): String? = try {
         val first = archivePages(file).firstOrNull()
-        if (first == null) "it has no pages." else if (entryBytes(file, first) == null) "its first page is missing." else null
+        if (first == null) "it has no pages." else if (entryBytes(file, first, 1) == null) "its first page is missing." else null
     } catch (e: Exception) {
         if (e is java.util.zip.ZipException && "encrypted" in e.message.orEmpty()) PROTECTED else reason(e)
     }
@@ -271,15 +273,20 @@ private val TAR_READ = setOf("cbr", "rar", "cb7", "7z")
 private val ARCHIVES = setOf("cbz", "zip", "epub") + TAR_READ
 private const val PROTECTED = "the archive is password-protected."
 
+/** The most core buffers of a page it serves (a bomb stops here), of an archive's file listing, and of bsdtar's stderr. */
+internal const val PAGE_BYTES = 64 shl 20
+internal const val LIST_BYTES = 4 shl 20
+internal const val ERR_BYTES = 64 shl 10
+
 /** An archive's pages in reading order: an EPUB's by its spine, any other's by name in natural order. */
 private fun archivePages(file: Path): List<String> = when (file.extension.lowercase()) {
     "epub" -> ZipFile(file.toFile()).use { z -> epubPages(z).ifEmpty { pageEntries(z) } }
-    in TAR_READ -> pageOrder(String(bsdtar(file, null)!!, Charsets.UTF_8).lineSequence())
+    in TAR_READ -> pageOrder(String(bsdtarList(file), Charsets.UTF_8).lineSequence())
     else -> cbzPages(file)
 }
 
 /** One entry's bytes, at most [limit] of them, or null when the archive has no such file. */
-private fun entryBytes(file: Path, entry: String, limit: Int = Int.MAX_VALUE): ByteArray? =
+private fun entryBytes(file: Path, entry: String, limit: Int): ByteArray? =
     if (file.extension.lowercase() in TAR_READ) bsdtar(file, entry, limit)
     else ZipFile(file.toFile()).use { z -> z.getEntry(entry)?.takeIf { !it.isDirectory }?.let { e -> z.getInputStream(e).use { it.readNBytes(limit) } } }
 
@@ -319,7 +326,7 @@ private fun epubPath(from: String, href: String): String {
  * A fixed passphrase stops bsdtar from asking for one on the terminal: an encrypted archive fails at once. The entry is
  * a pattern to bsdtar, so its wildcards are escaped.
  */
-private fun bsdtar(file: Path, entry: String?, limit: Int = Int.MAX_VALUE): ByteArray? {
+private fun bsdtar(file: Path, entry: String?, limit: Int, errLimit: Int = ERR_BYTES): ByteArray? {
     val args = if (entry == null) listOf("-t") else listOf("-x", "-O", "-q")
     val escaped = entry?.replace(Regex("""[\\*?\[\]]""")) { "\\" + it.value }
     val p = try {
@@ -333,10 +340,17 @@ private fun bsdtar(file: Path, entry: String?, limit: Int = Int.MAX_VALUE): Byte
     val kill = java.util.concurrent.CompletableFuture.delayedExecutor(60, java.util.concurrent.TimeUnit.SECONDS)
     kill.execute { p.destroyForcibly() }
     p.outputStream.close()
-    val err = java.util.concurrent.CompletableFuture.supplyAsync { p.errorStream.use { String(it.readAllBytes(), Charsets.UTF_8) } }
-    val out = p.inputStream.use { it.readNBytes(limit) }
-    if (out.size == limit) p.destroy()
-    val code = p.waitFor()
+    val err = java.util.concurrent.CompletableFuture.supplyAsync { p.errorStream.use { String(drainCapped(it, errLimit), Charsets.UTF_8) } }
+    val out: ByteArray
+    val code: Int
+    try {
+        out = p.inputStream.use { it.readNBytes(limit) }
+        // The limit is reached: stop bsdtar at once, whatever it still writes.
+        if (out.size == limit) p.destroyForcibly()
+        code = p.waitFor()
+    } finally {
+        p.destroyForcibly()
+    }
     if (code == 0 || out.size == limit) return out
     val msg = err.get().lineSequence().map { it.removePrefix("bsdtar: ").trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("Error exit delayed") }
     return when {
@@ -344,6 +358,16 @@ private fun bsdtar(file: Path, entry: String?, limit: Int = Int.MAX_VALUE): Byte
         msg != null && "passphrase" in msg -> throw IOException(PROTECTED)
         else -> throw IOException(msg ?: "bsdtar stopped with exit code $code.")
     }
+}
+
+/** The first [limit] bytes of [s], then the rest read and dropped, so a writer on the other end never blocks on a full pipe. */
+internal fun drainCapped(s: java.io.InputStream, limit: Int): ByteArray = s.readNBytes(limit).also { s.transferTo(java.io.OutputStream.nullOutputStream()) }
+
+/** bsdtar's listing of [file], at most [limit] bytes: a longer one is an error, and bsdtar is stopped. */
+internal fun bsdtarList(file: Path, limit: Int = LIST_BYTES): ByteArray {
+    val out = bsdtar(file, null, limit + 1)!!
+    if (out.size > limit) throw IOException("the archive lists more than ${limit shr 20} MiB of file names.")
+    return out
 }
 
 /** Natural order, so "2.jpg" comes before "10.jpg": digit runs by value, other text without case; ties fall back to the plain order. */
