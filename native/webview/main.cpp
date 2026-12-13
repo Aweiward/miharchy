@@ -11,6 +11,7 @@
 #include <QMap>
 #include <QNetworkCookie>
 #include <QRegularExpression>
+#include <QTimer>
 #include <QUrl>
 #include <QWebEngineCookieStore>
 #include <QWebEnginePage>
@@ -52,15 +53,23 @@ int main(int argc, char **argv) {
   // Sites see the Chromium underneath, not Qt's token.
   profile->setHttpUserAgent(profile->httpUserAgent().remove(QRegularExpression("\\s*QtWebEngine/\\S+")));
 
-  // Keyed as a cookie jar keys them, so a changed cookie replaces the old one. cookieRemoved is not followed: Qt
-  // reports Chromium's overwrite of a cookie with an identical one as a removal with no add after it, which would
-  // drop a live session cookie. ponytail: a cookie the site deleted still goes to core; follow removals once Qt
-  // tells an overwrite from a deletion.
+  // Keyed as a cookie jar keys them, so a changed cookie replaces the old one and a deleted one leaves.
   QMap<QString, QNetworkCookie> cookies;
   auto key = [](const QNetworkCookie &c) { return QString::fromUtf8(c.name()) + "|" + c.domain() + "|" + c.path(); };
   QWebEngineCookieStore *store = profile->cookieStore();
   QObject::connect(store, &QWebEngineCookieStore::cookieAdded, [&](const QNetworkCookie &c) { cookies.insert(key(c), c); });
+  QObject::connect(store, &QWebEngineCookieStore::cookieRemoved, [&](const QNetworkCookie &c) { cookies.remove(key(c)); });
   store->loadAllCookies();
+
+  // Qt reports Chromium's overwrite of a cookie with an identical one as a removal with no add after it. So on close the
+  // store is read again, which puts such a live cookie back. Qt hands over the whole store in one call, so the first add
+  // ends the wait; an empty store sends none, hence the cap. Without the reread the export only lacks live cookies.
+  app.setQuitOnLastWindowClosed(false);
+  QObject::connect(&app, &QGuiApplication::lastWindowClosed, [&] {
+    QObject::connect(store, &QWebEngineCookieStore::cookieAdded, &app, &QCoreApplication::quit, Qt::QueuedConnection);
+    QTimer::singleShot(2000, &app, &QCoreApplication::quit);
+    store->loadAllCookies();
+  });
 
   auto *view = new QWebEngineView;
   view->setAttribute(Qt::WA_DeleteOnClose, false);
