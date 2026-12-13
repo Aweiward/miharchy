@@ -200,7 +200,13 @@ These folders stay. Delete them yourself when you no longer want what they hold:
 
 Files under `$XDG_RUNTIME_DIR/miharchy` go at logout.
 
-The packages Setup installed stay: `jdk-openjdk`, `qt6-websockets`, `qt6-webengine` if you built the WebView helper, and `syncthing` with its user service, plus `suwayomi-server-bin` if an older Miharchy installed it. Other programs may need them. Syncthing keeps the phone and the folder you paired. If you use Syncthing for nothing else, you can stop its service:
+The packages Setup installed stay: `jdk-openjdk`, `qt6-websockets`, `qt6-webengine` if you built the WebView helper, and `syncthing` with its user service, plus `suwayomi-server-bin` if an older Miharchy installed it. Other programs may need them. Syncthing keeps the phone and the folder you paired, and keeps syncing them after you remove Miharchy. To stop that, open Syncthing's web page (`http://127.0.0.1:8384` unless you changed its address), then:
+
+1. Next to your sync folder, choose Edit, then Remove. Removing the folder from Syncthing deletes none of its files.
+2. Next to your phone, choose Edit, then Remove, unless you share other folders with it.
+3. On the phone, remove the folder and the desktop from Syncthing-Fork's list too. Syncthing on the desktop cannot do that for you.
+
+If you use Syncthing for nothing else, you can then stop its service:
 
 ```sh
 systemctl --user disable --now syncthing
