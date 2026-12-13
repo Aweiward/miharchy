@@ -14,10 +14,20 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
+import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -46,7 +56,7 @@ class ExtensionsTest {
     private suspend fun dueMeta(db: Database): String? =
         db.run { c -> c.query("SELECT value FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", UPDATES_DUE) { it.getString(1) }.firstOrNull() }
 
-    private fun extensions(db: Database) = Extensions(db, TestHost.host, work.resolve("extensions"))
+    private fun extensions(db: Database) = Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true)
     private suspend fun Extensions.call(route: String, body: JsonObject = JsonObject(emptyMap())) = routes.call(route, body)
     private suspend fun Extensions.expect(kind: Kind, route: String, body: JsonObject) = routes.expect(kind, route, body)
     private suspend fun loaded(id: Long) = runCatching { TestHost.host.handle(buildJsonObject { put("op", "popular"); put("source", id.toString()) }) }.isSuccess
@@ -142,5 +152,114 @@ class ExtensionsTest {
             assertEquals(listOf(), Files.list(dir).use { s -> s.map { it.fileName.toString() }.toList() })
         }
         repo.close()
+    }
+
+    /** A local https:// server with a throwaway self-signed certificate, and the [SSLContext] that trusts it. */
+    private inner class Tls(val handle: (HttpExchange) -> Unit) : AutoCloseable {
+        private val ks = work.resolve("tls-${System.nanoTime()}.p12")
+        val ssl: SSLContext
+        private val server: HttpsServer
+        val url: String
+
+        init {
+            val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+            val p = ProcessBuilder(keytool, "-genkeypair", "-keystore", ks.toString(), "-storetype", "PKCS12", "-storepass", "secret", "-alias", "k",
+                "-keyalg", "RSA", "-keysize", "2048", "-dname", "CN=localhost", "-ext", "san=ip:127.0.0.1", "-validity", "30").redirectErrorStream(true).start()
+            val out = p.inputStream.readAllBytes().toString(Charsets.UTF_8)
+            check(p.waitFor() == 0) { "keytool failed: $out" }
+            val store = KeyStore.getInstance("PKCS12").apply { Files.newInputStream(ks).use { load(it, "secret".toCharArray()) } }
+            val server = SSLContext.getInstance("TLS").apply {
+                init(KeyManagerFactory.getInstance("SunX509").apply { init(store, "secret".toCharArray()) }.keyManagers, null, null)
+            }
+            ssl = SSLContext.getInstance("TLS").apply {
+                init(null, TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(store) }.trustManagers, null)
+            }
+            this.server = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+                httpsConfigurator = HttpsConfigurator(server)
+                createContext("/") { ex -> handle(ex); ex.close() }
+                start()
+            }
+            url = "https://127.0.0.1:${this.server.address.port}"
+        }
+
+        override fun close() = server.stop(0)
+    }
+
+    private fun HttpExchange.reply(body: String) {
+        val bytes = body.toByteArray()
+        sendResponseHeaders(200, bytes.size.toLong()); responseBody.write(bytes)
+    }
+
+    private fun HttpExchange.redirect(to: String) {
+        responseHeaders.add("Location", to); sendResponseHeaders(302, -1)
+    }
+
+    private fun indexJson(jarUrl: String) = """{"name":"Fixture repo","signingKey":"${"a".repeat(64)}","extensionList":{"extensions":[
+        {"name":"Tachiyomi: Fixture","packageName":"$pkg","versionCode":"1","versionName":"1.6.1","resources":{"jarUrl":"$jarUrl"}}]}}"""
+
+    @Test
+    fun aPlainHttpRepoIsRefusedBeforeAnyRequestAndAStoredOneNeverFetches() = runBlocking {
+        val (_, key) = keystore("plain")
+        publish(key, 1, jar(listOf(FixtureA::class.java), null))
+        var hits = AtomicInteger()
+        Site { hits.incrementAndGet(); repo.files[it.requestURI.path] }.use { site ->
+            Database(work.resolve("plain.db")).use { db ->
+                val strict = Extensions(db, TestHost.host, work.resolve("strict"))
+                val e = runCatching { strict.call("extensionRepo.add", url("${site.url}/repo")) }.exceptionOrNull() as ApiError
+                assertEquals(Kind.invalid, e.kind)
+                assertTrue("HTTPS is required" in e.message!!, e.message)
+                assertEquals(0, hits.get(), "no request left for a plain http repo")
+                // A repo stored before the rule is kept, listed with an error, and never fetched.
+                Extensions(db, TestHost.host, work.resolve("legacy"), allowPlainHttp = true).call("extensionRepo.add", url("${site.url}/repo"))
+                val before = hits.get()
+                val listed = strict.call("extension.list")
+                assertEquals(1, listed["errors"]!!.jsonArray.size)
+                assertEquals(before, hits.get(), "a stored http repo is not fetched")
+                // It can still be removed.
+                strict.call("extensionRepo.remove", url("${site.url}/repo"))
+                assertEquals(0, strict.call("extensionRepo.list")["repos"]!!.jsonArray.size)
+            }
+        }
+    }
+
+    @Test
+    fun anHttpsRepoWorksButNeitherItsJarNorARedirectMayDropToHttp() = runBlocking {
+        val plainHits = AtomicInteger()
+        Site { plainHits.incrementAndGet(); indexJson("http://plain.invalid/x.jar").toByteArray() }.use { plain ->
+            lateinit var tlsUrl: String
+            Tls { ex ->
+                when (ex.requestURI.path) {
+                    "/ok/index.json" -> ex.reply(indexJson("$tlsUrl/ok/x.jar"))
+                    "/hop/index.json" -> ex.redirect("$tlsUrl/ok/index.json")
+                    "/down/index.json" -> ex.redirect("${plain.url}/down/index.json")
+                    "/plainjar/index.json" -> ex.reply(indexJson("${plain.url}/x.jar"))
+                    "/jarredirect/index.json" -> ex.reply(indexJson("$tlsUrl/jarredirect/x.jar"))
+                    "/jarredirect/x.jar" -> ex.redirect("${plain.url}/x.jar")
+                    else -> ex.sendResponseHeaders(404, -1)
+                }
+            }.use { tls ->
+                tlsUrl = tls.url
+                Database(work.resolve("tls.db")).use { db ->
+                    val ext = Extensions(db, TestHost.host, work.resolve("tls"), tls = tls.ssl)
+                    // Valid https, and an https to https redirect, work as before.
+                    assertEquals("${tls.url}/ok/index.json", ext.call("extensionRepo.add", url("${tls.url}/ok"))["repo"]!!.jsonObject["indexUrl"]!!.jsonPrimitive.content)
+                    ext.call("extensionRepo.add", url("${tls.url}/hop"))
+                    assertEquals(2, ext.call("extensionRepo.list")["repos"]!!.jsonArray.size)
+                    // An https repo cannot send its index, and so its signing key, over plain http.
+                    val down = runCatching { ext.call("extensionRepo.add", url("${tls.url}/down")) }.exceptionOrNull() as ApiError
+                    assertEquals(Kind.invalid, down.kind)
+                    assertTrue("HTTPS is required" in down.message!!, down.message)
+                    // Nor can its jar be an http address, or redirect to one.
+                    for (name in listOf("plainjar", "jarredirect")) Database(work.resolve("$name.db")).use { jdb ->
+                        val jext = Extensions(jdb, TestHost.host, work.resolve(name), tls = tls.ssl)
+                        jext.call("extensionRepo.add", url("${tls.url}/$name"))
+                        val refused = runCatching { jext.call("extension.install", install) }.exceptionOrNull() as ApiError
+                        assertEquals(Kind.invalid, refused.kind, refused.message)
+                        assertTrue("HTTPS is required" in refused.message!!, refused.message)
+                    }
+                    assertEquals(0, plainHits.get(), "no request reached the plain http server")
+                }
+            }
+        }
     }
 }

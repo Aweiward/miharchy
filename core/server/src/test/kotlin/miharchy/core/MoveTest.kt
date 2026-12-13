@@ -88,7 +88,7 @@ class MoveTest {
                 // The source id the backup names: the fixture's, as core's host derives it.
                 val sid = run {
                     val probe = Database(work.resolve("probe.db"))
-                    val ext = Extensions(probe, TestHost.host, work.resolve("probe-ext"))
+                    val ext = Extensions(probe, TestHost.host, work.resolve("probe-ext"), allowPlainHttp = true)
                     ext.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
                     ext.routes.call("extension.install", buildJsonObject { put("pkgName", PKG) })
                     ext.sources().last()["id"]!!.jsonPrimitive.content.toLong().also { probe.close() }
@@ -133,7 +133,7 @@ class MoveTest {
                     data.resolve("sync").createDirectories().resolve("desktop-baseline.tachibk").writeText("core's own")
                     Database(data.resolve("core.db")).use { db ->
                         runBlocking { db.run { c -> c.update("INSERT INTO metas VALUES ('global', 0, 'miharchy.lastAutoBackup', '99')") } }
-                        val extensions = Extensions(db, TestHost.host, data.resolve("extensions"))
+                        val extensions = Extensions(db, TestHost.host, data.resolve("extensions"), allowPlainHttp = true)
                         val browse = Browse(db, TestHost.host, extensions, data.resolve("covers"), DownloadsFolder(data.resolve("downloads")))
                         val downloadsSlice = Downloads(db, browse, extensions, DownloadsFolder(data.resolve("downloads")))
                         val sync = Sync(db, data.resolve("sync"), "http://127.0.0.1:4591", setOf(1, 2))
@@ -228,7 +228,7 @@ class MoveTest {
     @Test
     fun aMoveNeedsExplicitPathsAndReportsAnUnreachableSuwayomi() = runBlocking {
         Database(work.resolve("core.db")).use { db ->
-            val extensions = Extensions(db, TestHost.host, work.resolve("extensions"))
+            val extensions = Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true)
             val browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))
             Move(db, Downloads(db, browse, extensions, DownloadsFolder(work.resolve("downloads"))), work, work.resolve("sync")) { _, _ -> error("no call") }.use { move ->
                 val refused = runCatching { move.routes.call("move.start", buildJsonObject { put("serverRoot", "/x") }) }.exceptionOrNull()

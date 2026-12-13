@@ -81,7 +81,7 @@ class BrowseTest {
                 val (ks, key) = repo.keystore("browse")
                 repo.publish(key, 1, repo.jar(listOf(FixtureHttp::class.java), ks))
                 Database(work.resolve("core.db")).use { db ->
-                    val extensions = Extensions(db, TestHost.host, work.resolve("extensions"))
+                    val extensions = Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true)
                     extensions.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
                     extensions.routes.call("extension.install", buildJsonObject { put("pkgName", repo.pkg) })
                     var browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))

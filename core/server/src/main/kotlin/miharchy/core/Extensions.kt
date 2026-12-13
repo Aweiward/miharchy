@@ -24,6 +24,7 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import javax.net.ssl.SSLContext
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -49,16 +50,18 @@ private val PACKAGE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$""")
 private val KEY = Regex("^[0-9a-f]{64}$")
 private const val INDEX_BYTES = 32L shl 20
 private const val JAR_BYTES = 64L shl 20
+private const val MAX_REDIRECTS = 5
 /** The installed extensions a repo offers a newer version of, `[{ pkgName, name, version }]`, as `extension.list` last saw them (#452). */
 const val UPDATES_DUE = "miharchy.extensionUpdates"
 
 /**
  * The address of a repo's index.json, from any address a user pastes: the repo folder,
  * `index.min.json`, `repo.json`, `index.pb` or `index.json`. Add and remove both go through it.
+ * It still reads `http://`, so a repo stored over plain http can be removed; [Extensions] refuses to fetch it.
  */
 fun indexUrlOf(input: String): String {
     val url = input.trim()
-    if (!Regex("^https?://\\S+$").matches(url)) throw ApiError(Kind.invalid, "Enter a repo URL that starts with http:// or https://.")
+    if (!Regex("^https?://\\S+$").matches(url)) throw ApiError(Kind.invalid, "Enter a repo URL that starts with https://.")
     val base = url.trimEnd('/').removeSuffix("/index.min.json").removeSuffix("/index.json").removeSuffix("/repo.json").removeSuffix("/index.pb")
     return "$base/index.json"
 }
@@ -98,8 +101,16 @@ fun parseIndex(indexUrl: String, text: String): Pair<Store, List<Offer>> {
  * Extension repos and installed extensions (#364). Jars live in [dir] as `<pkg>-<versionCode>.jar`,
  * each beside `<pkg>.json`, an [Installed]. A jar loads only with the key pinned for it at install.
  */
-class Extensions(private val db: Database, private val host: Host, private val dir: Path) {
-    private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).connectTimeout(Duration.ofSeconds(20)).build()
+class Extensions(
+    private val db: Database, private val host: Host, private val dir: Path,
+    /** Test-only: lets a local `http://` server stand in for a repo. Production never sets it, so every fetch needs `https://`. */
+    private val allowPlainHttp: Boolean = false,
+    /** Test-only: the trust for a local `https://` server. */
+    tls: SSLContext? = null,
+) {
+    // Redirects are followed by [get], hop by hop, so each hop can be checked for https.
+    private val http = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(20))
+        .apply { tls?.let(::sslContext) }.build()
     private val lock = Mutex()
     private val offers = mutableMapOf<String, List<Offer>>() // per index URL, the last list fetched
     private val loaded = mutableMapOf<String, List<JsonObject>>() // per package, the sources the host loaded
@@ -336,18 +347,40 @@ class Extensions(private val db: Database, private val host: Host, private val d
 
     private fun repoJson(store: Store) = buildJsonObject { put("indexUrl", store.indexUrl); put("name", store.name) }
 
+    /** Every repo, key and jar fetch passes here: `https://` only, on the first request and on every redirect hop. */
+    private fun secure(url: String): URI {
+        val uri = runCatching { URI(url) }.getOrNull()?.takeIf { it.host != null }
+            ?: throw ApiError(Kind.invalid, "$url is not a valid address.")
+        val allowed = if (allowPlainHttp) setOf("http", "https") else setOf("https")
+        if (uri.scheme?.lowercase() !in allowed) throw ApiError(Kind.invalid, "$url is not secure: HTTPS is required for extension repos, their signing keys and their extensions.")
+        return uri
+    }
+
     private suspend fun get(url: String, cap: Long, onStatus: (Int) -> ApiError?): ByteArray = withContext(Dispatchers.IO) {
-        val response = try {
-            http.send(HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(120)).GET().build(), HttpResponse.BodyHandlers.ofInputStream())
-        } catch (e: IOException) {
-            throw ApiError(Kind.network, "Could not reach $url: ${e.message}")
+        var target = url
+        for (hop in 0..MAX_REDIRECTS) {
+            val uri = secure(target)
+            val response = try {
+                http.send(HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(120)).GET().build(), HttpResponse.BodyHandlers.ofInputStream())
+            } catch (e: IOException) {
+                throw ApiError(Kind.network, "Could not reach $target: ${e.message}")
+            }
+            if (response.statusCode() in setOf(301, 302, 303, 307, 308)) {
+                response.body().close()
+                val next = response.headers().firstValue("Location").orElse(null)
+                    ?.let { runCatching { uri.resolve(it).toString() }.getOrNull() }
+                    ?: throw ApiError(Kind.network, "$target redirected without a usable address.")
+                target = next
+                continue
+            }
+            return@withContext response.body().use { body ->
+                if (response.statusCode() != 200) throw onStatus(response.statusCode()) ?: ApiError(Kind.network, "$target answered HTTP ${response.statusCode()}.")
+                val bytes = body.readNBytes((cap + 1).toInt())
+                if (bytes.size > cap) throw ApiError(Kind.invalid, "$target is larger than ${cap shr 20} MB.")
+                bytes
+            }
         }
-        response.body().use { body ->
-            if (response.statusCode() != 200) throw onStatus(response.statusCode()) ?: ApiError(Kind.network, "$url answered HTTP ${response.statusCode()}.")
-            val bytes = body.readNBytes((cap + 1).toInt())
-            if (bytes.size > cap) throw ApiError(Kind.invalid, "$url is larger than ${cap shr 20} MB.")
-            bytes
-        }
+        throw ApiError(Kind.network, "$url redirected too many times.")
     }
 }
 
