@@ -249,3 +249,33 @@ test("y on a Syncthing to install or start opens Omarchy's terminal on that comm
   assert.equal(out.code, 0);
   assert.equal(fs.readFileSync(path.join(dir, "launched"), "utf8"), "omarchy-pkg-add syncthing && systemctl --user enable --now syncthing");
 });
+
+test("every Syncthing API curl call skips any proxy, so an environment proxy never sees the key", async () => {
+  const st = await syncthing(routes());
+  const h = home(st.port);
+  let proxied = 0;
+  const proxy = http.createServer((req, res) => { proxied++; res.writeHead(502); res.end(); });
+  await new Promise((ok) => proxy.listen(0, "127.0.0.1", ok));
+  const env = Object.assign({}, h.env, { http_proxy: "http://127.0.0.1:" + proxy.address().port, HTTP_PROXY: "http://127.0.0.1:" + proxy.address().port });
+  try {
+    for (const argv of [S.syncthingProbeCommand(h.folder, h.qr), S.runCommand("phoneBackups", { folder: h.folder, pair: { device: { id: PHONE, name: "Pixel" }, folder: null } })]) {
+      assert.equal(argv.join("\n").split("curl --noproxy '*'").length - 1, argv.join("\n").split("curl ").length - 1, "each curl call has --noproxy '*'");
+      await execFile(argv[0], argv.slice(1), { env });
+    }
+    assert.equal(proxied, 0, "the proxy got no request");
+    assert.equal(st.posts.length, 1, "the stand-in Syncthing still got the request");
+  } finally { st.close(); proxy.close(); }
+});
+
+test("a Syncthing address that is not loopback is refused before curl runs, however it is written", async () => {
+  for (const addr of ["192.0.2.1:8384", "0.0.0.0:8384", "example.org:8384", "127.0.0.1:80@example.org:8384", "localhost.example.org:8384"]) {
+    const h = home(0);
+    fs.writeFileSync(path.join(h.dir, ".local/state/syncthing/config.xml"), `<configuration><gui><address>${addr}</address><apikey>test-key</apikey></gui></configuration>\n`);
+    fs.writeFileSync(path.join(h.dir, "bin/curl"), "#!/bin/sh\n: > \"$HOME/curl-ran\"\n", { mode: 0o755 });
+    for (const argv of [S.syncthingProbeCommand(h.folder, ""), S.runCommand("phoneBackups", { folder: h.folder, pair: { device: { id: PHONE, name: "Pixel" }, folder: null } })]) {
+      const r = await execFile(argv[0], argv.slice(1), { env: h.env }).catch((e) => e);
+      assert.match(String(r.stdout), /not on this computer/, addr);
+    }
+    assert.equal(fs.existsSync(path.join(h.dir, "curl-ran")), false, addr + ": curl never ran");
+  }
+});

@@ -337,7 +337,9 @@ var SYNCTHING_API = [
   "[ -f \"$cfg\" ] || cfg=$HOME/.config/syncthing/config.xml",
   "addr=$(awk '/<gui[ >]/{g=1} g&&/<address>/{gsub(/.*<address>|<\\/address>.*/,\"\"); print; exit}' \"$cfg\" 2>/dev/null)",
   "key=$(sed -n 's:.*<apikey>\\(.*\\)</apikey>.*:\\1:p' \"$cfg\" 2>/dev/null | head -n 1)",
-  "api() { printf 'X-API-Key: %s\\n' \"$key\" | curl -fsS -m 3 -H @- \"http://$addr/rest/$1\"; }"
+  // The key goes only to a loopback address, strictly host:port (a "127.0.0.1:1@host" would name another host), and never through a proxy.
+  "if [ -n \"$addr\" ] && ! printf '%s' \"$addr\" | grep -Eq '^(127\\.0\\.0\\.1|localhost|\\[::1\\]):[0-9]+$'; then echo \"Syncthing's address is not on this computer, so Miharchy does not send it the API key. Set its GUI address to 127.0.0.1 in Syncthing's settings.\"; exit 1; fi",
+  "api() { printf 'X-API-Key: %s\\n' \"$key\" | curl --noproxy '*' -fsS -m 3 -H @- \"http://$addr/rest/$1\"; }"
 ].join("\n")
 
 // $1 is the sync folder, $2 where to write the desktop ID as a QR code, or
@@ -363,7 +365,7 @@ var SYNCTHING_PROBE = SYNCTHING_API + "\n" + [
 // adds this desktop to a folder on its own (ensureDevicePresent in its
 // lib/config/folderconfiguration.go).
 var SYNCTHING_ACCEPT = SYNCTHING_API + "\n" + [
-  "post() { printf 'X-API-Key: %s\\n' \"$key\" | curl -fsS -m 5 -H @- -H \"Content-Type: application/json\" -X POST -d \"$2\" \"http://$addr/rest/$1\" >/dev/null 2>&1; }",
+  "post() { printf 'X-API-Key: %s\\n' \"$key\" | curl --noproxy '*' -fsS -m 5 -H @- -H \"Content-Type: application/json\" -X POST -d \"$2\" \"http://$addr/rest/$1\" >/dev/null 2>&1; }",
   "if [ -n \"$2\" ]; then",
   "  post config/devices \"$(jq -nc --arg id \"$2\" --arg name \"$3\" '{deviceID: $id, name: $name}')\" || { echo \"Syncthing did not take the device. Accept it at http://$addr.\"; exit 1; }",
   "  echo \"Syncthing now knows $3.\"",
