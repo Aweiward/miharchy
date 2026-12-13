@@ -154,6 +154,43 @@ class ExtensionsTest {
         repo.close()
     }
 
+    @Test
+    fun startLoadsAnInstalledJarOnlyWhenItsRepoIsHttps() = runBlocking<Unit> {
+        val (good, key) = keystore("startgate")
+        val dir = work.resolve("gate")
+        val metaFile = dir.resolve("$pkg.json")
+        val unload = buildJsonObject { put("op", "unload"); put("sources", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("4242")))) }
+        publish(key, 1, jar(listOf(FixtureA::class.java), good))
+        Database(work.resolve("gate.db")).use { db ->
+            // Installed from a plain http repo (test-only allowPlainHttp), as an older version allowed.
+            val legacy = Extensions(db, TestHost.host, dir, allowPlainHttp = true)
+            legacy.call("extensionRepo.add", url(base))
+            legacy.call("extension.install", install)
+            assertTrue(loaded(4242))
+            TestHost.host.handle(unload)
+            assertFalse(loaded(4242))
+
+            // Production rules: the legacy http entry is not loaded, so its saved key is not used.
+            val strict = Extensions(db, TestHost.host, dir)
+            strict.start()
+            assertFalse(loaded(4242), "a jar from a plain http repo must not load")
+            // It can still be removed cleanly, and so can its repo.
+            strict.call("extension.remove", install)
+            assertFalse(Files.exists(metaFile))
+            strict.call("extensionRepo.remove", url(base))
+            assertEquals(listOf(), Files.list(dir).use { s -> s.map { it.fileName.toString() }.toList() })
+
+            // The same jar with an https repo saved loads at startup.
+            legacy.call("extensionRepo.add", url(base))
+            legacy.call("extension.install", install)
+            TestHost.host.handle(unload)
+            Files.writeString(metaFile, Files.readString(metaFile).replace(base, "https://repo.example"))
+            Extensions(db, TestHost.host, dir).start()
+            assertTrue(loaded(4242), "a jar from an https repo loads")
+            Extensions(db, TestHost.host, dir).call("extension.remove", install)
+        }
+    }
+
     /** A local https:// server with a throwaway self-signed certificate, and the [SSLContext] that trusts it. */
     private inner class Tls(val handle: (HttpExchange) -> Unit) : AutoCloseable {
         private val ks = work.resolve("tls-${System.nanoTime()}.p12")

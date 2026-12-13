@@ -133,9 +133,14 @@ class Extensions(
         "extension.remove" to { input -> buildJsonObject { put("extension", remove(input.str("pkgName"))) } },
     )
 
-    /** Loads every installed extension. One that fails is logged and skipped, so core still starts. */
+    /** Loads every installed extension whose repo is `https://`. One that fails or is not is logged and skipped, so core still starts. */
     suspend fun start() = lock.withLock {
         for (meta in installed()) {
+            // A jar saved from a repo added over plain http is not loaded and its saved key is not trusted: that key came over an open connection.
+            if (runCatching { secure(meta.indexUrl) }.isFailure) {
+                System.err.println("miharchy-core: skipped ${meta.pkgName}: its repo ${meta.indexUrl} is not https://. Remove that repo, add it again over https://, then reinstall the extension. You can still remove the extension now.")
+                continue
+            }
             runCatching { load(meta.pkgName, dir.resolve(meta.jar), meta.signingKey) }
                 .onFailure { System.err.println("miharchy-core: skipped ${meta.pkgName}: ${it.message}") }
         }
