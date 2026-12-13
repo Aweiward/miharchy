@@ -144,19 +144,39 @@ var PEEK_SCRIPT = [
   "exit $code"
 ].join("\n")
 
+// swapin DIR puts the finished DIR.new in place of DIR without a moment where
+// neither exists: DIR goes aside to DIR.prev, DIR.new takes its name (a rename
+// on one filesystem), and DIR.prev goes once the new one is in. A failed rename
+// puts DIR.prev back and fails, so the install that worked still works. A run
+// killed between the renames leaves DIR.prev alone; recover DIR, which each
+// script calls first, before it deletes or reads anything, puts it back.
+var SWAPIN = [
+  "recover() { [ -e \"$1\" ] || [ ! -e \"$1.prev\" ] || mv \"$1.prev\" \"$1\"; }",
+  "swapin() {",
+  "  if [ -e \"$1\" ]; then rm -rf \"$1.prev\" || return; mv \"$1\" \"$1.prev\" || return; fi",
+  "  if ! mv \"$1.new\" \"$1\"; then",
+  "    [ ! -e \"$1.prev\" ] || mv \"$1.prev\" \"$1\" || echo \"Could not put $1.prev back as $1. Move it back by hand.\" >&2",
+  "    return 1",
+  "  fi",
+  "  rm -rf \"$1.prev\"",
+  "}"
+].join("\n")
+
 // $1 is the plugin's folder. Builds a copy of core/ and sync/ (core's
 // build includes ../sync): Gradle writes build/, .gradle/ and .kotlin/
 // into the folder it builds. Then it restarts a running core so it runs
 // the new build.
 var CORE_BUILD_SCRIPT = [
   CORE_FINGERPRINT,
+  SWAPIN,
   "work=$HOME/.local/share/miharchy/core-src",
   "app=$HOME/" + CORE_DIR,
+  "recover \"$app\" || exit",
   "rm -rf \"$work\" \"$app.new\" && mkdir -p \"$work\" || exit",
   "tar -C \"$1\" --exclude=build --exclude=.gradle --exclude=.kotlin -cf - core sync | tar -C \"$work\" -xf - || exit",
   "cd \"$work/core\" && sh ./gradlew --no-daemon --console=plain :server:installDist || exit",
   "cp -r server/build/install/miharchy-core \"$app.new\" && corefingerprint \"$work\" > \"$app.new/source.sha256\" || exit",
-  "rm -rf \"$app\" && mv \"$app.new\" \"$app\" || exit",
+  "swapin \"$app\" || exit",
   "systemctl --user try-restart miharchy-core.service",
   "echo \"Installed miharchy-core in $app.\""
 ].join("\n")
@@ -165,16 +185,19 @@ var CORE_BUILD_SCRIPT = [
 // the module in whole: a window that opens mid-build finds the old one or none.
 var NATIVE_BUILD_SCRIPT = [
   NATIVE_FINGERPRINT,
+  SWAPIN,
   "work=$HOME/.local/share/miharchy/native-src",
   "app=$HOME/" + NATIVE_DIR,
+  "recover \"$app\" || exit",
   "rm -rf \"$work\" \"$app.new\" && mkdir -p \"$work\" || exit",
   "tar -C \"$1\" -cf - native | tar -C \"$work\" -xf - || exit",
   "cmake -S \"$work/native\" -B \"$work/build\" -DCMAKE_BUILD_TYPE=Release || exit",
   "cmake --build \"$work/build\" --parallel || exit",
   "mkdir -p \"$app.new\" && cp -r \"$work/build/qml\" \"$app.new/\" && nativefingerprint \"$work\" > \"$app.new/source.sha256\" || exit",
-  // The WebView helper lives in the same folder: it moves over.
-  "for f in miharchy-webview webview.sha256; do [ ! -e \"$app/$f\" ] || cp -p \"$app/$f\" \"$app.new/\" || exit; done",
-  "rm -rf \"$app\" && mv \"$app.new\" \"$app\" && rm -rf \"$work\" || exit",
+  // The WebView helper and whatever else sits in the folder besides this
+  // build's own qml/ and source.sha256 moves over.
+  "for f in \"$app\"/* \"$app\"/.[!.]* \"$app\"/..?*; do [ -e \"$f\" ] || [ -L \"$f\" ] || continue; case ${f##*/} in qml|source.sha256) ;; *) cp -pR \"$f\" \"$app.new/\" || exit ;; esac; done",
+  "swapin \"$app\" && rm -rf \"$work\" || exit",
   "echo \"Installed the native page view in $app. A window opened from now on draws its pages with it.\""
 ].join("\n")
 
@@ -831,6 +854,8 @@ if (typeof module !== "undefined") {
     STEPS: STEPS,
     CORE_DIR: CORE_DIR,
     NATIVE_DIR: NATIVE_DIR,
+    CORE_BUILD_SCRIPT: CORE_BUILD_SCRIPT,
+    NATIVE_BUILD_SCRIPT: NATIVE_BUILD_SCRIPT,
     WEBVIEW_HELPER: WEBVIEW_HELPER,
     steps: steps,
     serverPayload: serverPayload,

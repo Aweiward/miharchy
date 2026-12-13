@@ -48,13 +48,15 @@ function fakeNative() {
     "esac"
   ].join("\n"), 0o755);
   write(path.join(bin, "systemctl"), "#!/bin/sh\necho disabled\n", 0o755);
+  // An mv that fails the rename of a finished DIR.new into place when STUB_MV_FAIL is set.
+  write(path.join(bin, "mv"), "#!/bin/sh\ncase \"$1\" in *.new) [ -z \"$STUB_MV_FAIL\" ] || exit 1 ;; esac\nexec /usr/bin/mv \"$@\"\n", 0o755);
   const env = (extra) => ({ ...process.env, HOME: home, PATH: bin + ":" + process.env.PATH, ...extra });
   const windowDir = path.join(plugin, "window");
   const coreJson = path.join(home, ".config/miharchy/core.json");
   const probe = (extra) => finish(S.initial(), "probe", run(S.probeCommand(path.join(home, "none.json"), "", windowDir, true, coreJson), env(extra)));
   const step = (extra) => S.parseJob(run(S.runCommand("nativePages", { windowDir, coreConfigPath: coreJson }), env(extra)));
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []);
-  return { plugin, home, probe, step, calls, module: path.join(home, S.NATIVE_DIR, "qml/MiharchyNative/qmldir") };
+  return { plugin, home, probe, step, calls, dir: path.join(home, S.NATIVE_DIR), module: path.join(home, S.NATIVE_DIR, "qml/MiharchyNative/qmldir") };
 }
 
 test("the native page view is an optional step after core's service", () => {
@@ -114,4 +116,71 @@ test("missing build tools wait, named by their Arch packages", () => {
   const t = fakeNative();
   assert.deepEqual(t.probe({ STUB_PC_MISSING: "libturbojpeg" }).probe.nativeMissing, ["libjpeg-turbo"]);
   assert.deepEqual(t.probe().probe.nativeMissing, []);
+});
+
+test("the core and native upgrades never delete the install before the replacement is in", () => {
+  for (const script of [S.CORE_BUILD_SCRIPT, S.NATIVE_BUILD_SCRIPT]) {
+    assert.doesNotMatch(script, /rm -rf "\$app"/, "no delete of the active install");
+    assert.match(script, /swapin "\$app"/);
+  }
+  assert.match(S.NATIVE_BUILD_SCRIPT, /swapin\(\) \{[^]*mv "\$1" "\$1\.prev"[^]*mv "\$1\.new" "\$1"[^]*mv "\$1\.prev" "\$1"[^]*rm -rf "\$1\.prev"/, "backup, move, rollback, cleanup");
+});
+
+test("a native upgrade keeps the WebView helper and other files beside the module", () => {
+  const t = fakeNative();
+  assert.equal(t.step().code, 0);
+  write(path.join(t.dir, "miharchy-webview"), "helper\n", 0o755);
+  write(path.join(t.dir, "webview.sha256"), "abc\n");
+  write(path.join(t.dir, "other-helper"), "other\n");
+  write(path.join(t.dir, ".hidden"), "dot\n");
+  fs.symlinkSync("nowhere", path.join(t.dir, "dangling"));
+  write(path.join(t.plugin, "native/src/pagesurface.cpp"), "int y;\n");
+  assert.equal(t.step().code, 0);
+  assert.ok(fs.lstatSync(path.join(t.dir, "dangling")).isSymbolicLink());
+  for (const f of ["miharchy-webview", "webview.sha256", "other-helper", ".hidden"]) assert.ok(fs.existsSync(path.join(t.dir, f)), f);
+  assert.ok(fs.existsSync(t.module));
+  assert.ok(!fs.existsSync(t.dir + ".prev") && !fs.existsSync(t.dir + ".new"), "no leftovers");
+});
+
+test("a failed move into place restores the previous native install, WebView helper included", () => {
+  const t = fakeNative();
+  assert.equal(t.step().code, 0);
+  write(path.join(t.dir, "miharchy-webview"), "helper\n", 0o755);
+  write(path.join(t.plugin, "native/src/pagesurface.cpp"), "int y;\n");
+  const before = tree(t.dir);
+  const r = t.step({ STUB_MV_FAIL: "1" });
+  assert.notEqual(r.code, 0);
+  assert.deepEqual(tree(t.dir), before, "the old install, untouched");
+  assert.equal(fs.readFileSync(path.join(t.dir, "miharchy-webview"), "utf8"), "helper\n");
+  assert.ok(!fs.existsSync(t.dir + ".prev"));
+  assert.equal(t.step().code, 0, "the next run installs it");
+});
+
+test("a run killed between the two renames is repaired by the next one", () => {
+  const t = fakeNative();
+  write(path.join(t.dir + ".prev", "miharchy-webview"), "helper\n", 0o755);
+  assert.notEqual(t.step({ STUB_MV_FAIL: "1" }).code, 0);
+  assert.equal(fs.readFileSync(path.join(t.dir, "miharchy-webview"), "utf8"), "helper\n", "the only copy came back");
+  assert.ok(!fs.existsSync(t.dir + ".prev"));
+});
+
+test("a build that fails after a killed run still restores the previous install first", () => {
+  const t = fakeNative();
+  write(path.join(t.dir + ".prev", "miharchy-webview"), "helper\n", 0o755);
+  assert.notEqual(t.step({ STUB_CMAKE_FAIL: "1" }).code, 0);
+  assert.ok(fs.existsSync(path.join(t.dir, "miharchy-webview")), "back before the build ran");
+});
+
+test("a stale .prev that cannot be deleted stops the swap with the live install in place", () => {
+  const t = fakeNative();
+  assert.equal(t.step().code, 0);
+  write(path.join(t.dir + ".prev", "x"), "stale\n");
+  fs.chmodSync(t.dir + ".prev", 0o500);
+  write(path.join(t.plugin, "native/src/pagesurface.cpp"), "int y;\n");
+  const r = t.step();
+  fs.chmodSync(t.dir + ".prev", 0o700);
+  if (process.getuid() === 0) return;
+  assert.notEqual(r.code, 0);
+  assert.ok(fs.existsSync(t.module), "the live install stays at its path, not nested in .prev");
+  assert.ok(!fs.existsSync(path.join(t.dir + ".prev", path.basename(t.dir))));
 });

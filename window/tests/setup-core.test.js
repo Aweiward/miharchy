@@ -54,13 +54,15 @@ function fakeCore() {
     "  *'enable --now'*) touch " + JSON.stringify(path.join(dir, "enabled")) + "; mkdir -p " + JSON.stringify(path.dirname(coreJson)) + "; echo '{}' > " + JSON.stringify(coreJson) + " ;;",
     "esac"
   ].join("\n"), 0o755);
+  // An mv that fails the rename of a finished DIR.new into place when STUB_MV_FAIL is set.
+  write(path.join(bin, "mv"), "#!/bin/sh\ncase \"$1\" in *.new) [ -z \"$STUB_MV_FAIL\" ] || exit 1 ;; esac\nexec /usr/bin/mv \"$@\"\n", 0o755);
   fs.mkdirSync(home, { recursive: true });
   const env = { ...process.env, HOME: home, PATH: bin + ":" + process.env.PATH };
   const windowDir = path.join(plugin, "window");
   const probe = (s, coreConfigPath) => finish(s || S.initial(), "probe", run(S.probeCommand(path.join(home, "none.json"), path.join(plugin, "sync"), windowDir, true, coreConfigPath === undefined ? coreJson : coreConfigPath), env));
-  const step = (id) => S.parseJob(run(S.runCommand(id, { windowDir, coreConfigPath: coreJson }), env));
+  const step = (id, extra) => S.parseJob(run(S.runCommand(id, { windowDir, coreConfigPath: coreJson }), { ...env, ...extra }));
   const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, "utf8").trim().split("\n") : []);
-  return { plugin, home, coreJson, probe, step, calls, app: path.join(home, S.CORE_DIR, "bin/miharchy-core") };
+  return { plugin, home, coreJson, probe, step, calls, dir: path.join(home, S.CORE_DIR), app: path.join(home, S.CORE_DIR, "bin/miharchy-core") };
 }
 
 const tree = (dir) => fs.readdirSync(dir, { recursive: true }).sort().map((f) => f + " " + fs.statSync(path.join(dir, f)).mtimeMs);
@@ -237,4 +239,17 @@ test("FlareSolverr is done once its container runs and core uses it", () => {
   let o = S.reduce(S.reduce(finish(S.initial(), "probe", up + "docker false\n"), { type: "move", reply: IDLE }), { type: "server", reply: core(200, { metas: [] }) });
   assert.deepEqual(S.offers(o), []);
   assert.ok(S.offers(flare(o, false)).includes("flaresolverr:todo"));
+});
+
+test("a failed move into place leaves the previous core install working", () => {
+  const t = fakeCore();
+  assert.equal(t.step("coreBuild").code, 0);
+  write(path.join(t.plugin, "core/server/src/Main.kt"), "fun main() { 1 }\n");
+  const before = tree(t.dir);
+  const r = t.step("coreBuild", { STUB_MV_FAIL: "1" });
+  assert.notEqual(r.code, 0);
+  assert.deepEqual(tree(t.dir), before, "the old install, untouched");
+  assert.ok(fs.existsSync(t.app) && !fs.existsSync(t.dir + ".prev"));
+  assert.equal(t.step("coreBuild").code, 0, "the next run installs it");
+  assert.ok(!fs.existsSync(t.dir + ".prev") && !fs.existsSync(t.dir + ".new"), "no leftovers");
 });
