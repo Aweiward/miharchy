@@ -76,7 +76,7 @@ class PageReadTest {
     fun aDownloadedPageIsServedWhileASaveIsInFlightAndTheChapterOpenWaitsForTheSave() {
         val downloads = work.resolve("downloads")
         Database(work.resolve("core.db")).use { db ->
-            val browse = Browse(db, TestHost.host, Extensions(db, TestHost.host, work.resolve("extensions")), work.resolve("covers"), DownloadsFolder(downloads))
+            val browse = Browse(db, TestHost.host, Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true), work.resolve("covers"), DownloadsFolder(downloads))
             val chapter = chapterRow(db, 7, "/downloaded")
             zip(downloads.resolve("m/c.cbz"), "001.png" to png, "002.png" to png + 9)
             serving(db, browse) { page ->
@@ -111,7 +111,7 @@ class PageReadTest {
         zip(root.resolve("Alpha/Chapter 1.cbz"), "1.png" to png, "2.png" to png + 9)
         Database(work.resolve("core.db")).use { db ->
             // As Main wires it: the local folder comes from the settings, read through the reader.
-            val browse = Browse(db, TestHost.host, Extensions(db, TestHost.host, work.resolve("extensions")), work.resolve("covers"), DownloadsFolder(work.resolve("downloads")), Local { db.read { c -> localFolder(c, root) } })
+            val browse = Browse(db, TestHost.host, Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true), work.resolve("covers"), DownloadsFolder(work.resolve("downloads")), Local { db.read { c -> localFolder(c, root) } })
             val popular = kotlinx.coroutines.runBlocking { browse.routes.call("source.popular", buildJsonObject { put("source", "0"); put("page", 1) }) }
             val manga = popular["mangas"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.long
             val chapter = kotlinx.coroutines.runBlocking { browse.routes.call("manga.refresh", buildJsonObject { put("id", manga) }) }["chapters"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.long
@@ -140,7 +140,7 @@ class PageReadTest {
                 val (ks, key) = repo.keystore("pageread")
                 repo.publish(key, 1, repo.jar(listOf(FixtureHttp::class.java), ks))
                 Database(work.resolve("core.db")).use { db ->
-                    val extensions = Extensions(db, TestHost.host, work.resolve("extensions"))
+                    val extensions = Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true)
                     kotlinx.coroutines.runBlocking {
                         extensions.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
                         extensions.routes.call("extension.install", buildJsonObject { put("pkgName", repo.pkg) })
