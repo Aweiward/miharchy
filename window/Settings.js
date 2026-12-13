@@ -39,7 +39,7 @@ var TAP_INVERT = [
   { value: "both", label: "Both" }
 ]
 
-var ROWS = [
+var UNSORTED = [
   // Mihon's More screen toggles, also in the palette. The status bar and
   // the reader show them while on (modes()).
   { key: "downloadedOnly", label: "Downloaded only", type: "bool", default: false, store: "meta" },
@@ -303,6 +303,78 @@ var ROWS = [
   { key: "createBackup", label: "Create a backup", type: "action", command: "backup.create" }
 ]
 
+// The Settings tab's sections, in order, each with its rows' keys in order.
+// Every row sits in exactly one section; the load below throws on a row that
+// is in none, so a new setting must name its section here.
+var SECTIONS = [
+  { title: "General", keys: ["downloadedOnly", "incognito"] },
+  { title: "Sources", keys: ["showNsfw", "flareSolverrEnabled", "flareSolverrUrl"] },
+  { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
+  { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
+  { title: "Library & updates", keys: ["defaultCategory", "libraryCheck", "globalUpdateInterval", "excludeUnreadChapters", "excludeNotStarted", "excludeCompleted", "excludeOutsideReleasePeriod", "updateMangas", "refreshTracksOnUpdate"] },
+  { title: "Notifications", keys: ["notifyNewChapters", "notifyExtensionUpdates", "notifyBackupFailed", "notifyUpdateFailures", "hideNotificationContent"] },
+  { title: "Downloads & folders", keys: ["downloadsPath", "localSourcePath", "pageFolder", "autoDownloadNewChapters", "excludeEntryWithUnreadChapters", "autoDownloadIgnoreReUploads", "downloadAhead", "deleteAfterMarkRead", "deleteAfterRead", "deleteBookmarked"] },
+  { title: "Sync & backups", keys: ["syncFolder", "autoSync", "syncHealth", "backupPath", "backupInterval", "backupTime", "backupTTL", "autoBackupIncludeCategories", "autoBackupIncludeChapters", "autoBackupIncludeTracking", "autoBackupIncludeHistory", "createBackup"] }
+]
+// Shown after the Storage and Data blocks (SettingsView.qml), above the
+// tracker logins.
+var TRACKER_SECTION = { title: "Trackers", keys: ["trackAfterReading", "trackOnMarkRead"] }
+
+// ROWS: the rows in section order, each with its section's title. MAIN is
+// those above the Storage block; TRACKER those under the Trackers header.
+var ROWS = []
+var MAIN = []
+var TRACKER = []
+;(function() {
+  var byKey = {}
+  UNSORTED.forEach(function(r) { byKey[r.key] = r })
+  var used = {}
+  SECTIONS.concat([TRACKER_SECTION]).forEach(function(sec) {
+    sec.keys.forEach(function(k) {
+      if (!byKey[k] || used[k]) throw new Error("Settings section " + sec.title + ": unknown or repeated row " + k)
+      used[k] = true
+      byKey[k].section = sec.title
+      ROWS.push(byKey[k])
+      ;(sec === TRACKER_SECTION ? TRACKER : MAIN).push(byKey[k])
+    })
+  })
+  UNSORTED.forEach(function(r) { if (!used[r.key]) throw new Error("Settings row " + r.key + " is in no section") })
+})()
+
+// Cursor space: MAIN rows, the cache clear, one per data action
+// (actionCount), the TRACKER rows, then one per tracker login.
+function cursorOf(row, actionCount) {
+  var i = indexOfKey(MAIN, row)
+  return i >= 0 ? i : MAIN.length + 1 + actionCount + indexOfKey(TRACKER, row)
+}
+
+// By key: a row that came through a QML model is not the same object.
+function indexOfKey(rows, row) {
+  for (var i = 0; i < rows.length; i++) if (rows[i].key === row.key) return i
+  return -1
+}
+
+// A cursor -> { row } | { cache: true } | { action: i } | { login: i }.
+function target(cursor, actionCount) {
+  if (cursor < MAIN.length) return { row: MAIN[cursor] }
+  if (cursor === MAIN.length) return { cache: true }
+  var a = cursor - MAIN.length - 1
+  if (a < actionCount) return { action: a }
+  var t = a - actionCount
+  return t < TRACKER.length ? { row: TRACKER[t] } : { login: t - TRACKER.length }
+}
+
+// The cursor count: every row, the cache clear, the actions and the logins.
+function cursorCount(actionCount, loginCount) {
+  return MAIN.length + 1 + actionCount + TRACKER.length + loginCount
+}
+
+// Whether a header shows above this MAIN row. The Trackers header is the view's own.
+function startsSection(row) {
+  var i = indexOfKey(MAIN, row)
+  return i === 0 || (i > 0 && MAIN[i - 1].section !== row.section)
+}
+
 function defaults() {
   var v = {}
   ROWS.forEach(function(r) { if (r.type !== "action") v[r.key] = r.default })
@@ -491,6 +563,14 @@ if (typeof module !== "undefined") {
   module.exports = {
     META_PREFIX: META_PREFIX,
     ROWS: ROWS,
+    SECTIONS: SECTIONS,
+    TRACKER_SECTION: TRACKER_SECTION,
+    MAIN: MAIN,
+    TRACKER: TRACKER,
+    cursorOf: cursorOf,
+    target: target,
+    cursorCount: cursorCount,
+    startsSection: startsSection,
     initial: initial,
     loadPayloads: loadPayloads,
     refused: refused,

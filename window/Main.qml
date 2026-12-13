@@ -705,7 +705,7 @@ Scope {
       // Its row in Settings shows the outcome.
       case "backup.create":
         view = "settings"
-        settingsCursor = Settings.ROWS.map(function(r) { return r.command }).indexOf(id)
+        settingsCursor = Settings.cursorOf(Settings.ROWS.filter(function(r) { return r.command === id })[0], Storage.ACTIONS.length)
         settingsView.createBackup()
         break
       case "mode.incognito":
@@ -734,20 +734,21 @@ Scope {
         settingsCursor = Commands.moveCursor(settingsCursor, id === "settings.up" ? -1 : 1, settingsView.trackerStart + settingsView.trackers.list.length)
         break
       case "settings.activate":
-        // After the rows: the cache clear, the data actions, then the trackers.
-        if (settingsCursor === Settings.ROWS.length) {
+        // The rows, the cache clear, the data actions, the tracker rows, then the logins (Settings.target).
+        var srow = Settings.target(settingsCursor, Storage.ACTIONS.length)
+        if (srow.cache) {
           settingsView.clearCache()
           break
         }
-        if (settingsCursor >= settingsView.trackerStart) {
-          settingsView.startLogin(settingsCursor - settingsView.trackerStart)
+        if ("login" in srow) {
+          settingsView.startLogin(srow.login)
           break
         }
-        if (settingsCursor > Settings.ROWS.length) {
-          settingsView.runAction(settingsCursor - Settings.ROWS.length - 1)
+        if ("action" in srow) {
+          settingsView.runAction(srow.action)
           break
         }
-        var srow = Settings.ROWS[settingsCursor]
+        srow = srow.row
         var act = Settings.activate(srow, settingsState.values[srow.key], root.connection.categories)
         if ("run" in act) {
           run(act.run)
@@ -759,7 +760,7 @@ Scope {
         }
         break
       case "settings.commit":
-        var erow = Settings.ROWS[settingsCursor]
+        var erow = Settings.target(settingsCursor, Storage.ACTIONS.length).row
         var done = Settings.commit(erow, settingsView.editValue, Quickshell.env("HOME"), settingsState.values)
         if ("error" in done) {
           settingsError = done.error
