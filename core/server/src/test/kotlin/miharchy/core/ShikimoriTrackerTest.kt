@@ -79,13 +79,15 @@ class ShikimoriTrackerTest {
         val rates = ConcurrentHashMap<Long, JsonObject>()
         val seen = mutableListOf<String>()
         val agents = mutableListOf<String?>()
+        val tokenAgents = mutableListOf<String?>()
         Site { ex ->
             val raw = ex.requestBody.readBytes().decodeToString()
             val path = ex.requestURI.path
             if (path == "/oauth/token") {
+                synchronized(tokenAgents) { tokenAgents += ex.requestHeaders.getFirst("User-Agent") }
                 val f = form(raw)
-                return@Site if (f["grant_type"] != "authorization_code" || f["code"] != code || f["redirect_uri"] != "https://suwayomi.org/tracker-oauth" ||
-                    f["client_id"] != "qTrMBF5HtM_33Pv2Vm2fFmEaBUI_c3LvohyJ0beQ9pA" || f["client_secret"] != "MN_XHQK_aeSqduW_rB64cARi2fFoLGl-AgZ0iMD9zq0") null
+                return@Site if (f["grant_type"] != "authorization_code" || f["code"] != code || f["redirect_uri"] != "https://aweiward.github.io/miharchy/oauth-callback.html" ||
+                    f["client_id"] != "e57c038ff6257171812759522efc9cc76bd77572c763595151b37ed342d12363" || f["client_secret"] != "cd9c2a2d00a93d6c00a2cd4f2e218098d3913e39fe39918fcf6c95f64bc2976d") null
                 else """{"access_token":"$token","token_type":"Bearer","created_at":${System.currentTimeMillis() / 1000},"expires_in":86400,"refresh_token":"$refresh"}""".toByteArray()
             }
             synchronized(agents) { agents += ex.requestHeaders.getFirst("User-Agent") }
@@ -131,22 +133,22 @@ class ShikimoriTrackerTest {
                 val replies = mutableListOf<String>()
                 suspend fun call(name: String, input: JsonObject) = routes.getValue(name)(input).also { replies += it.toString() }
                 suspend fun refused(name: String, input: JsonObject) = routes.fails(name, input).also { replies += "${it.kind} ${it.message}" }
-                val callback = "https://suwayomi.org/tracker-oauth?code=$code"
+                val callback = "https://aweiward.github.io/miharchy/oauth-callback.html?code=$code&state=x"
 
-                // Two lists, one address, with Suwayomi's client and redirect.
+                // Two lists, one address, with Miharchy's client, redirect and scope.
                 val authUrl = call("tracker.list", JsonObject(emptyMap())).jsonObject["trackers"]!!.jsonArray[0].jsonObject["authUrl"]!!.jsonPrimitive.content
                 val again = call("tracker.list", JsonObject(emptyMap())).jsonObject["trackers"]!!.jsonArray[0].jsonObject["authUrl"]!!.jsonPrimitive.content
                 assertEquals(authUrl, again)
                 val url = authUrl.toHttpUrl()
                 assertEquals("shikimori.io", url.host)
                 assertEquals("/oauth/authorize", url.encodedPath)
-                assertEquals(listOf("qTrMBF5HtM_33Pv2Vm2fFmEaBUI_c3LvohyJ0beQ9pA", "https://suwayomi.org/tracker-oauth", "code"),
-                    listOf("client_id", "redirect_uri", "response_type").map { url.queryParameter(it) })
+                assertEquals(listOf("e57c038ff6257171812759522efc9cc76bd77572c763595151b37ed342d12363", "https://aweiward.github.io/miharchy/oauth-callback.html", "code", "user_rates"),
+                    listOf("client_id", "redirect_uri", "response_type", "scope").map { url.queryParameter(it) })
                 assertEquals(Kind.invalid, refused("track.search", obj("trackerId" to 4, "query" to "x")).kind)
 
                 // A code Shikimori refuses, a callback without a code, and a login that cannot reach it.
-                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 4, "callbackUrl" to "https://suwayomi.org/tracker-oauth?code=wrong-$code")).kind)
-                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 4, "callbackUrl" to "https://suwayomi.org/tracker-oauth?error=access_denied")).kind)
+                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 4, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html?code=wrong-$code")).kind)
+                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 4, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html?error=access_denied")).kind)
                 val offline = Trackers(db, listOf(Shikimori(OkHttpClient.Builder().addInterceptor { throw java.io.IOException("offline") }.build(), TrackerStore(db).of(4)))).routes
                 assertEquals(Kind.network, offline.fails("tracker.login", obj("trackerId" to 4, "callbackUrl" to callback)).kind)
                 assertEquals(0, db.run { c -> c.query("SELECT count(*) FROM tracker_pref WHERE tracker_id = 4 AND value <> ''") { it.getInt(1) }.single() })
@@ -188,6 +190,7 @@ class ShikimoriTrackerTest {
 
                 assertTrue(seen.containsAll(listOf("ShikimoriSearchManga", "ShikimoriGetLibManga", "ShikimoriGetCurrentUser")), seen.toString())
                 assertEquals(setOf<String?>("Miharchy"), agents.toSet())
+                assertTrue(tokenAgents.isNotEmpty() && tokenAgents.all { it == "Miharchy" }, tokenAgents.toString())
                 // Criterion 2: no reply or error carries the token, the refresh token or the code.
                 replies.forEach { assertFalse(token in it || refresh in it || code in it, it) }
                 // A logout leaves no token behind.
@@ -237,7 +240,7 @@ class ShikimoriTrackerTest {
             Database(file).use { db ->
                 val routes = Trackers(db, listOf(Shikimori(client(site), TrackerStore(db).of(4)))).routes
                 val errors = mutableListOf<String>()
-                suspend fun login(): ApiError? = try { routes.getValue("tracker.login")(obj("trackerId" to 4, "callbackUrl" to "https://suwayomi.org/tracker-oauth?code=$code")); null } catch (e: ApiError) { errors += "${e.kind} ${e.message}"; e }
+                suspend fun login(): ApiError? = try { routes.getValue("tracker.login")(obj("trackerId" to 4, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html?code=$code")); null } catch (e: ApiError) { errors += "${e.kind} ${e.message}"; e }
 
                 // The token endpoint answers with the token in the wrong shape.
                 shape = "odd"
