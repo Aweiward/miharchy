@@ -257,6 +257,20 @@ class HostCookieJar(private val file: File) : okhttp3.CookieJar {
     fun add(url: HttpUrl, setCookies: List<String>) =
         saveFromResponse(url, setCookies.map { okhttp3.Cookie.parse(url, it) ?: throw IllegalArgumentException("bad cookie: $it") })
 
+    /**
+     * Takes the WebView login's live cookies for [site], a registrable domain: Set-Cookie values, each on its own URL. A
+     * stored cookie on [site] or a subdomain that the WebView no longer holds goes, from memory and from the file, since
+     * the user signed out. Other sites keep theirs.
+     */
+    @Synchronized
+    fun replace(site: String, live: List<Pair<HttpUrl, String>>) {
+        val parsed = live.map { (url, raw) -> url to (okhttp3.Cookie.parse(url, raw) ?: throw IllegalArgumentException("bad cookie: $raw")) }
+        cookies.values.removeIf { it.domain == site || it.domain.endsWith(".$site") }
+        parsed.forEach { (_, c) -> cookies[key(c)] = c }
+        persist()
+        parsed.groupBy({ it.first }, { it.second.toString() }).forEach { (url, list) -> yomi.host.WebViews.cookiesStored(url.toString(), list) }
+    }
+
     private fun persist() {
         val tmp = File(file.path + ".tmp")
         tmp.writeText(

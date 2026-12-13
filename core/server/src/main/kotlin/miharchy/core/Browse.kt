@@ -168,10 +168,12 @@ class Browse(
             ?: throw ApiError(Kind.invalid, "The request needs cookies, a list.")
         val stored = webCookies(site, cookies)
         // The host's setCookies parses each one against a URL on its own domain, so a login that went through
-        // auth.site.com keeps auth.site.com's host-only cookies there.
-        stored.groupBy { it.first }.forEach { (url, list) ->
-            host.call(buildJsonObject { put("op", "setCookies"); put("url", url); put("cookies", JsonArray(list.map { JsonPrimitive(it.second) })) })
-        }
+        // auth.site.com keeps auth.site.com's host-only cookies there. They replace the site's stored cookies, so a
+        // cookie the user signed out of goes, even when the WebView holds none for the site.
+        host.call(buildJsonObject {
+            put("op", "setCookies"); put("site", site.topPrivateDomain() ?: site.host)
+            put("cookies", JsonArray(stored.map { (url, raw) -> buildJsonObject { put("url", url); put("cookie", raw) } }))
+        })
         host.call(buildJsonObject { put("op", "setUserAgent"); put("url", HttpUrl.Builder().scheme(site.scheme).host(site.topPrivateDomain() ?: site.host).build().toString()); put("userAgent", userAgent) })
         return buildJsonObject { put("stored", stored.size) }
     }

@@ -52,14 +52,16 @@ int main(int argc, char **argv) {
   // Sites see the Chromium underneath, not Qt's token.
   profile->setHttpUserAgent(profile->httpUserAgent().remove(QRegularExpression("\\s*QtWebEngine/\\S+")));
 
-  // Keyed as a cookie jar keys them, so a changed cookie replaces the old one. cookieRemoved is not followed: Qt
-  // reports Chromium's overwrite of a cookie with an identical one as a removal with no add after it, which would
-  // drop a live session cookie. ponytail: a cookie the site deleted still goes to core; follow removals once Qt
-  // tells an overwrite from a deletion.
+  // Keyed as a cookie jar keys them, so a changed cookie replaces the old one and a deleted or expired one leaves.
+  // Known gap: Qt reports a site's overwrite of a cookie with an identical one as a removal and no add, so that live
+  // cookie is missing from the export and core drops it. loadAllCookies() does not bring it back: after the first call
+  // it emits nothing. Following removals fails safe: a signed-out cookie never goes to core. ponytail: lost session
+  // cookie after an identical re-set; fix when Qt reports the overwrite as an add.
   QMap<QString, QNetworkCookie> cookies;
   auto key = [](const QNetworkCookie &c) { return QString::fromUtf8(c.name()) + "|" + c.domain() + "|" + c.path(); };
   QWebEngineCookieStore *store = profile->cookieStore();
   QObject::connect(store, &QWebEngineCookieStore::cookieAdded, [&](const QNetworkCookie &c) { cookies.insert(key(c), c); });
+  QObject::connect(store, &QWebEngineCookieStore::cookieRemoved, [&](const QNetworkCookie &c) { cookies.remove(key(c)); });
   store->loadAllCookies();
 
   auto *view = new QWebEngineView;

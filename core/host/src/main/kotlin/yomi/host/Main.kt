@@ -205,9 +205,12 @@ class Host {
                 }
                 JsonPrimitive(file.path)
             }
+            // The WebView login's live cookies for a site, each {url, cookie}: they replace what the jar held there.
             "setCookies" -> {
-                val url = str("url").toHttpUrl()
-                Injekt.get<NetworkHelper>().cookieJar.add(url, req["cookies"]!!.jsonArray.map { it.jsonPrimitive.content })
+                Injekt.get<NetworkHelper>().cookieJar.replace(str("site"), req["cookies"]!!.jsonArray.map {
+                    val c = it.jsonObject
+                    c["url"]!!.jsonPrimitive.content.toHttpUrl() to c["cookie"]!!.jsonPrimitive.content
+                })
                 JsonPrimitive(true)
             }
             // A browser with this user agent passed the challenge, so use it for the site from now on.
