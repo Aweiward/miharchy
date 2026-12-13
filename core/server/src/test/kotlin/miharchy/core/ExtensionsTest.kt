@@ -155,7 +155,7 @@ class ExtensionsTest {
     }
 
     @Test
-    fun startLoadsAnInstalledJarOnlyWhenItsRepoIsHttps() = runBlocking {
+    fun startLoadsAnInstalledJarOnlyWhenItsRepoIsHttps() = runBlocking<Unit> {
         val (good, key) = keystore("startgate")
         val dir = work.resolve("gate")
         val metaFile = dir.resolve("$pkg.json")
