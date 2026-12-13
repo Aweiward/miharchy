@@ -4,14 +4,22 @@ import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
 import eu.kanade.tachiyomi.data.track.anilist.Anilist
 import eu.kanade.tachiyomi.data.track.bangumi.Bangumi
+import eu.kanade.tachiyomi.data.track.kavita.Kavita
 import eu.kanade.tachiyomi.data.track.kitsu.Kitsu
+import eu.kanade.tachiyomi.data.track.komga.Komga
 import eu.kanade.tachiyomi.data.track.mangabaka.MangaBaka
 import eu.kanade.tachiyomi.data.track.mangaupdates.MangaUpdates
 import eu.kanade.tachiyomi.data.track.myanimelist.MyAnimeList
 import eu.kanade.tachiyomi.data.track.shikimori.Shikimori
 import yomi.host.startHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import java.nio.file.Files
 import java.nio.file.Path
 
 /**
@@ -19,6 +27,7 @@ import java.nio.file.Path
  * development never touch the real folders: MIHARCHY_CORE_DATA, MIHARCHY_CORE_CONFIG, MIHARCHY_CORE_PORT.
  */
 fun main() {
+    System.err.println("miharchy-core: ${coverDecodePath(pinMallocThresholds())}")
     val home = Path.of(System.getProperty("user.home"))
     val data = ownerOnlyDir(System.getenv("MIHARCHY_CORE_DATA")?.let(Path::of) ?: home.resolve(".local/share/miharchy/core"))
     val configFile = System.getenv("MIHARCHY_CORE_CONFIG")?.let(Path::of) ?: home.resolve(".config/miharchy/core.json")
@@ -31,24 +40,50 @@ fun main() {
     val db = Database(data.resolve("core.db"))
     // One host per JVM: every slice gets this one, because each Host has its own source map.
     val host = startHost(data.resolve("host").toFile())
+    // Read on each challenge, from an OkHttp thread, so a Settings change works at once. A page download can meet a
+    // challenge, so the read goes on the page reader.
+    eu.kanade.tachiyomi.network.FlareSolverr.settings = { runBlocking { db.readPage(::solver) } }
     val extensions = Extensions(db, host, data.resolve("extensions"))
     runBlocking { extensions.start() }
-    val browse = Browse(db, host, extensions, data.resolve("covers"), data.resolve("downloads"))
-    val library = Library(db, extensions)
-    val downloads = Downloads(db, browse, extensions, data.resolve("downloads"))
-    val updates = Updates(db, { browse.refresh(it) })
+    // Mihon's ExtensionUpdateJob: a daily read of the repos, so the bar mark can notify about extension updates (#452).
+    CoroutineScope(Dispatchers.IO).launch {
+        while (true) {
+            runCatching { extensions.refresh() }.onFailure { System.err.println("miharchy-core: reading the extension repos failed: ${it.message}") }
+            delay(24 * 3_600_000L)
+        }
+    }
+    // The default folder only: a folder the user set is never created.
+    val localDefault = Files.createDirectories(data.resolve("local"))
+    // A local page fetch reads the folder too, so it reads on the page reader and never queues behind Up next.
+    val local = Local { db.readPage { c -> localFolder(c, localDefault) } }
+    val folder = DownloadsFolder(data.resolve("downloads"), runBlocking { db.run { c -> setting(c, "downloadsPath").content } })
+    val browse = Browse(db, host, extensions, data.resolve("covers"), folder, local)
+    val quiet = Quiet()
+    CoroutineScope(Dispatchers.IO).launch { browse.shrinkCovers(quiet::await) }
     val trackerStore = TrackerStore(db)
     val http = okhttp3.OkHttpClient()
+    val sources = { host.loaded }
     val clients = listOf(
         MyAnimeList(http, trackerStore.of(1)), Anilist(http, trackerStore.of(2)), Kitsu(http, trackerStore.of(3)), Shikimori(http, trackerStore.of(4)),
-        Bangumi(http, trackerStore.of(5)), MangaUpdates(http, trackerStore.of(7)), MangaBaka(http, trackerStore.of(11)),
+        Bangumi(http, trackerStore.of(5)), Komga(http, trackerStore.of(6), sources), MangaUpdates(http, trackerStore.of(7)),
+        Kavita(http, trackerStore.of(8), sources), MangaBaka(http, trackerStore.of(11)),
     )
-    val trackers = Trackers(db, clients)
+    val trackers = Trackers(db, clients, sources)
+    // Komga and Kavita bind a manga added to the library (Mihon's bindEnhancedTrackers); the reply never waits for them.
+    val library = Library(db, extensions, data.resolve("covers"), trackers::tenPoint) { ids -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) } }
+    val downloads = Downloads(db, browse, extensions, folder)
+    browse.autoDownload = downloads::auto
+    val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->
+        extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
+    }, refreshTracks = { id ->
+        // No reply reads these, so core logs them, as Mihon does; a message never holds a token.
+        trackers.refresh(listOf(id)).getValue("failed").jsonArray.forEach { System.err.println("miharchy-core: a track of manga $id did not refresh: $it") }
+    })
     // No host and no tracker client: a sync never contacts a source or a tracker.
     val sync = Sync(db, data.resolve("sync"), config.url, clients.map { it.id.toInt() }.toSet(), installedSources = {
         extensions.sources().associate { it.getValue("id").jsonPrimitive.content.toLong() to it.getValue("name").jsonPrimitive.content }
     }, trackerLogins = { clients.associate { it.id.toInt() to (it.name to it.isLoggedIn) } })
-    val settings = Settings(db, data.resolve("covers"), data.resolve("downloads"))
+    val settings = Settings(db, data.resolve("covers"), folder, localDefault, downloads::moveTo)
     Backups(db, sync, data.resolve("backups"))
     val slices = listOf(extensions.routes, browse.routes, library.routes, downloads.routes, updates.routes, trackers.routes, sync.routes, settings.routes)
     val others = slices.reduce { a, b -> a + b }
@@ -57,7 +92,7 @@ fun main() {
     val all = slices + listOf(move.routes)
     // A + B silently keeps one of two routes with the same name.
     check(all.sumOf { it.size } == all.flatMap { it.keys }.toSet().size) { "two slices define the same route" }
-    val core = Core(config.secret, db, routes = others + move.routes, topics = mapOf("downloads" to downloads.status, "updates" to updates.status), images = browse.images)
+    val core = Core(config.secret, db, routes = others + move.routes, topics = mapOf("downloads" to downloads.status, "updates" to updates.status), images = browse.images, quiet = quiet)
     System.err.println("miharchy-core: listening on 127.0.0.1:$port")
     embeddedServer(CIO, host = "127.0.0.1", port = port) { api(core) }.start(wait = true)
 }

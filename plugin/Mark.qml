@@ -105,6 +105,7 @@ Panel {
       root.mark = Mark.reduce(root.mark, { type: "reply", reply: reply, config: cfg, now: Date.now() })
       var n = Mark.notification(root.mark)
       if (n) Quickshell.execDetached(Mark.notifyCommand(n, root.launcher, root.notifyIcon))
+      root.mark.alerts.forEach(function(a) { Quickshell.execDetached(Mark.notifyCommand(a, root.launcher, root.notifyIcon)) })
       root.now = Date.now()
       if (root.mark.syncFolder && !newestPhone.running) {
         newestPhone.command = Mark.newestPhoneCommand(root.mark.syncFolder)
@@ -241,12 +242,12 @@ Panel {
     bar: root.bar
     tooltipText: Mark.tooltip(root.mark)
     onPressed: function(button) { root.pressed(button) }
-    // The rays turn green while a sync runs (icons/miharchy-active.svg).
+    // The slash turns green while a sync runs.
     iconComponent: Component {
       MiharchyIcon {
         iconSize: icon.opticalSize
         color: icon.foreground
-        rayColor: root.sync.state === "running" ? "#9ece6a" : color
+        slashColor: root.sync.state === "running" ? "#9ece6a" : color
         badgeColor: root.bar ? root.bar.urgent : Commons.Color.urgent
         warning: Mark.down(root.mark)
       }

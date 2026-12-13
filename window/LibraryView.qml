@@ -10,14 +10,15 @@ import "Downloads.js" as Downloads
 import "Browse.js" as Browse
 import "Updates.js" as Updates
 import "NextChapters.js" as NextChapters
+import "Trackers.js" as Trackers
 
 // The Library view: the category switcher with the search field and a note
 // of the search, filters and sort in use, then the shown category as a cover
-// grid or a list (Library.PREFS libraryDisplay) with its cursor, or a notice
+// grid in its style and size or a list (Library.PREFS) with its cursor, or a notice
 // in its place, and the sort, filter and display panel or the change
 // categories panel over it. The view owns its state (Library.initial()),
 // its prefs and its lists, and sends its own changes to the server.
-// shell.qml passes the library in, forwards the "library." commands and
+// Main.qml passes the library in, forwards the "library." commands and
 // categories.back to run(), and handles read, openManga, downloadMenu,
 // check, quit, mark, downloads and edited.
 Item {
@@ -25,7 +26,7 @@ Item {
 
   required property Theme theme
   property var config: null
-  // Set by shell.qml: config and connection are miharchy-core's.
+  // Set by Main.qml: config and connection are miharchy-core's.
   property string configPath: ""
   // Model.reduce()'s connection: the library manga and categories.
   property var connection: Model.initial()
@@ -57,13 +58,25 @@ Item {
 
   // The sort and filters, as server meta holds them. Downloaded only forces
   // the Downloaded filter on, as in Mihon.
-  readonly property var prefs: Prefs.force(store.values, "libraryFilterDownloaded", "include", downloadedOnly)
+  // The logged-in trackers ride along for the tracker filter and sort.
+  readonly property var prefs: Object.assign({ loggedInTrackers: trackers }, Prefs.force(store.values, "libraryFilterDownloaded", "include", downloadedOnly))
+  // Library.loggedInTrackers(): read at start, on a reload and as F opens,
+  // so a login in Settings shows.
+  property var trackers: []
+  onConfigChanged: loadTrackers()
   // Model.switcher(); one entry means no categories, so it hides.
   readonly property var switcher: Model.switcher({ manga: Library.apply(connection.manga, prefs, query), categories: connection.categories })
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
   readonly property var shown: switcher[switcherIndex]
+  readonly property int shownId: shown ? shown.id : Model.ALL
+  // A category's sort saved this session, by id, over connection's until
+  // a library load brings it back (Library.pendingSorts()).
+  property var sortSaves: ({})
+  onConnectionChanged: if (connection.state === "ok") sortSaves = Library.pendingSorts(sortSaves, connection.categoryMeta)
+  // prefs with the shown tab's own sort while sorts are per category.
+  readonly property var tabbed: Library.tabPrefs(prefs, shownId, sortSaves[shownId] || connection.categoryMeta[shownId])
   // switcher and switcherIndex update one after the other.
-  readonly property var manga: shown ? shown.manga : []
+  readonly property var manga: shown ? Library.sorted(shown.manga, tabbed) : []
   // The selection, or the cursor's manga with none, as on Updates.
   readonly property var targets: Updates.chosen(manga, selected, cursor)
   readonly property var targetIds: targets.map(function(m) { return m.id })
@@ -74,24 +87,26 @@ Item {
   readonly property var notice: Model.notice(connection, configPath, shown, Library.narrowed(prefs, query))
   // Whether the search field is open.
   property bool editing: false
-  readonly property string summary: Library.summary(prefs, editing ? "" : query)
-  readonly property var optionRows: Library.rows(prefs)
+  readonly property string summary: Library.summary(tabbed, editing ? "" : query)
+  readonly property var optionRows: Library.rows(tabbed)
   readonly property alias searchField: field
 
   readonly property bool listed: prefs.libraryDisplay === "list"
-  // How far j and k move the cursor.
-  readonly property int columns: listed ? 1 : Math.max(1, Math.floor(grid.width / grid.cellWidth))
+  // How far j and k move the cursor: GridView's own column count.
+  readonly property int columns: Library.columns(prefs, grid.width, theme.fontSize)
+  // The grid style (Library.GRID_STYLES): where the title shows.
+  readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
   readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1 })
 
   signal key(var event)
   signal editEnded()
-  // R and U: shell.qml's one mark path, which Updates shares.
+  // R and U: Main.qml's one mark path, which Updates shares.
   signal mark(var chapters, string action, var mangaIds)
   // A download route's reply, which carries the queue.
   signal downloads(var reply)
-  // A change reached the server: shell.qml fetches the library again.
+  // A change reached the server: Main.qml fetches the library again.
   signal edited()
   // Space: the reader opens on chapterId, not as a peek.
   signal read(var manga, var chapters, int chapterId)
@@ -99,7 +114,7 @@ Item {
   signal openManga(int mangaId)
   // d: the next chapters menu opens on NextChapters.librarySet().
   signal downloadMenu(var set)
-  // u: a check for new chapters of categories (null for all); shell.qml
+  // u: a check for new chapters of categories (null for all); Main.qml
   // calls done(started) with whether it began, a bool.
   signal check(var categories, var done)
   // Esc with no selection and no search.
@@ -115,6 +130,8 @@ Item {
   // turn as the rows change, in either order.
   onCursorChanged: Qt.callLater(show)
   onListedChanged: show()
+  // A resize or a cover size change moves the cursor's row.
+  onColumnsChanged: Qt.callLater(show)
 
   PrefStore {
     id: store
@@ -199,13 +216,51 @@ Item {
     reduce({ type: "error", message: message })
   }
 
-  // Every key, from shell.qml's key path, before its command runs.
+  // Every key, from Main.qml's key path, before its command runs.
   function keyed(id) {
     reduce({ type: "key", id: id })
   }
 
+  // Library.save()'s answer: a category's sort shows at once and goes to
+  // its meta, the rest to the store.
+  function saveOption(saved) {
+    if (saved.prefs) return store.set(saved.prefs)
+    var id = shownId
+    var next = Object.assign({}, sortSaves)
+    next[id] = saved.meta
+    sortSaves = next
+    // A refused save shows the stored sort again.
+    send(saved.payload, function(reply) {
+      if (reply.state === "ok") return view.edited()
+      view.report(reply)
+      if (view.sortSaves[id] !== saved.meta) return
+      var left = Object.assign({}, view.sortSaves)
+      delete left[id]
+      view.sortSaves = left
+    })
+  }
+
   function reload() {
     store.load()
+    loadTrackers()
+  }
+
+  // A list that did not change keeps the rows, so the panel cursor stays.
+  function loadTrackers() {
+    if (!config) return
+    send(Trackers.listPayload(), function(reply) {
+      if (reply.state !== "ok") return
+      var next = Library.loggedInTrackers(reply.data)
+      if (JSON.stringify(next) !== JSON.stringify(view.trackers)) view.trackers = next
+    })
+  }
+
+  // The panel scrolls so the cursor's row shows whole.
+  onOptionsCursorChanged: Qt.callLater(showOption)
+  onOptionsOpenChanged: if (optionsOpen) Qt.callLater(showOption)
+  function showOption() {
+    var item = optionItems.itemAt(optionsCursor)
+    if (item) optionsFlick.contentY = Library.scrollTo(optionsFlick.contentY, optionsFlick.height, item.y, item.height, options.implicitHeight)
   }
 
   // Mihon's continue reading: the reader opens on the manga's next unread
@@ -251,15 +306,14 @@ Item {
   }
 
   // The "library." commands and categories.back; false for the rest,
-  // library.reload among them, which shell.qml runs.
+  // library.reload among them, which Main.qml runs.
   function run(id) {
     switch (id) {
       case "library.left":
       case "library.right":
       case "library.up":
       case "library.down":
-        var step = ({ "library.left": -1, "library.right": 1, "library.up": -columns, "library.down": columns })[id]
-        reduce({ type: "move", by: step, count: manga.length })
+        reduce({ type: "move", by: Library.step(id, columns), count: manga.length })
         break
       case "library.nextCategory":
       case "library.previousCategory":
@@ -306,6 +360,7 @@ Item {
         break
       case "library.options":
         reduce({ type: "options", open: true })
+        loadTrackers()
         break
       case "library.optionsClose":
         reduce({ type: "options", open: false })
@@ -317,8 +372,15 @@ Item {
       case "library.display":
         store.set([Library.toggleDisplay(prefs)])
         break
+      // The rows change with the trackers, so the cursor may be past them.
       case "library.optionsChoose":
-        store.set([Library.choose(prefs, optionRows[optionsCursor])])
+        if (optionRows[optionsCursor]) saveOption(Library.save(tabbed, optionRows[optionsCursor], shownId))
+        break
+      // From the palette: a manga of the shown tab, as searched and filtered.
+      case "library.random":
+        const lucky = Library.randomPick(manga, Math.random())
+        if (lucky) openManga(lucky.id)
+        else reduce({ type: "note", text: "No manga in this tab to pick from." })
         break
       case "library.disarm":
         break
@@ -441,8 +503,8 @@ Item {
     visible: view.notice === null && !view.listed
     clip: true
     model: view.listed ? [] : rows
-    cellWidth: view.theme.fontSize * 13
-    cellHeight: cellWidth * 1.5 + view.theme.fontSize * 3
+    cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize)
+    cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize)
 
     delegate: Item {
       id: cell
@@ -474,16 +536,47 @@ Item {
         theme: view.theme
         config: view.config
         source: cell.modelData.cover
+        file: cell.modelData.coverFile || ""
         title: cell.modelData.title
         current: cell.current
         readonly property var badges: Library.badges(cell.modelData, view.prefs)
         badge: badges.unread
         downloads: badges.downloads
         lang: badges.lang
+
+        // Compact: the title over the cover's foot. Cover only: just the
+        // armed note there.
+        Rectangle {
+          readonly property bool armedOnly: view.gridStyle === "covers"
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: coverBox.border.width
+          height: overlay.implicitHeight + view.theme.fontSize * 0.6
+          visible: view.gridStyle === "compact" || armedOnly && cell.armed
+          color: Qt.alpha(view.theme.background, 0.8)
+
+          Text {
+            id: overlay
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.margins: view.theme.fontSize * 0.3
+            text: cell.armed ? view.armedText : cell.modelData.title
+            color: cell.armed ? view.theme.urgent : cell.current || cell.chosen ? view.theme.accent : view.theme.foreground
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.fontSmall
+            elide: Text.ElideRight
+            maximumLineCount: 2
+            wrapMode: Text.Wrap
+          }
+        }
       }
 
       Text {
         textFormat: Text.PlainText
+        visible: view.gridStyle === "comfortable"
         anchors.top: coverBox.bottom
         anchors.topMargin: view.theme.fontSize / 2
         anchors.left: coverBox.left
@@ -541,6 +634,7 @@ Item {
         theme: view.theme
         config: view.config
         source: row.modelData.cover
+        file: row.modelData.coverFile || ""
         title: row.modelData.title
       }
 
@@ -677,59 +771,69 @@ Item {
     }
   }
 
+  // The sort, filter and display panel scrolls once its rows pass the
+  // window's height.
   Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    height: options.implicitHeight + view.theme.fontSize * 2
+    height: Math.min(options.implicitHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
     visible: view.optionsOpen
     color: view.theme.background
     border.width: 1
     border.color: view.theme.muted
 
-    Column {
-      id: options
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
+    Flickable {
+      id: optionsFlick
+      anchors.fill: parent
+      anchors.margins: view.theme.fontSize
+      contentHeight: options.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
 
-      Repeater {
-        model: view.optionRows
+      Column {
+        id: options
+        width: optionsFlick.width
 
-        Column {
-          id: option
-          required property var modelData
-          required property int index
-          readonly property bool current: index === view.optionsCursor
-          readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
-          width: options.width
+        Repeater {
+          id: optionItems
+          model: view.optionRows
 
-          // A heading before the first row of each kind.
-          Text {
-            textFormat: Text.PlainText
-            visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
-            topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-            text: ({ filter: "Filter", sort: "Sort", display: "Display", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
-            color: view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
-          }
+          Column {
+            id: option
+            required property var modelData
+            required property int index
+            readonly property bool current: index === view.optionsCursor
+            readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
+            width: options.width
 
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
-            color: option.current ? view.theme.accent : option.on ? view.theme.foreground : view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSize
+            // A heading before the first row of each kind.
+            Text {
+              textFormat: Text.PlainText
+              visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
+              topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
+              text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
+              color: view.theme.muted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSmall
+            }
 
-            MouseArea {
-              anchors.fill: parent
-              onClicked: view.reduce({ type: "optionsPoint", index: option.index })
-              onDoubleClicked: {
-                view.reduce({ type: "optionsPoint", index: option.index })
-                view.key(Commands.enter())
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
+              color: option.current ? view.theme.accent : option.on ? view.theme.foreground : view.theme.muted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSize
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: view.reduce({ type: "optionsPoint", index: option.index })
+                onDoubleClicked: {
+                  view.reduce({ type: "optionsPoint", index: option.index })
+                  view.key(Commands.enter())
+                }
               }
             }
           }

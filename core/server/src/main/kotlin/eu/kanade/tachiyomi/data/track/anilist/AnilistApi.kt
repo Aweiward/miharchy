@@ -186,8 +186,9 @@ class AnilistApi(
     }
 
     companion object {
-        // Suwayomi's registered client (Suwayomi-Server's AnilistApi), whose redirect leaves the callback in the address bar.
-        private const val CLIENT_ID = "16186"
+        // Miharchy's own registered client. The implicit grant takes no redirect_uri: AniList redirects to the one
+        // registered with the client, https://aweiward.github.io/miharchy/oauth-callback.html.
+        private const val CLIENT_ID = "59724"
         const val API_URL = "https://graphql.anilist.co/"
 
         fun authUrl(): String = "https://anilist.co/api/v2/oauth/authorize".toHttpUrl().newBuilder()

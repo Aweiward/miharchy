@@ -8,7 +8,7 @@ import "Categories.js" as Categories
 
 // The Library's categories screen: add, rename, reorder, delete, flag
 // for auto-download, include in or exclude from updates, and keep read
-// downloads. It sends the changes itself; Categories.js decides. shell.qml forwards
+// downloads. It sends the changes itself; Categories.js decides. Main.qml forwards
 // every "categories." command to run() and reloads the library on
 // edited, which brings the new list back in categories.
 Item {
@@ -16,7 +16,7 @@ Item {
 
   required property Theme theme
   property var config: null
-  // Set by shell.qml: config and categories are miharchy-core's.
+  // Set by Main.qml: config and categories are miharchy-core's.
   property var categories: []
   property var manga: []
   property bool loading: false

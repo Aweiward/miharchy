@@ -35,7 +35,7 @@ import kotlin.test.fail
 class MyAnimeListTrackerTest {
     private val work = Files.createTempDirectory("mal")
     private val file = work.resolve("core.db")
-    private val clientId = "3fda277931a4f9bc01fa4a715ce8b91d"
+    private val clientId = "edf09f14507836cb0e40027c446629fb"
 
     private fun obj(vararg pairs: Pair<String, Any>) = buildJsonObject {
         for ((k, v) in pairs) put(k, when (v) {
@@ -100,7 +100,7 @@ class MyAnimeListTrackerTest {
                 .associate { it.substringBefore('=').let({ URLDecoder.decode(it, "UTF-8") }) to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
             seen += Seen(ex.requestMethod, path, ex.requestURI.rawQuery.orEmpty(), form, auth)
             if (path == "/v1/oauth2/token") {
-                if (form["client_id"] != "3fda277931a4f9bc01fa4a715ce8b91d") return null
+                if (form["client_id"] != "edf09f14507836cb0e40027c446629fb") return null
                 return when (form["grant_type"]) {
                     "authorization_code" -> if (form["code"] == code && form["code_verifier"] == challenge) { if (badShape) """{"access_token":{"v":"${access.get()}"},"refresh_token":"${refresh.get()}"}""".toByteArray() else issue() } else null
                     "refresh_token" -> if (form["refresh_token"] == refresh.get()) {
@@ -139,7 +139,7 @@ class MyAnimeListTrackerTest {
     private suspend fun authUrl(routes: Map<String, Route>) =
         routes.call("tracker.list")["trackers"]!!.jsonArray[0].jsonObject["authUrl"]!!.jsonPrimitive.content
 
-    private fun callback(code: String) = "https://suwayomi.org/tracker-oauth?code=$code&state=s"
+    private fun callback(code: String) = "https://aweiward.github.io/miharchy/oauth-callback.html?code=$code&state=s"
 
     @Test
     fun malLogsInBindsAndNeverShowsItsToken() = runBlocking {
@@ -158,13 +158,13 @@ class MyAnimeListTrackerTest {
                 authUrl(offline)
                 assertEquals(Kind.network, offline.fails("tracker.login", obj("trackerId" to 1, "callbackUrl" to callback(mal.code))).kind)
 
-                // PKCE: two lists give one address, with Suwayomi's client, "plain" and no redirect_uri.
+                // PKCE: two lists give one address, with Miharchy's client, "plain" and its redirect_uri.
                 val first = authUrl(routes)
                 assertEquals(first, authUrl(routes))
                 val url = first.toHttpUrl()
                 assertEquals("https://myanimelist.net/v1/oauth2/authorize", first.substringBefore('?'))
                 assertEquals(listOf(clientId, "code"), listOf(url.queryParameter("client_id"), url.queryParameter("response_type")))
-                assertEquals(null, url.queryParameter("redirect_uri"))
+                assertEquals("https://aweiward.github.io/miharchy/oauth-callback.html", url.queryParameter("redirect_uri"))
                 assertEquals(null, url.queryParameter("code_challenge_method"))
 
                 // A refused login ends it: the next address has a new verifier.
@@ -177,7 +177,7 @@ class MyAnimeListTrackerTest {
 
                 call("tracker.login", obj("trackerId" to 1, "callbackUrl" to callback(mal.code)))
                 val tokenCall = mal.seen.last { it.path == "/v1/oauth2/token" }
-                assertEquals(mapOf("client_id" to clientId, "code" to mal.code, "code_verifier" to mal.challenge, "grant_type" to "authorization_code"), tokenCall.form)
+                assertEquals(mapOf("client_id" to clientId, "code" to mal.code, "code_verifier" to mal.challenge, "grant_type" to "authorization_code", "redirect_uri" to "https://aweiward.github.io/miharchy/oauth-callback.html"), tokenCall.form)
                 assertEquals(true, call("tracker.list", JsonObject(emptyMap())).o()["trackers"]!!.jsonArray[0].jsonObject["isLoggedIn"]!!.jsonPrimitive.content.toBoolean())
 
                 // The login stored the user and the OAuth object, and the display name.

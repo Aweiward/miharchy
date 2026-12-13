@@ -9,7 +9,7 @@ import "Trackers.js" as Trackers
 
 // The tracking panel over a manga's detail: one row per tracker, its
 // status, chapters read and score. It talks to the server itself;
-// Trackers.js decides. shell.qml forwards every "track." command to run().
+// Trackers.js decides. Main.qml forwards every "track." command to run().
 Rectangle {
   id: view
 
@@ -34,6 +34,8 @@ Rectangle {
 
   signal key(var event)
   signal editEnded()
+  // An enhanced tracker's refresh or bind may have marked chapters read.
+  signal chaptersChanged()
 
   visible: open
   color: Qt.alpha(theme.panel, 1)
@@ -50,10 +52,17 @@ Rectangle {
 
   function show(manga) {
     if (!manga || !config) return
-    panel = Trackers.panel(manga.id, manga.title)
+    panel = Trackers.panel(manga.id, manga.title, manga.sourceId)
     var seq = ++loadSeq
     Trackers.panelLoad(send, panel, function(reply) {
-      if (seq === view.loadSeq && view.panel) view.panel = Trackers.act(view.panel, { type: "loaded", reply: reply }).panel
+      if (seq !== view.loadSeq || !view.panel) return
+      var r = Trackers.act(view.panel, { type: "loaded", reply: reply })
+      view.panel = r.panel
+      if (r.payload) view.send(r.payload, function(fresh) {
+        if (seq !== view.loadSeq || !view.panel) return
+        view.panel = Trackers.act(view.panel, { type: "refreshed", reply: fresh }).panel
+        if (fresh.state === "ok" && Trackers.marksChapters(view.panel)) view.chaptersChanged()
+      })
     })
   }
 
@@ -74,6 +83,7 @@ Rectangle {
     send(r.payload, function(reply) {
       if (!view.panel || view.panel.mangaId !== mangaId) return
       view.panel = Trackers.act(view.panel, { type: answer, trackerId: row.tracker.id, reply: reply }).panel
+      if (reply.state === "ok" && row.tracker.enhanced && r.payload.route === "track.bind") view.chaptersChanged()
     })
   }
 
@@ -324,8 +334,8 @@ Rectangle {
       width: parent.width
       wrapMode: Text.Wrap
       visible: text !== ""
-      text: !view.open ? "" : view.panel.busy ? "saving" : view.panel.error || view.note
-      color: view.open && (view.panel.busy || !view.panel.error) ? view.theme.muted : view.theme.urgent
+      text: !view.open ? "" : view.panel.busy ? "saving" : view.panel.refreshing ? "refreshing from the trackers" : view.panel.error || view.note
+      color: view.open && (view.panel.busy || view.panel.refreshing || !view.panel.error) ? view.theme.muted : view.theme.urgent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }

@@ -1,6 +1,6 @@
 .pragma library
 
-// The window's command table and its pure key dispatcher. shell.qml calls
+// The window's command table and its pure key dispatcher. Main.qml calls
 // dispatch() from its one key handler and runs the returned command id;
 // the palette lists the same table, so a command has one definition.
 
@@ -18,6 +18,8 @@ var KEY = {
   Down: 0x01000015,
   Home: 0x01000010,
   End: 0x01000011,
+  PageUp: 0x01000016,
+  PageDown: 0x01000017,
   Space: 0x20,
   N: 0x4e,
   P: 0x50
@@ -41,6 +43,7 @@ var commands = [
   { id: "view.settings", title: "Settings", keys: ["5"] },
   { id: "view.setup", title: "Setup", keys: [] },
   { id: "view.check", title: "Library check", keys: [] },
+  { id: "view.upcoming", title: "Upcoming", keys: [] },
   { id: "downloads.open", title: "Download queue", keys: [] },
   { id: "sync.now", title: "Sync now", keys: [] },
   { id: "sync.undo", title: "Undo the last sync", keys: [] },
@@ -52,6 +55,9 @@ var commands = [
   { id: "migrate.batch", title: "Migrate a source", keys: [] },
   { id: "nextChapters.upNext", title: "Download next chapters of Up next", keys: [] },
   { id: "readingCard.open", title: "Reading card", keys: [] },
+  { id: "stats.open", title: "Statistics", keys: [] },
+  // Mihon's random entry: a manga from the Library's shown tab, as filtered.
+  { id: "library.random", title: "Open a random manga", keys: [] },
   // Before library.reload and window.quit: on these screens r and Esc mean
   // something else.
   { id: "extensions.refresh", title: "Refresh extensions", keys: ["r"], view: "extensions", hidden: true },
@@ -85,6 +91,8 @@ var commands = [
   { id: "track.close", title: "Close tracking", keys: ["Esc", "Backspace", "t"], view: "manga-track", hidden: true },
   { id: "track.back", title: "Back", keys: ["Esc", "Backspace"], view: "manga-track-pick", hidden: true },
   { id: "categories.back", title: "Back", keys: ["Esc", "Backspace"], view: "categories", hidden: true },
+  // Upcoming sits under Updates, as in Mihon: Esc goes back there.
+  { id: "upcoming.back", title: "Back to Updates", keys: ["Esc", "Backspace"], view: "upcoming", hidden: true },
   // Clears a search the field kept; with none, it quits like Esc elsewhere.
   { id: "library.clearSearch", title: "Clear the selection or the search", keys: ["Esc"], view: "library", hidden: true },
   // Ends a selection; with none, it quits like Esc elsewhere.
@@ -124,7 +132,7 @@ var commands = [
   // q too: in the reader, q never quits the window.
   { id: "reader.settingsClose", title: "Close reader settings", keys: ["Esc", "Backspace", "s", "q"], view: "reader-settings", hidden: true },
   { id: "history.reload", title: "Reload history", keys: ["r"], view: "history", hidden: true },
-  // With no search, shell.qml quits, as Esc does elsewhere.
+  // With no search, Main.qml quits, as Esc does elsewhere.
   { id: "history.clearSearch", title: "Clear the search", keys: ["Esc"], view: "history", hidden: true },
   // c as in card; c closes it again, as F closes the Library's options.
   { id: "readingCard.open", title: "Reading card", keys: ["c"], view: "history", hidden: true },
@@ -132,6 +140,9 @@ var commands = [
   { id: "readingCard.save", title: "Save the reading card", keys: ["S"], view: "reading-card", hidden: true },
   { id: "readingCard.copy", title: "Copy the reading card", keys: ["Y"], view: "reading-card", hidden: true },
   { id: "readingCard.covers", title: "Hide or show the covers", keys: ["h"], view: "reading-card", hidden: true },
+  { id: "stats.open", title: "Statistics", keys: ["s"], view: "history", hidden: true },
+  { id: "stats.close", title: "Close the statistics", keys: ["Esc", "Backspace", "q", "s"], view: "stats", hidden: true },
+  { id: "stats.reload", title: "Count again", keys: ["r"], view: "stats", hidden: true },
   { id: "library.reload", title: "Reload library", keys: ["r"] },
   { id: "window.quit", title: "Quit", keys: ["q", "Esc"] },
   // Q, as q quits: quits, then starts a window on the code now on disk.
@@ -171,6 +182,8 @@ var commands = [
   // F, as on the Library: f is fullscreen everywhere.
   { id: "source.filters", title: "Filter this source", keys: ["F"], view: "source", hidden: true },
   { id: "source.settings", title: "Source settings", keys: ["S"], view: ["sources", "source"], hidden: true },
+  // Logs in or passes a challenge by hand in miharchy-webview (#98).
+  { id: "source.webview", title: "Open in WebView", keys: ["W"], view: ["sources", "source"], hidden: true },
   { id: "panel.up", title: "Previous row", keys: ["k", "Up"], view: ["source-filters", "source-settings"], hidden: true },
   { id: "panel.down", title: "Next row", keys: ["j", "Down"], view: ["source-filters", "source-settings"], hidden: true },
   { id: "panel.choose", title: "Change or open a row", keys: ["Enter", "Space"], view: ["source-filters", "source-settings"], hidden: true },
@@ -234,6 +247,12 @@ var commands = [
   { id: "manga.notes", title: "Write notes on the manga", keys: ["n"], view: "manga", hidden: true },
   // Mihon's title: a long press copies it, a tap searches it everywhere.
   { id: "manga.copyTitle", title: "Copy the manga's title", keys: ["Y"], view: "manga", hidden: true },
+  { id: "manga.setCover", title: "Set the cover from an image file", keys: ["e"], view: "manga", hidden: true },
+  { id: "manga.resetCover", title: "Reset the cover to the source's", keys: ["E"], view: "manga", hidden: true },
+  // Mihon's fetch interval (#440): the days between library updates of the manga.
+  { id: "manga.interval", title: "Set the manga's update interval", keys: ["i"], view: "manga", hidden: true },
+  { id: "manga.saveCover", title: "Save the cover to Pictures", keys: ["S"], view: "manga", hidden: true },
+  { id: "manga.copyCover", title: "Copy the cover image", keys: ["C"], view: "manga", hidden: true },
   { id: "manga.searchTitle", title: "Search every source for the title", keys: ["/"], view: "manga", hidden: true },
   { id: "reader.openWeb", title: "Open the chapter in the browser", keys: ["o"], view: "reader", hidden: true },
   { id: "reader.copyLink", title: "Copy the chapter's link", keys: ["y"], view: "reader", hidden: true },
@@ -263,6 +282,8 @@ var commands = [
   { id: "reader.next", title: "Next page", keys: ["Space"], view: "reader", hidden: true },
   { id: "reader.down", title: "Scroll down", keys: ["j", "Down"], view: "reader", hidden: true },
   { id: "reader.up", title: "Scroll up", keys: ["k", "Up"], view: "reader", hidden: true },
+  { id: "reader.pageDown", title: "Next page", keys: ["PageDown"], view: "reader", hidden: true },
+  { id: "reader.pageUp", title: "Previous page", keys: ["PageUp"], view: "reader", hidden: true },
   { id: "reader.halfDown", title: "Half a view down", keys: ["d"], view: "reader", hidden: true },
   { id: "reader.halfUp", title: "Half a view up", keys: ["u"], view: "reader", hidden: true },
   { id: "reader.mode", title: "Next reading mode", keys: ["m"], view: "reader", hidden: true },
@@ -350,6 +371,11 @@ var commands = [
   { id: "updates.deleteDownload", title: "Delete downloads", keys: ["x"], view: "updates", hidden: true },
   { id: "updates.filter", title: "Filter updates", keys: ["F"], view: "updates", hidden: true },
   { id: "updates.stop", title: "Stop the library update", keys: ["C"], view: "updates", hidden: true },
+  // c as in calendar, Mihon's Upcoming button on Updates.
+  { id: "view.upcoming", title: "Upcoming", keys: ["c"], view: "updates", hidden: true },
+  { id: "upcoming.up", title: "Previous manga", keys: ["k", "Up"], view: "upcoming", hidden: true },
+  { id: "upcoming.down", title: "Next manga", keys: ["j", "Down"], view: "upcoming", hidden: true },
+  { id: "upcoming.open", title: "Open manga", keys: ["Enter"], view: "upcoming", hidden: true },
   { id: "categories.autoDownload", title: "Include in or exclude from auto-download", keys: ["d"], view: "categories", hidden: true },
   { id: "categories.update", title: "Include in or exclude from updates", keys: ["u"], view: "categories", hidden: true },
   { id: "categories.keepDownloads", title: "Keep or delete read downloads", keys: ["p"], view: "categories", hidden: true },
@@ -387,11 +413,104 @@ function keyEvent(key, text, modifiers) {
   return { key: key, text: text || "", ctrl: (modifiers & 0x04000000) !== 0 }
 }
 
+var KEY_LABELS = { Space: true, Tab: true, Backtab: true, Backspace: true, Home: true, End: true, PageUp: true, PageDown: true, Left: true, Up: true, Right: true, Down: true }
+
 function matches(label, ev) {
   if (label === "Esc") return ev.key === KEY.Escape
   if (label === "Enter") return ev.key === KEY.Return || ev.key === KEY.Enter
-  if (["Space", "Tab", "Backtab", "Backspace", "Home", "End", "Left", "Up", "Right", "Down"].indexOf(label) !== -1) return ev.key === KEY[label]
+  if (KEY_LABELS[label] === true) return ev.key === KEY[label]
   return !ev.ctrl && ev.text === label
+}
+
+// The commands a view can run, in table order, built once per view: a key
+// then walks the few that apply, not the whole table.
+var inView = {}
+
+// Rebinding (#449): keys.json maps action ids to keys, as
+// { "library.search": "s", "window.quit": ["q", "Esc"] }. Main.qml reads it
+// at start and calls bind(). Each row keeps its table keys as defaults, so
+// bind starts from them and an action the file leaves out keeps its keys.
+commands.forEach(function(c) { c.defaults = c.keys })
+var rebound = false
+
+function isKey(k) {
+  return typeof k === "string" && (k === "Esc" || k === "Enter" || KEY_LABELS[k] === true || (k.length === 1 && k.trim() !== ""))
+}
+
+function overlap(a, b) {
+  if (!a.view || !b.view) return true
+  var bv = [].concat(b.view)
+  return [].concat(a.view).some(function(v) { return bv.indexOf(v) !== -1 })
+}
+
+// text: keys.json's text, "" when there is none. Sets every command's keys
+// and returns the problems, one line each; a binding with a problem is
+// ignored. An action's keys go on its rows that have keys (the palette row
+// of a keyed action has none), or on all its rows when none has. A key is
+// taken when another action in a shared view already has it; a row's own
+// defaults never count, so table order still settles those. Of two of the
+// file's bindings that want one key, the earlier one is refused. An empty list is refused,
+// so no action, the palette above all, loses its last key.
+function bind(text) {
+  commands.forEach(function(c) { c.keys = c.defaults })
+  inView = {}
+  rebound = false
+  if (!String(text || "").trim()) return []
+  var map
+  try { map = JSON.parse(text) } catch (e) { return ["keys.json is not JSON: " + e.message] }
+  if (map === null || typeof map !== "object" || Array.isArray(map)) return ["keys.json is not an object of action ids"]
+  var problems = []
+  var wanted = []
+  Object.keys(map).forEach(function(id) {
+    var rows = commands.filter(function(c) { return c.id === id })
+    if (!rows.length) return problems.push("unknown action " + id)
+    var keyed = rows.filter(function(c) { return c.defaults.length > 0 })
+    if (keyed.length) rows = keyed
+    var keys = [].concat(map[id])
+    if (!keys.length) return problems.push(id + ": no key")
+    var bad = keys.filter(function(k) { return !isKey(k) })
+    if (bad.length) return problems.push(id + ": not a key: " + JSON.stringify(bad[0]))
+    wanted.push({ id: id, rows: rows, keys: keys })
+  })
+  // Every binding goes on at once, so a swap (j for k, k for j) works; a
+  // conflicting one comes off, its defaults return, and the rest are checked
+  // again, until none conflicts.
+  var clash = true
+  while (clash) {
+    clash = false
+    commands.forEach(function(c) { c.keys = c.defaults })
+    wanted.forEach(function(w) { w.rows.forEach(function(r) { r.keys = w.keys }) })
+    for (var w = 0; w < wanted.length && !clash; w++) {
+      var taken = takenBy(wanted[w])
+      if (taken) {
+        problems.push(wanted[w].id + ": " + taken)
+        wanted.splice(w, 1)
+        clash = true
+      }
+    }
+  }
+  rebound = wanted.length > 0
+  return problems
+}
+
+// "<key> is taken by <id>" when another action in a view the binding's
+// rows share has one of its new keys, or "".
+function takenBy(w) {
+  for (var i = 0; i < w.rows.length; i++) {
+    for (var j = 0; j < commands.length; j++) {
+      var c = commands[j]
+      if (c.id === w.id || !overlap(w.rows[i], c)) continue
+      for (var k = 0; k < w.keys.length; k++) {
+        if (w.rows[i].defaults.indexOf(w.keys[k]) === -1 && c.keys.indexOf(w.keys[k]) !== -1) return w.keys[k] + " is taken by " + c.id
+      }
+    }
+  }
+  return ""
+}
+
+function commandsIn(view) {
+  if (!inView[view]) inView[view] = commands.filter(function(c) { return !c.view || [].concat(c.view).indexOf(view) !== -1 })
+  return inView[view]
 }
 
 // state: { palette: bool, view: view id, editing: "" or the command prefix
@@ -417,10 +536,10 @@ function dispatch(state, ev) {
     if (ev.key === KEY.Down || (ev.ctrl && ev.key === KEY.N)) return "palette.down"
     return null
   }
-  for (var i = 0; i < commands.length; i++) {
-    if (commands[i].view && [].concat(commands[i].view).indexOf(state.view) === -1) continue
-    for (var j = 0; j < commands[i].keys.length; j++) {
-      if (matches(commands[i].keys[j], ev)) return commands[i].id
+  var here = commandsIn(state.view)
+  for (var i = 0; i < here.length; i++) {
+    for (var j = 0; j < here[i].keys.length; j++) {
+      if (matches(here[i].keys[j], ev)) return here[i].id
     }
   }
   return null
@@ -451,6 +570,27 @@ function hintParts(hint) {
   })
 }
 
+var HINT_LABELS = { enter: "Enter", esc: "Esc", space: "Space", tab: "Tab" }
+
+// A hint line with rebound keys swapped in. The hints name the table's
+// default keys; each leading key word of a part ("j k move", "x remove")
+// becomes the first key now bound to the command that key ran in scope.
+// scope "" (an edit field's hint) keeps the text.
+function hintText(hint, scope) {
+  if (!rebound || !scope) return String(hint || "")
+  var here = commandsIn(scope)
+  return String(hint || "").split("   ").map(function(part) {
+    var words = part.split(" ")
+    for (var i = 0; i < words.length; i++) {
+      var label = HINT_LABELS[words[i]] || (words[i].length === 1 && !/[0-9]/.test(words[i]) ? words[i] : null)
+      if (!label) break
+      var ran = here.filter(function(c) { return c.defaults.indexOf(label) !== -1 })[0]
+      if (ran && ran.keys.indexOf(label) === -1) words[i] = ran.keys[0].length === 1 ? ran.keys[0] : ran.keys[0].toLowerCase()
+    }
+    return words.join(" ")
+  }).join("   ")
+}
+
 // The palette's rows for a query: listed commands whose title contains it,
 // ignoring case, in table order.
 function paletteRows(query) {
@@ -474,6 +614,8 @@ if (typeof module !== "undefined") {
     dispatch: dispatch,
     enter: enter,
     hintParts: hintParts,
+    hintText: hintText,
+    bind: bind,
     paletteRows: paletteRows,
     moveCursor: moveCursor
   }

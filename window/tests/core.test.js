@@ -198,7 +198,7 @@ test("on core, details come from the list with no request, and settings open on 
 // --- Browse on core ---
 
 const SOURCES = [
-  { id: "2499283573021220255", displayName: "MangaDex (EN)", name: "MangaDex", lang: "en", iconUrl: "https://raw.githubusercontent.com/k/icon.png", contentWarning: "MIXED", supportsLatest: true, isConfigurable: true },
+  { id: "2499283573021220255", displayName: "MangaDex (EN)", name: "MangaDex", lang: "en", iconUrl: "https://raw.githubusercontent.com/k/icon.png", contentWarning: "MIXED", supportsLatest: true, isConfigurable: true, baseUrl: "https://mangadex.org" },
   { id: "77", displayName: "Raw (JA)", name: "Raw", lang: "ja", iconUrl: null, contentWarning: "SAFE", supportsLatest: false, isConfigurable: false }
 ];
 
@@ -206,7 +206,7 @@ test("on core, the sources come from source.list and carry core", () => {
   assert.deepEqual(B.sourcesPayload(), { route: "source.list" });
   const s = B.sources(ok({ sources: SOURCES }), core, false, true);
   assert.equal(s.state, "ok");
-  assert.deepEqual(s.sources[0], { id: "2499283573021220255", name: "MangaDex (EN)", lang: "en", icon: "https://raw.githubusercontent.com/k/icon.png", warning: "MIXED", supportsLatest: true, configurable: true });
+  assert.deepEqual(s.sources[0], { id: "2499283573021220255", name: "MangaDex (EN)", lang: "en", icon: "https://raw.githubusercontent.com/k/icon.png", warning: "MIXED", supportsLatest: true, configurable: true, baseUrl: "https://mangadex.org" });
   assert.equal(B.sources(ok({ sources: SOURCES }), core, false, false).sources.length, 1, "the language rule holds");
 });
 
@@ -225,8 +225,14 @@ test("on core, a listing pages through source routes and reads core's reply", ()
   assert.deepEqual(B.listingPayload(B.listing(src[0], "search", "x", [])).body, { source: "2499283573021220255", page: 1, query: "x" }, "no filters changed, none sent");
   // Core's error kind marks a Cloudflare page.
   const cf = B.reduceListing(B.listing(src[0], "popular", ""), { type: "reply", config: core, reply: M.coreReply(502, '{"error":{"kind":"cloudflare","message":"https://x shows a Cloudflare challenge."}}') });
-  assert.equal(cf.flare, true);
+  assert.equal(cf.kind, "cloudflare");
   assert.equal(cf.message, "https://x shows a Cloudflare challenge.");
+  // And a source that needs a WebView, until a new load clears it.
+  const wv = B.reduceListing(B.listing(src[0], "popular", ""), { type: "reply", config: core, reply: M.coreReply(502, '{"error":{"kind":"webview","message":"This source needs a WebView, which Miharchy does not have."}}') });
+  assert.equal(wv.kind, "webview");
+  assert.equal(B.notice(wv, "core.json").title, "This source needs a WebView");
+  const again = B.reduceListing(wv, { type: "request" });
+  assert.equal(again.kind || "", "", "a new load forgets the failure's kind");
 });
 
 const FILTERS = [
@@ -372,9 +378,20 @@ test("on core, the detail reads manga.get, refreshes once from a source, and tog
   assert.equal(gone.manga.missing, true);
 });
 
-test("on core, a Cloudflare page says core cannot pass it yet", () => {
-  const n = B.notice({ state: "error", message: "x", flare: true }, "core.json");
-  assert.match(n.detail, /#361/);
+test("a WebView or Cloudflare failure names its cause in every view, and only on an error", () => {
+  assert.equal(M.problem({ state: "error", message: "x", kind: "webview" }, "core.json").title, "This source needs a WebView");
+  assert.equal(M.problem(M.coreReply(502, '{"error":{"kind":"cloudflare","message":"x"}}'), "core.json").title, "This source sits behind Cloudflare");
+  assert.equal(M.problem({ state: "error", message: "boom", kind: "source" }, "core.json").title, "miharchy-core sent an error");
+  assert.equal(M.problem({ state: "ok", kind: "webview" }, "core.json"), null);
+});
+
+test("on core, a Cloudflare or WebView page points to Open in WebView", () => {
+  const n = B.notice({ state: "error", message: "x", kind: "cloudflare" }, "core.json");
+  assert.match(n.detail, /Press W on the source in Browse/);
+  assert.match(n.detail, /FlareSolverr/);
+  const w = B.notice({ state: "error", message: "x", kind: "webview" }, "core.json");
+  assert.equal(w.title, "This source needs a WebView");
+  assert.match(w.detail, /Press W on the source in Browse/);
   assert.equal(B.notice({ state: "down" }, "core.json").title, "miharchy-core is not running");
 });
 
@@ -455,32 +472,16 @@ test("on core, the detail's category toggle sends manga.update and reads core's 
 const U = load("UpNext.js");
 const RC = load("ReadingCard.js");
 
-test("on core, Up next loads the library, its chapters and the global chapter prefs, and lists as on Suwayomi", () => {
+test("on core, Up next is core's upNext.list, passed through whole, with Downloaded only in the body", () => {
+  const entries = [{ mangaId: 1, chapterId: 11, tier: 1, title: "A", chapter: "Ch. 2", page: 3, pages: 9, unread: 1, update: 50 }];
   const sent = [];
-  const replies = {
-    "library.list": { mangas: [{ id: 1, title: "A", inLibraryAt: 100, source: { id: "7" }, meta: [] }, { id: 2, title: "B", inLibraryAt: 100, source: { id: "7" }, meta: [] }], categories: [] },
-    "chapter.list": { chapters: [
-      { id: 10, mangaId: 1, name: "Ch. 1", chapterNumber: 1, sourceOrder: 0, isRead: true, isBookmarked: false, lastPageRead: 0, pageCount: 5, lastReadAt: 200, fetchedAt: 50, uploadDate: 0, scanlator: null, isDownloaded: false },
-      { id: 11, mangaId: 1, name: "Ch. 2", chapterNumber: 2, sourceOrder: 1, isRead: false, isBookmarked: false, lastPageRead: 3, pageCount: 9, lastReadAt: 300, fetchedAt: 50, uploadDate: 0, scanlator: null, isDownloaded: false },
-      { id: 20, mangaId: 2, name: "Ch. 1", chapterNumber: 1, sourceOrder: 0, isRead: false, isBookmarked: false, lastPageRead: 0, pageCount: 0, lastReadAt: 0, fetchedAt: 50, uploadDate: 0, scanlator: null, isDownloaded: false }
-    ] },
-    "meta.get": { metas: [] }
-  };
   let out;
-  U.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, (r) => { out = r; });
-  assert.deepEqual(sent.map((p) => p.route), ["library.list", "chapter.list", "meta.get"]);
-  assert.deepEqual(sent[1].body, { mangaIds: [1, 2] });
-  assert.equal(sent[2].body.scope, "global");
-  const list = U.list(out.data, false, 1e6 * 1000);
-  assert.deepEqual(list.map((e) => [e.mangaId, e.chapterId, e.tier, e.page, e.pages]), [[1, 11, 1, 3, 9]]);
+  U.load((p, done) => { sent.push(p); done({ state: "ok", data: { entries } }); }, true, (r) => { out = r; });
+  assert.deepEqual(sent, [{ route: "upNext.list", body: { downloadedOnly: true } }]);
+  assert.deepEqual(out, { state: "ok", data: entries });
   let failed;
-  U.load((p, done) => done(p.route === "chapter.list" ? { state: "down", message: "x" } : { state: "ok", data: replies[p.route] }), (r) => { failed = r; });
+  U.load((p, done) => done({ state: "down", message: "x" }), false, (r) => { failed = r; });
   assert.equal(failed.state, "down");
-  const empty = [];
-  let none;
-  U.load((p, done) => { empty.push(p.route); done({ state: "ok", data: { mangas: [], categories: [] } }); }, (r) => { none = r; });
-  assert.deepEqual(empty, ["library.list"]);
-  assert.deepEqual(U.list(none.data, false, 1e6 * 1000), []);
 });
 
 test("on core, the reading card pages core's read history by offset", () => {
@@ -507,7 +508,7 @@ test("on core, History loads the cleared cutoff and history.list, hides and clea
   };
   let reply;
   H.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, (r) => { reply = r; });
-  assert.deepEqual(sent, [{ route: "meta.get", body: { scope: "global", keys: [H.CLEARED_KEY] } }, { route: "history.list", body: { limit: 500 } }]);
+  assert.deepEqual(sent, [{ route: "meta.get", body: { scope: "global", keys: [H.CLEARED_KEY, "miharchy.chapterDisplay"] } }, { route: "history.list", body: { limit: 500 } }]);
   const h = H.reduce(H.initial(), { type: "reply", reply, config: core });
   assert.deepEqual(h.entries.map((e) => [e.mangaId, e.chapterId, e.page, e.at]), [[3, 12, 4, 300]]);
   assert.equal(h.entries[0].cover, "http://127.0.0.1:4591/api/cover/3");
@@ -630,9 +631,10 @@ test("on core, the live socket sends the secret, then subscribes to its topic", 
 test("core's error kinds map to the window's failure reasons", () => {
   assert.equal(F.coreReason({ kind: "cloudflare", message: "https://x shows a Cloudflare challenge." }).kind, "cloudflare");
   assert.equal(F.coreReason({ kind: "cloudflare", message: "blocked" }).kind, "cloudflare");
+  assert.deepEqual(F.coreReason({ kind: "webview", message: "This source needs a WebView, which Miharchy does not have." }), { kind: "webview", text: "Source needs a WebView" });
+  assert.equal(F.coreReason({ kind: "webview", message: "x" }).kind, "webview", "the kind decides when the text does not");
   assert.deepEqual(F.coreReason({ kind: "network", message: "The source did not answer within 30 s." }), { kind: "network", text: "No connection to the source" });
   assert.equal(F.coreReason({ kind: "network", message: "The site answered HTTP 404." }).kind, "notFound");
-  assert.equal(F.coreReason({ kind: "webview", message: "This source needs a WebView." }).kind, "other");
   assert.equal(F.coreReason({ kind: "source", message: "java.net.UnknownHostException: Unable to resolve host \"api.mangadex.org\"" }).kind, "network");
   assert.equal(F.coreReason({ kind: "notFound", message: "Source not installed" }).kind, "sourceMissing");
   assert.deepEqual(F.coreReason(null), { kind: "other", text: "Unknown error" });
@@ -653,33 +655,35 @@ test("on core, a check for new chapters is update.start, with categories only wh
   assert.deepEqual(Ups.checkPayload([0, 4]), { route: "update.start", body: { categories: [0, 4] } });
 });
 
-test("on core, Updates loads its list from library.list, chapter.list, update.status and the skip metas", () => {
+test("on core, Updates loads its list from update.list, update.status and the skip metas", () => {
   const Ups = load("Updates.js");
   const now = Date.UTC(2026, 10, 22);
   const sent = [];
   const replies = {
-    "library.list": { mangas: [{ id: 1, title: "A", thumbnailUrl: "/api/cover/1", inLibraryAt: 100, categories: [3], meta: [] }] },
-    "chapter.list": { chapters: [
-      { id: 10, mangaId: 1, name: "Ch. 2", uploadDate: now - 1000, fetchedAt: 200, sourceOrder: 2, isRead: false, lastPageRead: 0, isBookmarked: false, isDownloaded: false },
-      { id: 9, mangaId: 1, name: "Ch. 1", uploadDate: now - 200 * 86400000, fetchedAt: 200, sourceOrder: 1, isRead: false },
-    ] },
+    "update.list": {
+      mangas: [{ id: 1, title: "A", thumbnailUrl: "/api/cover/1", inLibraryAt: 100, categories: [3], meta: [] }],
+      chapters: [
+        { id: 10, mangaId: 1, name: "Ch. 2", uploadDate: now - 1000, fetchedAt: 200, sourceOrder: 2, isRead: false, lastPageRead: 0, isBookmarked: false, isDownloaded: false },
+        { id: 9, mangaId: 1, name: "Ch. 1", uploadDate: now - 200 * 86400000, fetchedAt: 200, sourceOrder: 1, isRead: false },
+      ],
+    },
     "update.status": { isRunning: false, finishedJobs: 3, totalJobs: 3, skippedMangasCount: 2, lastUpdateTimestamp: now - 60000, failed: [] },
     "meta.get": { metas: [{ scope: "global", owner: 0, key: "miharchy.excludeCompleted", value: "false" }] },
   };
   let out;
   Ups.load((p, done) => { sent.push(p); done({ state: "ok", data: replies[p.route] }); }, now, (r) => { out = r; });
-  assert.deepEqual(sent.map((p) => p.route), ["library.list", "chapter.list", "update.status", "meta.get"]);
-  assert.deepEqual(sent[1].body, { mangaIds: [1] });
+  assert.deepEqual(sent.map((p) => p.route), ["update.list", "update.status", "meta.get"]);
+  assert.deepEqual(sent[0].body, { since: Ups.since(now) }, "core sends only the chapters an update can show: a whole library's chapters run it out of memory");
   const u = Ups.reduce(Ups.initial(), { type: "list", reply: out, config: { url: "http://127.0.0.1:4591", secret: "s" }, now, prefs: { updatesFilterUnread: "include", updatesIncludedCategories: "[3]" } });
   assert.deepEqual(u.rows.map((r) => r.id), [10], "older than 3 months is history");
   assert.deepEqual([u.finished, u.total, u.skipped, u.checkedAt], [3, 3, 2, now - 60000]);
-  assert.deepEqual(u.skipReasons, ["unread chapters", "not started"]);
+  assert.deepEqual(u.skipReasons, ["unread chapters", "not started", "outside release period"], "the release period filter is on with no meta, as core reads it");
 
   let failed;
   Ups.load((p, done) => done(p.route === "update.status" ? { state: "error", kind: "internal", message: "boom" } : { state: "ok", data: replies[p.route] }), now, (r) => { failed = r; });
   assert.equal(failed.message, "boom");
   let empty;
-  Ups.load((p, done) => { assert.notEqual(p.route, "chapter.list"); done({ state: "ok", data: p.route === "library.list" ? { mangas: [] } : replies[p.route] }); }, now, (r) => { empty = r; });
+  Ups.load((p, done) => done({ state: "ok", data: p.route === "update.list" ? { mangas: [], chapters: [] } : replies[p.route] }), now, (r) => { empty = r; });
   assert.deepEqual(empty.data.chapters.nodes, []);
 });
 
@@ -767,11 +771,15 @@ test("on core, the tracking panel loads, searches, binds, updates and unbinds on
   const record = { id: 9, mangaId: 5, trackerId: 2, remoteId: 118586, title: "Frieren", status: 1, displayScore: "0", lastChapterRead: 3, totalChapters: 0, remoteUrl: "https://anilist.co/manga/118586", startDate: 0, finishDate: 0, private: false };
   const send = routeSend({
     "tracker.list": ok({ trackers: TRACKERS }),
-    "track.list": (b) => { assert.deepEqual(b, { mangaIds: [5] }); return ok({ tracks: [record] }); }
+    "track.list": (b) => { assert.deepEqual(b, { mangaIds: [5] }); return ok({ tracks: [record] }); },
+    "track.refresh": (b) => { assert.deepEqual(b, { mangaIds: [5] }); return ok({ tracks: [record], failed: [] }); }
   }, sent);
   let p = T.panel(5, "Frieren");
   const reply = await new Promise((resolve) => T.panelLoad(send, p, resolve));
-  p = T.act(p, { type: "loaded", reply }).panel;
+  const loaded = T.act(p, { type: "loaded", reply });
+  assert.equal(loaded.payload.route, "track.refresh");
+  const fresh = await new Promise((resolve) => send(loaded.payload, resolve));
+  p = T.act(loaded.panel, { type: "refreshed", reply: fresh }).panel;
   // Logged in, or holding a track: AniList only.
   assert.deepEqual(p.rows.map((r) => [r.tracker.name, r.record && r.record.read]), [["AniList", 3]]);
   assert.match(T.summary(p.rows[0]), /Reading   3 \/ \? chapters/);

@@ -10,9 +10,9 @@ import "Downloads.js" as Downloads
 import "Prefs.js" as Prefs
 
 // The Updates view: updates through the user's filters, grouped by fetch
-// day, and the library update run. It talks to the server itself; Updates.js decides. shell.qml
+// day, and the library update run. It talks to the server itself; Updates.js decides. Main.qml
 // forwards every "updates." command to run() and starts the reader on read.
-// Read state goes through shell.qml's markChapters() (mark), downloads
+// Read state goes through Main.qml's markChapters() (mark), downloads
 // through the queue (downloads), as on a manga.
 Item {
   id: view
@@ -20,7 +20,7 @@ Item {
   required property Theme theme
   property var config: null
   property string configPath: ""
-  // Set by shell.qml; config is miharchy-core's.
+  // Set by Main.qml; config is miharchy-core's.
   // The view shows, so it loads and follows the library update live.
   property bool active: false
   property var updates: Updates.initial()
@@ -32,7 +32,7 @@ Item {
   // Chapter ids; actions take these, or the cursor's update with none.
   property var selected: []
   // x asked once; the next x deletes the downloads, as Mihon's
-  // UpdatesDeleteConfirmationDialog. shell.qml disarms it on any other key.
+  // UpdatesDeleteConfirmationDialog. Main.qml disarms it on any other key.
   property bool armed: false
   // The download queue's items, for each update's marker.
   property var queue: []
@@ -51,12 +51,14 @@ Item {
   readonly property var notice: Updates.notice(updates, configPath)
   readonly property var targets: Updates.chosen(rows, selected, cursor)
   readonly property string hint: armed ? "x again to delete the downloads, any other key keeps them   "
-    : (selected.length ? selected.length + " selected   space select   A all   I invert   " : "j k move   enter read   space select   A all   ")
-      + "R read   U unread   b bookmark   d download   x delete download   " + (selected.length ? "esc clear   " : "F filter   " + (updates.running || updates.checking ? "C stop   " : "u check   ") + "s sync   ")
+    : (selected.length ? selected.length + " selected   space select   A all   I invert   " : "j k move   " + (rows[cursor] && rows[cursor].failed ? "enter open manga   " : "enter read   ") + "space select   A all   ")
+      + "R read   U unread   b bookmark   d download   x delete download   " + (selected.length ? "esc clear   " : "F filter   " + (updates.running || updates.checking ? "C stop   " : "u check   ") + "s sync   c upcoming   ")
 
   signal read(var manga, var chapters, int chapterId, bool peek)
   // action: "read", "unread" or "bookmark".
   signal mark(var chapters, string action, var mangaIds)
+  // Enter on a failed manga's row.
+  signal openManga(int mangaId)
   // A download request's reply, which carries the queue.
   signal downloads(var reply)
   // A double click sends Enter, as typed.
@@ -96,6 +98,26 @@ Item {
       if (seq !== view.listSeq) return
       view.updates = Updates.reduce(view.updates, { type: "list", reply: reply, config: cfg, now: Date.now(), prefs: view.prefs })
     })
+  }
+
+  // After the frame with the rows: the live socket, whose WebSocket is made at run time (24 ms of the window's one thread,
+  // which the list's request would otherwise wait behind). A window that is not shown draws no frame, so a timer does the same.
+  property bool watching: false
+  property bool rowsSynced: false
+
+  Timer {
+    id: wholeTimer
+    interval: 150
+    repeat: true
+    running: view.active && view.updates.state !== "loading" && !view.watching
+    onTriggered: view.watching = true
+  }
+
+  Connections {
+    target: view.Window.window
+    enabled: wholeTimer.running
+    function onAfterAnimating() { view.rowsSynced = true }
+    function onFrameSwapped() { if (view.rowsSynced) view.watching = true }
   }
 
   // A run, the server's scheduled ones too, ends with a reload of the list.
@@ -139,11 +161,13 @@ Item {
   // The reader needs the manga's reading mode and every chapter, which the
   // manga detail's first read brings; no source fetch.
   function open() {
-    var row = rows[cursor]
-    if (row) openChapter(row.mangaId, row.id)
+    var target = Updates.enter(rows[cursor])
+    if (!target) return
+    if (target.manga !== undefined) openManga(target.manga)
+    else openChapter(target.mangaId, target.chapterId)
   }
 
-  // Also the mark's way in: shell.qml calls it for the launcher's
+  // Also the mark's way in: Main.qml calls it for the launcher's
   // open-chapter, and for a peek, which Catch-up counts.
   function openChapter(mangaId, chapterId, peek) {
     if (!config) return
@@ -202,13 +226,13 @@ Item {
         stop()
         break
       case "updates.select":
-        if (rows[cursor]) selected = Updates.toggle(selected, rows[cursor].id)
+        if (rows[cursor] && !rows[cursor].failed) selected = Updates.toggle(selected, rows[cursor].id)
         break
       case "updates.clearSelection":
         selected = []
         break
       case "updates.selectAll":
-        selected = rows.map(function(r) { return r.id })
+        selected = Updates.selectable(rows).map(function(r) { return r.id })
         break
       case "updates.invert":
         selected = Updates.invert(selected, rows)
@@ -253,7 +277,7 @@ Item {
   LiveSocket {
     config: view.config
     topic: "updates"
-    running: view.active && view.config !== null
+    running: view.active && view.config !== null && view.watching
     onResult: function(data) { view.follow(data) }
   }
 
@@ -357,7 +381,7 @@ Item {
             elide: Text.ElideRight
             // Mihon marks a bookmark with an icon and the accent color.
             text: (entry.modelData.bookmarked ? "★ " : "") + entry.modelData.chapter
-            color: entry.current ? view.theme.selectedText : entry.modelData.bookmarked ? view.theme.accent : view.theme.muted
+            color: entry.current ? view.theme.selectedText : entry.modelData.failed ? view.theme.urgent : entry.modelData.bookmarked ? view.theme.accent : view.theme.muted
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSmall
           }

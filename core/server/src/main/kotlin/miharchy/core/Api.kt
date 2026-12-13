@@ -63,6 +63,7 @@ class Core(
     routes: Map<String, Route> = emptyMap(),
     val topics: Map<String, Flow<JsonElement>> = emptyMap(),
     val images: Map<String, ImageRoute> = emptyMap(),
+    val quiet: Quiet = Quiet(),
 ) {
     val routes: Map<String, Route> = mapOf<String, Route>(
         "health" to { buildJsonObject { put("ok", true); put("schema", db.run { db.schema }) } },
@@ -72,6 +73,25 @@ class Core(
 
     /** Compared in constant time, so the reply time does not leak the secret. */
     fun accepts(secret: String?) = secret != null && MessageDigest.isEqual(secret.toByteArray(), this.secret.toByteArray())
+}
+
+/** Background work runs only once no request has run for [ms], so it never slows what the user is waiting for. */
+class Quiet(private val ms: Long = 1000) {
+    private val busy = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var last = System.nanoTime()
+
+    suspend fun <T> serve(block: suspend () -> T): T {
+        busy.incrementAndGet()
+        try { return block() } finally { last = System.nanoTime(); busy.decrementAndGet() }
+    }
+
+    suspend fun await() {
+        while (true) {
+            val left = ms - (System.nanoTime() - last) / 1_000_000
+            if (busy.get() == 0 && left <= 0) return
+            kotlinx.coroutines.delay(maxOf(left, 50))
+        }
+    }
 }
 
 private fun errorJson(kind: Kind, message: String) = buildJsonObject {
@@ -92,7 +112,7 @@ fun Application.api(core: Core) {
     routing {
         post("/api/{name}") {
             val name = call.parameters["name"].orEmpty()
-            val result = try {
+            val result = core.quiet.serve { try {
                 call.authorize(core)
                 val route = core.routes[name] ?: throw ApiError(Kind.notFound, "There is no route $name.")
                 val text = call.receiveText()
@@ -106,23 +126,24 @@ fun Application.api(core: Core) {
             } catch (e: Exception) {
                 e.printStackTrace()
                 Kind.`internal`.status to errorJson(Kind.`internal`, "${e::class.java.simpleName}: ${e.message}")
-            }
+            } }
             call.reply(result.first, result.second)
         }
         // Covers and pages. The window fetches them with the same secret (ServerImage.qml).
         get("/api/{kind}/{path...}") {
-            try {
+            core.quiet.serve { try {
                 call.authorize(core)
                 val route = core.images[call.parameters["kind"].orEmpty()] ?: throw ApiError(Kind.notFound, "There is no image route.")
                 val image = route(call.parameters.getAll("path").orEmpty())
                 call.response.header(HttpHeaders.CacheControl, "private, max-age=3600")
+                imageSize(image.bytes)?.let { (w, h) -> call.response.header("X-Image-Size", "${w}x$h") }
                 call.respondBytes(image.bytes, ContentType.parse(image.contentType))
             } catch (e: ApiError) {
                 call.reply(e.kind.status, errorJson(e.kind, e.message.orEmpty()))
             } catch (e: Exception) {
                 e.printStackTrace()
                 call.reply(Kind.`internal`.status, errorJson(Kind.`internal`, "${e::class.java.simpleName}: ${e.message}"))
-            }
+            } }
         }
         webSocket("/api/live") { live(core) }
     }

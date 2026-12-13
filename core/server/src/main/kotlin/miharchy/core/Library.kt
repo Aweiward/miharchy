@@ -21,7 +21,15 @@ private val SCOPES = setOf("global", "manga", "category")
  * The library state (#366): which manga are in the library, categories and their order, read, bookmark and last
  * page per chapter, History, and metas. Lists are plain arrays and counts are `<name>Count` (ADR 0010).
  */
-class Library(private val db: Database, private val extensions: Extensions) {
+class Library(
+    private val db: Database,
+    private val extensions: Extensions,
+    private val covers: java.nio.file.Path? = null,
+    /** A track's score on Mihon's 10-point scale (`get10PointScore`), from its tracker id and stored score (#445). */
+    private val tenPoint: (Long, Double) -> Double = { _, score -> score },
+    /** The manga a `manga.update` just added to the library, after its save. */
+    private val added: (List<Long>) -> Unit = {},
+) {
     val routes: Map<String, Route> = mapOf(
         "library.list" to { _ -> list() },
         "manga.update" to { input -> updateMangas(input) },
@@ -35,18 +43,85 @@ class Library(private val db: Database, private val extensions: Extensions) {
         "meta.set" to { input -> buildJsonObject { put("metas", JsonArray(setMetas(input))) } },
         "meta.delete" to { input -> buildJsonObject { put("deleted", deleteMetas(input)) } },
         "history.list" to { input -> history(input) },
+        "upNext.list" to { input -> upNext(input) },
+        "upcoming.list" to { _ -> db.read { c -> upcoming(c, java.time.ZonedDateTime.now()) } },
+        "stats.get" to { _ -> db.read(::stats) },
     )
+
+    /**
+     * Mihon's statistics overview (#451), over library manga only, except `readDuration`: all of History, as Mihon's
+     * `getTotalReadDuration`, in ms. `completedCount`: Mihon's COMPLETED status with no unread chapter.
+     * `meanScore`: each scored manga's mean 10-point score, then their mean, as Mihon's `getTrackMeanScore`; a score
+     * of 0 is unscored and left out, and no scored manga is null. Incognito reads write no history and no read state,
+     * so they never reach these numbers.
+     */
+    internal fun stats(c: Connection): JsonObject {
+        val counts = c.query(
+            """SELECT count(*), coalesce(sum(m.remote_status = 2 AND coalesce(ch.unread, 0) = 0), 0), coalesce(sum(ch.read), 0), coalesce(sum(ch.disk), 0)
+               FROM manga m LEFT JOIN (SELECT manga_id, sum(user_read = 0) AS unread, sum(user_read = 1) AS read, count(download_path) AS disk
+                                       FROM chapter GROUP BY manga_id) ch ON ch.manga_id = m.id
+               WHERE m.user_favorite_at IS NOT NULL""",
+        ) { r -> List(4) { r.getInt(it + 1) } }.single()
+        val tracks = c.query(
+            "SELECT t.manga_id, t.tracker_id, t.score FROM manga_track t JOIN manga m ON m.id = t.manga_id WHERE m.user_favorite_at IS NOT NULL",
+        ) { r -> Triple(r.getLong(1), r.getLong(2), r.getDouble(3)) }
+        val means = tracks.filter { it.third > 0 }.groupBy { it.first }
+            .map { (_, ts) -> ts.map { tenPoint(it.second, it.third) }.average() }.filter { it.isFinite() }
+        return buildJsonObject {
+            put("libraryCount", counts[0]); put("completedCount", counts[1])
+            put("readCount", counts[2]); put("downloadCount", counts[3])
+            put("trackedCount", tracks.map { it.first }.distinct().size)
+            put("meanScore", if (means.isEmpty()) null else means.average())
+            put("readDuration", c.query("SELECT coalesce(sum(read_duration), 0) FROM history") { it.getLong(1) }.single())
+        }
+    }
+
+    /**
+     * Mihon's Upcoming (#446), `{ mangas, leftOutCount }`: the library manga still publishing (ONGOING or
+     * PUBLISHING_FINISHED) whose next update (#440) is today or later, soonest first, each with `nextUpdate` (ms) and
+     * its local `day` in [now]'s zone. `leftOutCount` is every other library manga: no estimate, past due, or finished.
+     */
+    internal fun upcoming(c: Connection, now: java.time.ZonedDateTime): JsonObject {
+        val today = now.toLocalDate().atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val rows = c.query(
+            """SELECT id, remote_title, remote_cover, state_chapter_next_update FROM manga
+               WHERE user_favorite_at IS NOT NULL AND remote_status IN (1, 4) AND state_chapter_next_update >= ?
+               ORDER BY state_chapter_next_update, remote_title COLLATE NOCASE, id""", today,
+        ) { r ->
+            val id = r.getLong(1)
+            val next = r.getLong(4)
+            val tag = coverTag(covers, id, r.getString(3))
+            buildJsonObject {
+                put("id", id); put("title", r.getString(2))
+                put("thumbnailUrl", coverRoute(tag, id))
+                put("coverFile", tag?.let { t -> covers?.let { gridCover(it, id, t) } }?.takeIf { java.nio.file.Files.exists(it) }?.toString())
+                put("nextUpdate", next)
+                put("day", java.time.Instant.ofEpochMilli(next).atZone(now.zone).toLocalDate().toString())
+            }
+        }
+        val total = c.query("SELECT count(*) FROM manga WHERE user_favorite_at IS NOT NULL") { it.getInt(1) }.single()
+        return buildJsonObject { put("mangas", JsonArray(rows)); put("leftOutCount", total - rows.size) }
+    }
+
+    // The last list, the change count it was built at, and its sources: SQLite counts every row a statement changes on
+    // core's one connection, so an equal count is an unchanged library. Read only on the database thread.
+    private var listed: Pair<List<Any?>, JsonObject>? = null
 
     /** The fields `Model.fromResponse`, `LibraryCheck` and `Migrate` read, for every manga in the library. */
     private suspend fun list(): JsonObject {
         val sources = extensions.sources().associateBy { it["id"]!!.jsonPrimitive.content }
         return db.run { c ->
+            // A grid file core makes or drops changes the covers folder's time, and the list's coverFile with it.
+            // So does a custom cover set or reset, in covers/custom/ (#437).
+            val key = listOf(c.query("SELECT total_changes()") { it.getLong(1) }.single(), sources, covers?.let { runCatching { java.nio.file.Files.getLastModifiedTime(it) }.getOrNull() },
+                covers?.let { runCatching { java.nio.file.Files.getLastModifiedTime(it.resolve(CUSTOM)) }.getOrNull() })
+            listed?.let { (at, list) -> if (at == key) return@run list }
             val rows = c.prepareStatement(
                 """SELECT m.id, m.remote_title, m.remote_author, m.remote_artist, m.remote_genre, m.remote_status, m.remote_cover,
                           m.source_id, m.user_favorite_at, m.remote_update_strategy, m.state_chapter_last_update,
                           count(ch.id), coalesce(sum(ch.user_read = 0), 0), coalesce(sum(ch.user_bookmark = 1), 0),
                           max(h.read_at), max(ch.remote_date_upload), max(ch.state_date_fetch), count(ch.download_path),
-                          (SELECT count(*) FROM manga_track t WHERE t.manga_id = m.id)
+                          (SELECT count(*) FROM manga_track t WHERE t.manga_id = m.id), m.state_chapter_next_update
                    FROM manga m LEFT JOIN chapter ch ON ch.manga_id = m.id LEFT JOIN history h ON h.chapter_id = ch.id
                    WHERE m.user_favorite_at IS NOT NULL GROUP BY m.id ORDER BY m.remote_title COLLATE NOCASE""",
             ).use { p ->
@@ -58,7 +133,9 @@ class Library(private val db: Database, private val extensions: Extensions) {
                             buildJsonObject {
                                 put("id", id); put("title", r.getString(2)); put("author", r.getString(3)); put("artist", r.getString(4))
                                 put("genre", genres(r.getString(5))); put("status", status(r.getInt(6)))
-                                put("thumbnailUrl", if (r.getString(7) != null) "/api/cover/$id" else null)
+                                val tag = coverTag(covers, id, r.getString(7))
+                                put("thumbnailUrl", coverRoute(tag, id))
+                                put("coverFile", tag?.let { t -> covers?.let { gridCover(it, id, t) } }?.takeIf { java.nio.file.Files.exists(it) }?.toString())
                                 put("sourceId", r.getLong(8).toString())
                                 put("source", source?.let { s -> buildJsonObject { put("id", s["id"]!!); put("displayName", s["displayName"]!!); put("lang", s["lang"]!!) } } ?: JsonNull)
                                 put("inLibraryAt", seconds(r.getLong(9)))
@@ -66,6 +143,7 @@ class Library(private val db: Database, private val extensions: Extensions) {
                                 put("chaptersLastFetchedAt", seconds(r.getObject(11)?.let { r.getLong(11) }))
                                 put("chapterCount", r.getInt(12)); put("unreadCount", r.getInt(13)); put("bookmarkCount", r.getInt(14))
                                 put("downloadCount", r.getInt(18)); put("trackCount", r.getInt(19))
+                                put("nextUpdate", r.getObject(20)?.let { r.getLong(20) })
                                 put("lastReadChapter", r.getObject(15)?.let { buildJsonObject { put("lastReadAt", seconds(r.getLong(15))) } } ?: JsonNull)
                                 put("latestUploadedChapter", if (r.getInt(12) > 0) buildJsonObject { put("uploadDate", r.getLong(16)) } else JsonNull)
                                 put("latestFetchedChapter", if (r.getInt(12) > 0) buildJsonObject { put("fetchedAt", seconds(r.getLong(17))) } else JsonNull)
@@ -77,11 +155,32 @@ class Library(private val db: Database, private val extensions: Extensions) {
             val ids = rows.map { it["id"]!!.jsonPrimitive.content.toLong() }
             val cats = mangaCategories(c, ids)
             val metas = mangaMetas(c, ids)
+            val tracks = mangaTracks(c)
             buildJsonObject {
                 put("categories", JsonArray(categories(c)))
-                put("mangas", JsonArray(rows.mapIndexed { i, m -> JsonObject(m + ("categories" to cats[ids[i]]!!) + ("meta" to metas[ids[i]]!!)) }))
-            }
+                put("mangas", JsonArray(rows.mapIndexed { i, m ->
+                    JsonObject(m + ("categories" to cats[ids[i]]!!) + ("meta" to metas[ids[i]]!!) + ("tracks" to JsonArray(tracks[ids[i]].orEmpty())))
+                }))
+            }.also { listed = key to it }
         }
+    }
+
+    /** Each manga's tracks as `{ trackerId, score }`, the score on the 10-point scale, for the Library's tracker sort and filter (#445). */
+    private fun mangaTracks(c: Connection): Map<Long, List<JsonObject>> =
+        c.query("SELECT manga_id, tracker_id, score FROM manga_track ORDER BY manga_id, tracker_id") { r ->
+            r.getLong(1) to buildJsonObject { put("trackerId", r.getLong(2)); put("score", tenPoint(r.getLong(2), r.getDouble(3))) }
+        }.groupBy({ it.first }, { it.second })
+
+    /**
+     * Up next (GLOSSARY.md) over the whole library in one reply, `{ downloadedOnly? }` -> `{ entries }`, as `upNextEntries` ranks it.
+     * It reads on the read connection, so a save never waits for it. Page lookups use another one ([Database.readPage]), so
+     * they never wait for the ranking either.
+     */
+    private suspend fun upNext(input: JsonObject): JsonObject {
+        val downloadedOnly = input["downloadedOnly"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "downloadedOnly is true or false.") } ?: false
+        val installed = extensions.sources().mapTo(HashSet()) { it["id"]!!.jsonPrimitive.content }
+        val now = System.currentTimeMillis()
+        return buildJsonObject { put("entries", JsonArray(db.read { c -> upNextEntries(c, installed, downloadedOnly, now) })) }
     }
 
     /**
@@ -94,6 +193,10 @@ class Library(private val db: Database, private val extensions: Extensions) {
         val clear = (input["clearCategories"] as? JsonPrimitive)?.booleanOrNull == true
         val add = if ("addToCategories" in input) input.longs("addToCategories").filter { it != 0L } else emptyList()
         val remove = if ("removeFromCategories" in input) input.longs("removeFromCategories") else emptyList()
+        // #440: 0 is automatic, 1 to 28 days the user's own, stored negative as FetchInterval reads it.
+        val interval = input["fetchInterval"]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.intOrNull?.takeIf { d -> d in 0..FetchInterval.MAX_INTERVAL }
+            ?: throw ApiError(Kind.invalid, "fetchInterval is 0 for automatic, or 1 to ${FetchInterval.MAX_INTERVAL} days.") }
+        val fresh = mutableListOf<Long>()
         return db.run { c ->
             c.transaction {
                 requireMangas(c, ids)
@@ -101,11 +204,12 @@ class Library(private val db: Database, private val extensions: Extensions) {
                 (add - known).firstOrNull()?.let { throw ApiError(Kind.notFound, "There is no category $it.") }
                 val now = System.currentTimeMillis()
                 for (id in ids) {
-                    if (inLibrary == true) c.update("UPDATE manga SET user_favorite_at = coalesce(user_favorite_at, ?) WHERE id = ?", now, id)
+                    if (inLibrary == true && c.update("UPDATE manga SET user_favorite_at = ? WHERE id = ? AND user_favorite_at IS NULL", now, id) > 0) fresh += id
                     if (inLibrary == false) c.update("UPDATE manga SET user_favorite_at = NULL WHERE id = ?", id)
                     if (clear) c.update("DELETE FROM manga_category WHERE manga_id = ?", id)
                     for (cat in remove) c.update("DELETE FROM manga_category WHERE manga_id = ? AND category_id = ?", id, cat)
                     for (cat in add) c.update("INSERT OR IGNORE INTO manga_category (manga_id, category_id) VALUES (?, ?)", id, cat)
+                    if (interval != null) FetchInterval.store(c, id, -interval)
                 }
                 val cats = mangaCategories(c, ids)
                 val favorite = ids.associateWith { id -> c.query("SELECT user_favorite_at IS NOT NULL FROM manga WHERE id = ?", id) { it.getInt(1) == 1 }.single() }
@@ -113,7 +217,7 @@ class Library(private val db: Database, private val extensions: Extensions) {
                     put("mangas", JsonArray(ids.map { id -> buildJsonObject { put("id", id); put("inLibrary", favorite[id]!!); put("categories", cats[id]!!) } }))
                 }
             }
-        }
+        }.also { if (fresh.isNotEmpty()) added(fresh.toList()) }
     }
 
     /** `isRead`, `isBookmarked` and `lastPageRead` for many chapters. Saving a page stamps History, as on Suwayomi. */
@@ -248,7 +352,9 @@ class Library(private val db: Database, private val extensions: Extensions) {
             val m = e as? JsonObject ?: throw ApiError(Kind.invalid, "Each meta is an object.")
             val scope = m.scope()
             val owner = if (scope == "global") 0L else m.long("owner")
-            metaJson(scope, owner, m.string("key"), m.string("value"))
+            val key = m.string("key")
+            if (scope == "global" && isCoreSetting(key)) throw ApiError(Kind.invalid, "$key is a core setting: settings.set stores it.")
+            metaJson(scope, owner, key, m.string("value"))
         } ?: throw ApiError(Kind.invalid, "The request needs metas, a list of { scope, owner, key, value }.")
         return db.run { c ->
             c.transaction {

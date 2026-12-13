@@ -643,7 +643,7 @@ test("a wide page splits in two halves outside spreads, turned half by half", ()
   assert.deepEqual(seen, [[2, 0], [2, 1], [3, 0]]);
   const back = [];
   for (let i = 0; i < 3; i++) { r = turnIn(r, -1, layout); back.push([r.page, r.half]); }
-  assert.deepEqual(back, [[2, 1], [2, 0], [1, 1]], "back onto a split page shows its second half first");
+  assert.deepEqual(back, [[2, 1], [2, 0], [1, 0]], "back onto a split page shows its second half first");
   assert.equal(R.splits(Object.assign({}, r, { page: 2 }), Object.assign({}, layout, { dual: true })), false, "a spread shows a wide page whole");
   assert.equal(R.splits(Object.assign({}, r, { page: 2 }), Object.assign({}, layout, { split: false })), false);
 });
@@ -804,4 +804,266 @@ test("Catch-up off, a normal window and ] never stop; incognito counts", () => {
   assert.equal(R.caughtUp(read2(peekAt(11, { incognito: true }))), 2, "incognito: finished in the reader, not by read flags");
   const skipped = finish(R.reduce(R.reduce(peekAt(11), { type: "pages", reply: pages(11, 2), config }), { type: "chapter", delta: 1 }), 12);
   assert.equal(R.caughtUp(skipped), 0, "] leaves a chapter unfinished");
+});
+
+test("Page Down and Page Up turn a page at once in the pager and scroll three quarters of the strip, as in Mihon", () => {
+  for (const mode of ["paged-rtl", "paged-ltr", "paged-vertical"]) {
+    const p = loaded(12, 5, {}, mode);
+    assert.deepEqual(R.action(p, "reader.pageDown", false, false), { turn: 1 }, mode + ": no scroll first, unlike j");
+    assert.deepEqual(R.action(p, "reader.pageUp", false, false), { turn: -1 }, mode);
+  }
+  const w = loaded(12, 5, {}, "webtoon");
+  assert.deepEqual(R.action(w, "reader.pageDown", false, false), { scroll: 0.75 });
+  assert.deepEqual(R.action(w, "reader.pageUp", false, false), { scroll: -0.75 });
+  assert.deepEqual(R.action(w, "reader.pageDown", true, false), { turn: 1, chapter: true }, "at the end of the strip it reads on");
+});
+
+test("the next chapter loads ahead in the last five pages, on the transition to it, or at once after a downloaded chapter, as in Mihon", () => {
+  const at = (r, page) => Object.assign({}, r, { page });
+  const r = loaded(12, 10, {}, "paged-ltr");
+  assert.equal(R.preload(at(r, 4)), null, "six pages from the end is too early");
+  assert.equal(R.preload(at(r, 5)), 13, "page 6 of 10 is in the last five");
+  assert.equal(R.preload(at(r, 9)), 13);
+  const t = R.reduce(at(r, 9), { type: "turn", delta: 1, always: true });
+  assert.equal(t.transition.dir, "next");
+  assert.equal(R.preload(t), 13, "the transition to the next chapter");
+  assert.equal(R.preload(R.reduce(at(r, 0), { type: "turn", delta: -1, always: true })), null, "the transition back loads nothing ahead");
+  assert.equal(R.preload(R.open(5, chapters, 12, "paged-ltr")), null, "nothing before the pages are in");
+  assert.equal(R.preload(at(loaded(13, 10, {}, "paged-ltr"), 9)), null, "the last chapter has no next");
+  const downloaded = chapters.map((c) => Object.assign({}, c, { downloaded: c.id === 12 }));
+  const d = R.reduce(R.open(5, downloaded, 12, "paged-ltr"), { type: "pages", reply: pages(12, 10), config });
+  assert.equal(R.preload(d), 13, "a downloaded chapter loads the next one at once");
+});
+
+test("the preloaded page is the one the turn into the next chapter opens on", () => {
+  const r = Object.assign({}, loaded(12, 10, {}, "paged-ltr"), { page: 9 });
+  const url = (o) => R.preloadedPage(r, pages(13, 10, o), config);
+  assert.equal(url({}), "http://127.0.0.1:4590/api/v1/manga/5/chapter/13/page/0", "an unread chapter opens on its first page");
+  assert.equal(url({ lastPageRead: 7 }), "http://127.0.0.1:4590/api/v1/manga/5/chapter/13/page/7", "a started one where it was left");
+  assert.equal(url({ isRead: true, lastPageRead: 7 }), "http://127.0.0.1:4590/api/v1/manga/5/chapter/13/page/0", "a read one from the start");
+  const turned = R.reduce(R.reduce(r, { type: "turn", delta: 1, always: true }), { type: "turn", delta: 1, always: true });
+  assert.equal(R.chapterId(turned), 13);
+  const landed = R.reduce(turned, { type: "pages", reply: pages(13, 10, { lastPageRead: 7 }), config });
+  assert.equal(landed.pages[landed.page], url({ lastPageRead: 7 }), "the turn opens that page");
+  assert.equal(R.preloadedPage(r, ok({ pages: [], chapter: { id: 13 } }), config), "", "no pages, nothing to hold");
+});
+
+test("the native surface draws a chapter of core's page URLs in every mode, and no other page", () => {
+  const core = (id, n) => ok({ pages: Array.from({ length: n }, (_, i) => "/api/page/" + id + "/" + i), chapter: { id, isRead: false, lastPageRead: 0 } });
+  const r = Object.assign({}, R.reduce(R.open(5, chapters, 12, "paged-ltr"), { type: "pages", reply: core(12, 10), config }), { page: 3 });
+  const at = (o) => R.nativeChapter(Object.assign({}, r, o), config);
+  assert.deepEqual(at({}), { chapter: 12, count: 10 });
+  assert.deepEqual([at({ mode: "paged-rtl" }), at({ mode: "paged-vertical" })], [{ chapter: 12, count: 10 }, { chapter: 12, count: 10 }]);
+  assert.equal(at({}), at({ page: 7 }), "a turn keeps the same object: no URL compared again");
+  assert.deepEqual([at({ mode: "webtoon" }), at({ mode: "continuous-vertical" })], [{ chapter: 12, count: 10 }, { chapter: 12, count: 10 }], "the strips too");
+  assert.equal(at({ state: "loading" }), null, "nothing before the pages are in");
+  assert.equal(R.nativeChapter(r, { url: "http://127.0.0.1:9" }), null, "pages on another core");
+  assert.equal(at({ pages: r.pages.slice(0, 9).concat(["https://example.org/p.jpg"]) }), null, "a page that is not core's");
+  assert.equal(R.nativeChapter(loaded(12, 10, {}, "paged-ltr"), config), null, "pages under another path");
+});
+
+test("a spread item names the part of its page it shows, once the page's size is known", () => {
+  const r = loaded(12, 4, {}, "paged-ltr");
+  const it = (layout) => R.spread(r, layout, "screen", square, 1).items[0];
+  assert.deepEqual(it({ sizes: sized(r, []), crops: scanned(r, tenth) }).part, tenth, "the crop box");
+  assert.equal(it({ sizes: sized(r, []), crops: null }).part, null, "the whole page");
+  assert.equal(it({ sizes: {}, crops: scanned(r, tenth) }).part, null, "a size not known yet lays the whole page out");
+  const split = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 1 });
+  assert.deepEqual(R.spread(split, { dual: false, split: true, sizes: sized(split, [2]) }, "screen", square, 1).items[0].part, { x: 0.5, y: 0, width: 0.5, height: 1 }, "a split half");
+});
+
+test("a page the native surface could not load is named in the problem text while it is laid out", () => {
+  const items = [{ page: 3 }, { page: 4 }];
+  assert.equal(R.nativeProblem({}, items), "");
+  assert.equal(R.nativeProblem({ 4: "HTTP 500" }, items), "Page 5 did not load: HTTP 500. r tries again");
+  assert.equal(R.nativeProblem({ 9: "HTTP 500" }, items), "", "a page not shown says nothing");
+});
+
+test("the cover saves beside the pages, to Save pages to, and copies as an image (#437)", () => {
+  const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), { execFileSync } = require("node:child_process");
+  assert.deepEqual(R.coverTarget("Kaguya: Love/War?", "", "/home/u", "image/png"), { dir: "/home/u/Pictures/Miharchy/Kaguya_ Love_War_", name: "Kaguya_ Love_War_ - cover.png" });
+  assert.equal(R.coverTarget("M", "/data/pics", "/home/u", "image/webp").dir, "/data/pics/M", "the Save pages to setting wins");
+  assert.equal(R.coverTarget("", "", "/h", "").name, "Manga - cover.jpg");
+  // The commands run: save writes the file shown into the folder; copy hands its bytes and type to wl-copy.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cover-"));
+  const shown = path.join(tmp, "shown");
+  fs.writeFileSync(shown, "PNGBYTES");
+  const run = (argv, env) => execFileSync(argv[0], argv.slice(1), { env: Object.assign({}, process.env, env) }).toString();
+  const target = R.coverTarget("M", path.join(tmp, "saved"), "/h", "image/png");
+  assert.equal(R.pageResult(run(R.saveCommand(shown, target)), "Saved", "Saving failed"), "Saved");
+  assert.equal(fs.readFileSync(path.join(tmp, "saved/M/M - cover.png"), "utf8"), "PNGBYTES");
+  fs.mkdirSync(path.join(tmp, "bin"));
+  fs.writeFileSync(path.join(tmp, "bin/wl-copy"), '#!/bin/sh\necho "$2" > "$CLIP.type"; cat > "$CLIP"\n', { mode: 0o755 });
+  const clip = path.join(tmp, "clip");
+  assert.equal(R.pageResult(run(R.copyCommand(shown, "image/png"), { PATH: path.join(tmp, "bin") + ":" + process.env.PATH, CLIP: clip }), "Cover copied", "Copying failed"), "Cover copied");
+  assert.equal(fs.readFileSync(clip, "utf8"), "PNGBYTES");
+  assert.equal(fs.readFileSync(clip + ".type", "utf8").trim(), "image/png");
+  fs.rmSync(tmp, { recursive: true });
+});
+
+test("the look draws nothing by default, and each row turns on its part (#441)", () => {
+  const S = require("./load")("Settings.js");
+  const values = S.initial().values;
+  assert.deepEqual(R.look(values), { dim: 0, tint: "", grayscale: false, invert: false }, "all off: no overlay, no layer");
+  const on = Object.assign({}, values, { readerDim: "40", tintColor: "#FF9800", tintAlpha: "30", grayscale: true, invertColors: true });
+  assert.deepEqual(R.look(on), { dim: 0.4, tint: "#4dff9800", grayscale: true, invert: true }, "Qt's #AARRGGBB, 30% is 0x4d");
+  assert.equal(R.look(Object.assign({}, values, { tintColor: "#2962ff", tintAlpha: "80" })).tint, "#cc2962ff");
+  for (const key of ["readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors"]) {
+    assert.ok(R.PANEL_KEYS.includes(key), key + " is in the reader's settings panel");
+  }
+});
+
+test("the look clamps what it cannot draw: no full black, no tint without a color or a strength", () => {
+  assert.equal(R.look({ readerDim: "100" }).dim, 0.9, "the page never goes fully black");
+  assert.equal(R.look({ readerDim: "-20" }).dim, 0);
+  assert.equal(R.look({ readerDim: "dark" }).dim, 0);
+  assert.equal(R.look({ tintColor: "off", tintAlpha: "50" }).tint, "");
+  assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "0" }).tint, "");
+  assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "250" }).tint, "#ffff0000", "strength stops at opaque");
+  assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "2" }).tint, "#05ff0000", "a low alpha keeps two digits");
+  assert.equal(R.look({ tintColor: "red", tintAlpha: "50" }).tint, "", "only #RRGGBB");
+  assert.equal(R.look({ grayscale: "true", invertColors: 1 }).grayscale, false, "only a real true turns them on");
+});
+
+test("each tap zone layout maps Mihon's regions, paged and in the strip (#442)", () => {
+  const at = (mode, layout, x, y, invert) => R.tapZone(mode, x, y, 1000, 1000, { tapZonesPaged: layout, tapZonesWebtoon: layout, tapInvertPaged: invert, tapInvertWebtoon: invert });
+  const grid = (mode, layout, invert) => [100, 500, 900].map((y) => [100, 500, 900].map((x) => at(mode, layout, x, y, invert)));
+  const U = "reader.halfUp", D = "reader.halfDown", L = "reader.left", Rt = "reader.right";
+  assert.deepEqual(grid("paged-rtl", "l"), [[U, U, U], [U, null, D], [D, D, D]]);
+  assert.deepEqual(grid("paged-rtl", "kindle"), [[null, null, null], [U, D, D], [U, D, D]], "the top third is Mihon's menu");
+  assert.deepEqual(grid("paged-rtl", "edge"), [[D, null, D], [D, null, D], [D, U, D]]);
+  assert.deepEqual(grid("paged-rtl", "rightLeft"), [[L, null, Rt], [L, null, Rt], [L, null, Rt]]);
+  assert.deepEqual(grid("paged-rtl", "disabled"), [[null, null, null], [null, null, null], [null, null, null]]);
+  assert.deepEqual(grid("webtoon", "rightLeft"), [[U, null, D], [U, null, D], [U, null, D]], "the strip scrolls for left and right");
+  assert.deepEqual(grid("continuous-vertical", "edge"), grid("paged-vertical", "edge"));
+  assert.deepEqual(grid("paged-ltr", "unknown"), grid("paged-ltr", "disabled"), "an unknown layout clicks nothing");
+});
+
+test("default tap zones are right and left for the side-to-side modes and L elsewhere (#442)", () => {
+  const S = require("./load")("Settings.js");
+  const values = S.initial().values;
+  for (const mode of R.MODES) {
+    for (const [x, y] of [[0, 0], [329, 500], [330, 500], [659, 500], [660, 500], [999, 999], [500, 329], [500, 660], [100, 500]]) {
+      const layout = mode === "paged-rtl" || mode === "paged-ltr" ? "rightLeft" : "l";
+      const group = R.strip(mode) ? { tapZonesWebtoon: layout } : { tapZonesPaged: layout };
+      assert.equal(R.tapZone(mode, x, y, 1000, 1000, values), R.tapZone(mode, x, y, 1000, 1000, group), mode + " " + x + "," + y);
+      assert.equal(R.tapZone(mode, x, y, 1000, 1000, values), R.tapZone(mode, x, y, 1000, 1000), "no values reads as the defaults");
+    }
+  }
+});
+
+test("the reading direction decides where a right and left click reads on (#442)", () => {
+  const on = (mode, x, values) => R.action(loaded(12, 5, {}, mode), R.tapZone(mode, x, 400, 1000, 800, values), true, true);
+  assert.deepEqual(on("paged-rtl", 100), { turn: 1 });
+  assert.deepEqual(on("paged-ltr", 900), { turn: 1 });
+  const flip = { tapInvertPaged: "horizontal" };
+  assert.deepEqual(on("paged-rtl", 900, flip), { turn: 1 }, "inverted, right to left reads on from the right");
+  assert.deepEqual(on("paged-ltr", 100, flip), { turn: 1 });
+  assert.deepEqual(on("paged-rtl", 100, flip), { turn: -1 });
+  const kindle = { tapZonesPaged: "kindle" };
+  assert.deepEqual(R.action(loaded(12, 5, {}, "paged-rtl"), R.tapZone("paged-rtl", 900, 500, 1000, 1000, kindle), true, true), { turn: 1 }, "next reads on in either direction");
+  assert.deepEqual(R.action(loaded(12, 5, {}, "paged-ltr"), R.tapZone("paged-ltr", 900, 500, 1000, 1000, kindle), true, true), { turn: 1 });
+});
+
+test("inverting mirrors the zones at their edges and corners, and each group reads its own rows (#442)", () => {
+  const z = (mode, x, y, values) => R.tapZone(mode, x, y, 1000, 1000, values);
+  const both = { tapZonesPaged: "kindle", tapInvertPaged: "both" };
+  assert.equal(z("paged-rtl", 999, 999, both), null, "kindle's menu moves to the bottom");
+  assert.equal(z("paged-rtl", 999, 0, both), "reader.halfUp", "prev moves to the top right");
+  assert.equal(z("paged-rtl", 0, 0, both), "reader.halfDown", "next to the top left");
+  const vertical = { tapZonesPaged: "l", tapInvertPaged: "vertical" };
+  assert.equal(z("paged-vertical", 500, 0, vertical), "reader.halfDown");
+  assert.equal(z("paged-vertical", 500, 999, vertical), "reader.halfUp");
+  assert.equal(z("paged-vertical", 100, 500, vertical), "reader.halfUp", "a vertical flip keeps left and right");
+  const horizontal = { tapInvertPaged: "horizontal" };
+  assert.equal(z("paged-ltr", 0, 500, horizontal), "reader.right", "the left edge's first pixel is in the mirrored zone");
+  assert.equal(z("paged-ltr", 339, 500, horizontal), "reader.right");
+  assert.equal(z("paged-ltr", 340, 500, horizontal), null, "Mihon's mirrored edge, 1 - 0.66");
+  assert.equal(z("paged-ltr", 669, 500, horizontal), null);
+  assert.equal(z("paged-ltr", 670, 500, horizontal), "reader.left");
+  assert.equal(z("paged-ltr", 999, 999, horizontal), "reader.left");
+  assert.equal(z("webtoon", 100, 500, horizontal), "reader.halfUp", "the paged rows leave the strip alone");
+  assert.equal(z("webtoon", 100, 500, { tapZonesPaged: "disabled" }), "reader.halfUp");
+  assert.equal(z("paged-rtl", 100, 500, { tapZonesWebtoon: "disabled", tapInvertWebtoon: "both" }), "reader.left", "the webtoon rows leave paged alone");
+  assert.equal(z("webtoon", 100, 500, { tapZonesWebtoon: "disabled" }), null, "disabled clicks nothing");
+  assert.equal(z("webtoon", 500, 999, { tapZonesWebtoon: "l", tapInvertWebtoon: "vertical" }), "reader.halfUp");
+});
+
+test("the tap zone rows are in the reader's settings panel (#442)", () => {
+  const S = require("./load")("Settings.js");
+  const rows = R.panelRows(loaded(12, 5, {}, "paged-rtl"), S.initial().values);
+  const text = (key) => rows.find((r) => r.key === key).text;
+  assert.deepEqual(["tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"].map(text), ["Default", "None", "Default", "None"]);
+});
+
+// Split tall images (#447): page 2 is 800 x 8000, ten times as tall as wide.
+const tallAt = (r, sizes) => Object.fromEntries(r.pages.map((u, i) => [u, sizes[i] || { width: 800, height: 1200 }]));
+const tallLayout = (r, o) => Object.assign({ dual: false, split: false, splitTall: true, sizes: tallAt(r, { 2: { width: 800, height: 8000 } }) }, o);
+
+test("a page splits only when more than three times as tall as wide, in parts at most twice as tall as wide", () => {
+  const r = loaded(12, 4, {}, "paged-ltr");
+  const parts = (size, o) => R.partsAt(r, 2, tallLayout(r, Object.assign({ sizes: tallAt(r, { 2: size }) }, o)));
+  assert.equal(parts({ width: 800, height: 2400 }), 1, "exactly three times: whole");
+  assert.equal(parts({ width: 800, height: 2401 }), 2, "just past it: two parts");
+  assert.equal(parts({ width: 800, height: 8000 }), 5);
+  assert.equal(parts({ width: 690, height: 60000 }), 44, "a very tall strip");
+  assert.equal(parts({ width: 800, height: 1200 }), 1, "a normal page stays whole");
+  assert.equal(parts({ width: 800, height: 8000 }, { splitTall: false }), 1, "the setting off");
+  assert.equal(parts({ width: 800, height: 8000 }, { dual: true }), 1, "spreads show it whole");
+  assert.equal(R.partsAt(r, 2, tallLayout(r, { sizes: {} })), 1, "not loaded yet: whole");
+  assert.equal(parts({ width: 1600, height: 1200 }, { split: true }), 2, "a wide page still splits in halves");
+});
+
+test("a tall page turns part by part, and the saved page and page number stay the page's own", () => {
+  let r = loaded(12, 4, { lastPageRead: 1 }, "paged-ltr");
+  const layout = tallLayout(r);
+  const seen = [];
+  for (let i = 0; i < 6; i++) { r = turnIn(r, 1, layout); seen.push([r.page, r.half, R.savePayload(r).body.lastPageRead, r.read]); }
+  assert.deepEqual(seen, [[2, 0, 2, false], [2, 1, 2, false], [2, 2, 2, false], [2, 3, 2, false], [2, 4, 2, false], [3, 0, 3, true]]);
+  assert.equal(R.indicator(r, "screen", "60", 1, 0).split("   ")[0], "4 / 4", "the count stays the chapter's pages");
+  r = turnIn(r, -1, layout);
+  assert.deepEqual([r.page, r.half], [2, 4], "back onto it lands on its last part");
+  assert.equal(R.indicator(r, "screen", "60", 1, 0).split("   ")[0], "3 / 4");
+  r = turnIn(turnIn(turnIn(turnIn(turnIn(r, -1, layout), -1, layout), -1, layout), -1, layout), -1, layout);
+  assert.deepEqual([r.page, r.half], [1, 0], "back past its first part");
+});
+
+test("each part of a tall page shows as a clip of the page, inside its crop", () => {
+  const r = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 3 });
+  const view = { width: 1600, height: 1000 };
+  const it = R.spread(r, tallLayout(r), "screen", view, 1).items[0];
+  assert.deepEqual(it.part, { x: 0, y: 0.6, width: 1, height: 0.2 }, "the fourth of five parts");
+  assert.deepEqual([it.width, it.height, it.sourceHeight], [500, 1000, 5000], "the part fits the view; the whole page decodes five times its height");
+  assert.deepEqual(it.clip, { x: 0, y: 3000, width: 500, height: 1000 });
+  const box = { x: 0.1, y: 0.05, width: 0.8, height: 0.9 };
+  const cropped = R.spread(r, tallLayout(r, { crops: scanned(r, box) }), "screen", view, 1).items[0];
+  assert.deepEqual(cropped.part, { x: 0.1, y: 0.6, width: 0.8, height: 0.2 }, "Crop borders keeps its left and right");
+  const whole = R.spread(Object.assign({}, r, { page: 1, half: 0 }), tallLayout(r), "screen", view, 1).items[0];
+  assert.equal(whole.clip, null, "a normal page: no clip, as before");
+});
+
+test("turning split tall images off and on keeps the page, and the part where it can", () => {
+  const r = Object.assign(loaded(12, 4, {}, "paged-ltr"), { page: 2, half: 3 });
+  const view = { width: 1600, height: 1000 };
+  const off = R.spread(r, tallLayout(r, { splitTall: false }), "screen", view, 1).items[0];
+  assert.deepEqual([off.page, off.clip], [2, null], "off: the page whole");
+  assert.deepEqual(R.turnTo(r, 1, tallLayout(r, { splitTall: false })), { page: 3, half: 0 }, "off: a turn goes on to the next page");
+  assert.deepEqual(R.spread(r, tallLayout(r), "screen", view, 1).items[0].part.y, 0.6, "on again: the same part");
+});
+
+test("a chapter entered backwards opens on the last part of its tall last page", () => {
+  const toEnd = R.reduce(Object.assign(R.open(5, chapters, 12, "paged-ltr"), { toEnd: true }), { type: "pages", reply: pages(12, 4), config });
+  assert.equal(toEnd.page, 3);
+  const layout = tallLayout(toEnd, { sizes: tallAt(toEnd, { 3: { width: 800, height: 8000 } }) });
+  assert.deepEqual(R.spread(toEnd, layout, "screen", { width: 1600, height: 1000 }, 1).items[0].part.y, 0.8, "the fifth of five parts");
+  assert.deepEqual(R.turnTo(toEnd, -1, layout), { page: 3, half: 3 });
+});
+
+test("a tall last page reads the chapter only on its last part", () => {
+  let r = loaded(12, 4, { lastPageRead: 2 }, "paged-ltr");
+  const layout = tallLayout(r, { sizes: tallAt(r, { 3: { width: 800, height: 8000 } }) });
+  const read = [];
+  for (let i = 0; i < 5; i++) { r = turnIn(r, 1, layout); read.push([r.page, r.half, r.read]); }
+  assert.deepEqual(read, [[3, 0, false], [3, 1, false], [3, 2, false], [3, 3, false], [3, 4, true]]);
+  assert.deepEqual(R.savePayload(r).body, { ids: [12], lastPageRead: 3, isRead: true });
 });

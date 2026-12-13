@@ -1,0 +1,1307 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import Quickshell
+import Quickshell.Io
+import Quickshell.Wayland
+import "Model.js" as Model
+import "Session.js" as Session
+import "Commands.js" as Commands
+import "Settings.js" as Settings
+import "Setup.js" as Setup
+import "Chapters.js" as Chapters
+import "Downloads.js" as Downloads
+import "DownloadsMove.js" as DownloadsMove
+import "Library.js" as Library
+import "Browse.js" as Browse
+import "Storage.js" as Storage
+import "Restart.js" as Restart
+import "Images.js" as Images
+import "Runtime.js" as Runtime
+import "UpNext.js" as UpNext
+import "Overlays.js" as Overlays
+
+// The Miharchy window, run as its own Quickshell process (ADR 0003):
+// `quickshell -p shell`, which loads this file from outside its own root
+// (shell/shell.qml): Qt caches the compiled QML of a file loaded this way,
+// not of one under the root. Decisions live in Model.js and Commands.js;
+// this file wires them to the server, the theme and the views.
+Scope {
+  id: root
+
+  // This folder as a path: no file:// and no trailing slash.
+  readonly property string windowDir: decodeURIComponent(Qt.resolvedUrl(".").toString().replace(/^file:\/\//, "").replace(/\/$/, ""))
+
+  // Suwayomi's server.json: Setup's move reads a Suwayomi install from it.
+  readonly property string suwayomiConfigPath: Quickshell.env("MIHARCHY_SERVER_JSON") || Quickshell.env("HOME") + "/.config/miharchy/server.json"
+  // miharchy-core is the only server (ADR 0010, #373).
+  readonly property string configPath: Quickshell.env("MIHARCHY_CORE_CONFIG") || Quickshell.env("HOME") + "/.config/miharchy/core.json"
+  property var config: null
+  // The library and categories on miharchy-core.
+  property var connection: Model.initial()
+  property int requestSeq: 0
+  property int openSeq: 0
+
+  // The launcher's open-updates starts a window on Updates.
+  property string view: Quickshell.env("MIHARCHY_OPEN_VIEW") === "updates" ? "updates" : "library"
+  property bool paletteOpen: false
+  // A mark read's question to the trackers (Chapters.trackAsk), or null.
+  property var trackAsk: null
+  // The top overlay's scope, editing prefix and hint (Overlays.js).
+  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
+  readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
+  property var settingsState: Settings.initial()
+  // The folder core's local source reads (settings.get and settings.set), for Browse's empty-listing notice.
+  property string localFolder: ""
+  property int settingsCursor: 0
+  property bool settingsEditing: false
+  property string settingsError: ""
+  // A save core refused: { key, message }, shown under that row until the next save.
+  property var settingsRefusal: ({ key: "", message: "" })
+  // The move of the downloads a Download folder save started (core's download.queue `move`), null when none.
+  property var downloadsMove: null
+  property real downloadsMoveSentAt: 0
+  property int settingsSeq: 0
+  // { mangaId, chapterId } to read once the config loads, or null.
+  property var pendingChapter: Model.chapterTarget(Quickshell.env("MIHARCHY_OPEN_CHAPTER"))
+  // The launcher's peek starts a window with MIHARCHY_PEEK=1, its
+  // peek-next with MIHARCHY_PEEK=next, its peek-open with
+  // MIHARCHY_PEEK="<mangaId> <chapterId>"; "" for none.
+  property string pendingPeek: Quickshell.env("MIHARCHY_PEEK") || ""
+  // The manga ids of Up next when the run of next presses began
+  // (UpNext.after); in memory only.
+  property var upNextOrder: []
+
+  Theme { id: theme }
+
+  // keys.json (#449): action ids to keys, read once at start. keyProblems
+  // is null until then; the bars in view wait for it.
+  property var keyProblems: null
+
+  FileView {
+    id: keysFile
+    path: Quickshell.env("HOME") + "/.config/miharchy/keys.json"
+    blockLoading: true
+    printErrors: false
+  }
+
+  Component.onCompleted: {
+    var problems = Commands.bind(keysFile.text())
+    problems.forEach(function(p) { console.warn("miharchy: keys.json: " + p) })
+    if (problems.length) libraryView.reduce({ type: "note", text: "keys.json: " + problems.join("; ") + " (ignored)" })
+    keyProblems = problems
+  }
+
+  // Whether the window's code on disk differs from what this process loaded,
+  // as after `omarchy plugin update`. Q restarts on the new code.
+  property var code: Restart.INITIAL
+  property bool restarting: false
+
+  Process {
+    id: codeCheck
+    command: Restart.fingerprintCommand(root.windowDir)
+    stdout: StdioCollector {
+      onStreamFinished: root.code = Restart.check(root.code, text)
+    }
+  }
+
+  // The runtime folder (Runtime.js) is decided before the config applies:
+  // all that writes there (server images, the reading card, Setup's QR
+  // code) follows the config. heldConfig waits for it.
+  property bool runtimeChecked: runtimeCheck.dir === ""
+  property var heldConfig: null
+
+  Process {
+    id: runtimeCheck
+    readonly property string dir: Runtime.candidate(Quickshell.env("XDG_RUNTIME_DIR"))
+    command: Runtime.checkCommand(dir)
+    running: dir !== ""
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var folder = Runtime.decide(runtimeCheck.dir, text)
+        if (folder) {
+          imageSweep.dir = folder + "/images/"
+          imageSweep.running = true
+        }
+        root.runtimeChecked = true
+        if (root.heldConfig !== null) root.applyCoreConfig(root.heldConfig)
+      }
+    }
+  }
+
+  // Server images left in the runtime folder by windows that crashed or
+  // were killed go at start (Images.sweep).
+  Process {
+    id: imageSweep
+    property string dir: ""
+    command: Images.sweepCommand(dir)
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var paths = Images.sweep(text, imageSweep.dir, Quickshell.processId)
+        if (paths.length) Quickshell.execDetached(["rm", "-f", "--"].concat(paths))
+      }
+    }
+  }
+
+  Timer {
+    interval: 30000
+    running: true
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: if (!codeCheck.running) codeCheck.running = true
+  }
+
+  FileView {
+    id: configFile
+    path: root.configPath
+    watchChanges: true
+    printErrors: false
+    onLoaded: root.applyCoreConfig(text())
+    onLoadFailed: root.applyCoreConfig("")
+    onFileChanged: coreConfigReload.restart()
+  }
+
+  Timer {
+    id: coreConfigReload
+    interval: 300
+    onTriggered: configFile.reload()
+  }
+
+  function applyCoreConfig(text) {
+    if (!runtimeChecked) {
+      heldConfig = text
+      return
+    }
+    var next = Model.parseCoreConfig(text)
+    if (next && root.config && JSON.stringify(next) === JSON.stringify(root.config)) return
+    // The library's request leaves before the views react to the config: Qt
+    // sends six requests at a time to one host, and the views start more.
+    if (next) fetchLibrary(next)
+    root.config = next
+    if (root.config) {
+      libraryView.reload()
+      loadSettings()
+      applyPending()
+      return
+    }
+    requestSeq++
+    root.connection = Model.reduce(root.connection, { type: "config-missing" })
+    settingsSeq++
+    settingsState = Settings.reduce(settingsState, { type: "config-missing" })
+  }
+
+  // A launcher target that came before core's config: it tries again when
+  // the config loads.
+  function applyPending() {
+    var peekTarget = Model.chapterTarget(pendingPeek)
+    if (pendingChapter) openChapter(pendingChapter)
+    else if (peekTarget) {
+      if (!targetReady(peekTarget)) return
+      pendingPeek = ""
+      peekOpen(peekTarget)
+    }
+    else if (pendingPeek) peek(pendingPeek === "next")
+  }
+
+  function targetReady(target) {
+    return !!root.config
+  }
+
+  // Every path that opens a view or a chapter closes these first. A running
+  // sync or restore goes on under its closed panel; a running migration
+  // keeps Migrate open (MigrateView.close).
+  function closeOverlays() {
+    syncView.open = false
+    restoreView.close()
+    migrateView.close()
+    if (reader.open) reader.close()
+    mangaDetail.close()
+    downloadsView.open = false
+    readingCard.open = false
+    stats.open = false
+  }
+
+  // The mark's update rows land here, through the launcher's open-chapter.
+  // peek: a peek opens it, so Catch-up counts from 0 in the new reader;
+  // every peek that opens a manga comes through here.
+  // A target with or without the mark's trailing "core" holds core's ids.
+  function openChapter(target, peek) {
+    pendingChapter = target
+    if (!targetReady(target)) return
+    pendingChapter = null
+    closeOverlays()
+    view = "updates"
+    openOn(target, peek)
+  }
+
+  // The mark's new-chapter notification lands here, through the
+  // launcher's open-updates.
+  function openUpdates() {
+    closeOverlays()
+    view = "updates"
+  }
+
+  // The launcher's peek: the reader on the head of Up next, else the
+  // Library with its search open. next (the launcher's peek-next): the
+  // manga after the reader's in Up next (UpNext.after).
+  function peek(next) {
+    pendingPeek = next ? "next" : "1"
+    if (!root.config) return
+    pendingPeek = ""
+    var library = function(reply) {
+      root.closeOverlays()
+      root.view = "library"
+      if (reply && reply.state !== "ok") libraryView.report(reply)
+      else libraryView.openSearch()
+    }
+    loadUpNext(function(reply) {
+      if (reply.state !== "ok") return library(reply)
+      var list = reply.data
+      if (!next) root.upNextOrder = list.map(function(e) { return e.mangaId })
+      var target = next ? root.nextInOrder(list, reader.open ? reader.reader.mangaId : null) : list[0]
+      if (!target) library()
+      else root.openOn(target, true)
+    })
+  }
+
+  function loadUpNext(done) {
+    var cfg = root.config
+    UpNext.load(function(payload, d) { Session.send(cfg, payload, d) }, root.downloadedOnly, done)
+  }
+
+  // A chapter in the reader, as Updates opens one.
+  function openOn(target, peek) {
+    var cfg = root.config
+    var seq = ++openSeq
+    var d = Browse.detail(target.mangaId, false)
+    Session.send(cfg, Browse.detailPayload(d), function(reply) {
+      if (seq !== root.openSeq) return
+      d = Browse.reduceDetail(d, { type: "reply", reply: reply, config: cfg })
+      root.closeOverlays()
+      if (!d.manga) {
+        root.view = "library"
+        return libraryView.fail(Browse.notice(d, root.configPath).title)
+      }
+      reader.start(d.manga, d.chapters, target.chapterId, root.settingsState.values.defaultReadingMode, peek === true)
+    })
+  }
+
+  // The launcher's peek-open (the popup's Up next rows): that chapter as a
+  // peek opens it, and the next key starts a new run from it.
+  function peekOpen(target) {
+    root.upNextOrder = []
+    root.openChapter(target, true)
+  }
+
+  // The next key's pick from list: the manga after current in the run's
+  // order, which starts over when current is not in it.
+  function nextInOrder(list, current) {
+    if (current === null || root.upNextOrder.indexOf(current) === -1)
+      root.upNextOrder = list.map(function(e) { return e.mangaId })
+    return UpNext.after(list, root.upNextOrder, current)
+  }
+
+  // A Catch-up stop names the manga the next key would open; n then runs
+  // the next key (peek(true)). Itself again, or none, is nothing to offer.
+  function lookUpNext(mangaId) {
+    if (!root.config) return
+    loadUpNext(function(reply) {
+      if (!reader.open || reader.reader.mangaId !== mangaId) return
+      var next = reply.state === "ok" ? root.nextInOrder(reply.data, mangaId) : null
+      if (next && next.mangaId === mangaId) next = null
+      var manga = next ? (root.connection.manga || []).filter(function(m) { return m.id === next.mangaId })[0] : null
+      reader.upNext = next ? { target: next, title: manga ? manga.title : "Manga " + next.mangaId } : null
+    })
+  }
+
+  IpcHandler {
+    target: "miharchy"
+
+    function peek(): void {
+      root.peek(false)
+    }
+
+    function peekNext(): void {
+      root.peek(true)
+    }
+
+    function peekOpen(mangaId: int, chapterId: int): void {
+      root.peekOpen({ mangaId: mangaId, chapterId: chapterId })
+    }
+
+    function openChapter(mangaId: int, chapterId: int): void {
+      root.openChapter({ mangaId: mangaId, chapterId: chapterId })
+    }
+
+    // The launcher's open-chapter and peek-open with a trailing server name.
+    function openChapterOn(mangaId: int, chapterId: int, backend: string): void {
+      root.openChapter(Model.chapterTarget(mangaId + " " + chapterId + (backend === "core" ? " core" : "")))
+    }
+
+    function peekOpenOn(mangaId: int, chapterId: int, backend: string): void {
+      root.peekOpen(Model.chapterTarget(mangaId + " " + chapterId + (backend === "core" ? " core" : "")))
+    }
+
+    function openUpdates(): void {
+      root.openUpdates()
+    }
+  }
+
+  // Loads and saves alike: every reply carries the values it touched.
+  function settingsConfig() {
+    return root.config
+  }
+
+  // The load: two requests, each after the last succeeded, so a later
+  // success never hides an earlier failure.
+  function loadSettings() {
+    var cfg = settingsConfig()
+    if (!cfg) {
+      settingsState = Settings.reduce(settingsState, { type: "config-missing" })
+      return
+    }
+    var list = Settings.loadPayloads()
+    var seq = ++settingsSeq
+    settingsState = Settings.reduce(settingsState, { type: "request" })
+    var next = function(i) {
+      Session.send(cfg, list[i], function(reply) {
+        if (seq !== root.settingsSeq) return
+        root.settingsState = Settings.reduce(root.settingsState, { type: "response", reply: reply })
+        if (list[i].route === "settings.get") root.localFolder = Storage.localFolderOf(reply)
+        if (reply.state === "ok" && i + 1 < list.length) next(i + 1)
+      })
+    }
+    next(0)
+  }
+
+  function saveSetting(row, value) {
+    var cfg = settingsConfig()
+    if (!cfg) return
+    settingsRefusal = { key: "", message: "" }
+    if (row.key === "downloadsPath") {
+      downloadsMove = null
+      downloadsMoveSentAt = Date.now()
+    }
+    settingsState = Settings.reduce(settingsState, { type: "request" })
+    Session.send(cfg, Settings.savePayload(row, value), function(reply) {
+      // Core refuses a value its rules do not take: the row says why, and the view stays.
+      var refused = Settings.refused(reply)
+      if (refused) {
+        root.settingsRefusal = { key: row.key, message: reply.message }
+        reply = { state: "ok", message: "", data: {}, kind: "" }
+      }
+      root.settingsState = Settings.reduce(root.settingsState, { type: "response", reply: reply })
+      if (row.key === "localSourcePath" && Storage.localFolderOf(reply)) root.localFolder = Storage.localFolderOf(reply)
+      // A new folder starts a move in core, which the row follows.
+      if (row.key === "downloadsPath" && !refused && reply.state === "ok") root.pollDownloadsMove()
+    })
+  }
+
+  // Asks core how the move of the downloads stands, and again every second while it copies.
+  function pollDownloadsMove() {
+    var cfg = settingsConfig()
+    if (!cfg) return
+    var sentAt = downloadsMoveSentAt
+    Session.send(cfg, DownloadsMove.PAYLOAD, function(reply) {
+      // A newer save has taken over.
+      if (sentAt !== root.downloadsMoveSentAt) return
+      var prev = root.downloadsMove
+      var next = DownloadsMove.moveOf(reply, sentAt)
+      root.downloadsMove = next
+      downloadsMoveTimer.running = DownloadsMove.polling(next)
+      if (DownloadsMove.reload(prev, next)) root.loadSettings()
+    })
+  }
+
+  Timer {
+    id: downloadsMoveTimer
+    interval: DownloadsMove.POLL_MS
+    repeat: true
+    onTriggered: root.pollDownloadsMove()
+  }
+
+  // A folder row saves once the folder exists, checked as Setup checks it.
+  Process {
+    id: folderCheck
+    property var row: null
+    property string folder: ""
+
+    function check(r, f) {
+      folderCheck.row = r
+      folderCheck.folder = f
+      folderCheck.command = Setup.runCommand("syncFolder", { folder: f })
+      folderCheck.running = true
+    }
+
+    stdout: StdioCollector {
+      onStreamFinished: {
+        var job = Setup.parseJob(text, Setup.LIMITS.syncFolder[0])
+        if (job.code !== 0) {
+          root.settingsError = job.output
+          return
+        }
+        root.endEdit()
+        root.saveSetting(folderCheck.row, folderCheck.folder)
+      }
+    }
+  }
+
+  function endEdit() {
+    settingsEditing = false
+    settingsError = ""
+    keyRoot.forceActiveFocus()
+  }
+
+  function send(payload, done) {
+    return Session.send(root.config, payload, done)
+  }
+
+  // The one path that marks chapters, from any view. action: "read",
+  // "unread" or "bookmark" (a toggle). The trackers hear of a mark read, and
+  // every view showing read state or bookmarks reloads.
+  function markChapters(chapters, action, mangaIds) {
+    var payload = action === "bookmark" ? Chapters.bookmarkPayload(chapters) : Chapters.markPayload(chapters, action === "read")
+    if (!payload || !root.config) return
+    var marked = chapters.filter(function(c) { return !c.read }).map(function(c) { return c.id })
+    Session.send(root.config, payload, function(reply) {
+      var read = reply.state === "ok" && action === "read"
+      var after = read ? Chapters.afterMarkRead(root.settingsState.values.trackOnMarkRead) : null
+      if (after === "push") root.pushTrackers(mangaIds)
+      if (after === "check") root.askTrackers(mangaIds)
+      if (read && root.settingsState.values.deleteAfterMarkRead) root.deleteRead(marked, refresh)
+      else refresh()
+      function refresh() {
+        if (mangaDetail.open && mangaIds.indexOf(mangaDetail.detail.mangaId) !== -1) mangaDetail.markReply(reply)
+        root.fetchLibrary()
+        updatesView.load()
+      }
+    })
+  }
+
+  function pushTrackers(mangaIds) {
+    var track = Chapters.trackPayload(mangaIds)
+    var cfg = root.config
+    if (track && cfg) Session.send(cfg, track, function() {})
+  }
+
+  // Mihon's question before a push: asked only when a logged-in tracker
+  // sits below the chapter the push would send.
+  function askTrackers(mangaIds) {
+    var cfg = root.config
+    if (!cfg) return
+    Chapters.trackCheckLoad(function(payload, d) { Session.send(cfg, payload, d) }, mangaIds, function(r) {
+      var ask = r.state === "ok" ? Chapters.trackAsk(r.data) : null
+      root.trackAsk = ask ? ask : null
+    })
+  }
+
+  // Deletes the downloads of the read chapters that Downloads.autoDeletePayload
+  // lets go, then calls done, whatever happened.
+  function deleteRead(chapterIds, done) {
+    var cfg = root.config
+    var on = function(payload, d) { Session.send(cfg, payload, d) }
+    Downloads.autoDeleteLoad(on, chapterIds, function(reply) {
+      var payload = reply.state === "ok" ? Downloads.autoDeletePayload(reply.data, root.settingsState.values.deleteBookmarked, []) : null
+      if (payload) on(payload, done)
+      else done()
+    })
+  }
+
+  // Mihon's default category: a manga the detail adds goes to the chosen
+  // category, or the detail's categories picker opens to ask.
+  function addedToLibrary(mangaId) {
+    var cats = root.connection.categories
+    var to = Library.defaultCategory(settingsState.values.defaultCategory, cats)
+    if (to === -1 && mangaDetail.open && mangaDetail.detail.mangaId === mangaId) mangaDetail.run("manga.categories")
+    if (to === -1 || !cats.length) return fetchLibrary()
+    Session.send(root.config, Library.moveToPayload(mangaId, to, cats), function(reply) {
+      libraryView.report(reply)
+      mangaDetail.reload()
+      root.fetchLibrary()
+    })
+  }
+
+  // Only the latest library request may update root.connection.
+  function fetchLibrary(cfg) {
+    var ccfg = cfg || root.config
+    if (!ccfg) return
+    var cseq = ++requestSeq
+    root.connection = Model.reduce(root.connection, { type: "request" })
+    Session.send(ccfg, Model.libraryPayload(), function(reply) {
+      if (cseq !== root.requestSeq) return
+      var first = !root.connection.manga
+      root.connection = Model.reduce(root.connection, { type: "response", reply: reply, config: ccfg })
+      // The first library leaves a heap whose first collection would otherwise run inside the reader's page turns. A
+      // reload does not: it can come while a chapter is open.
+      if (first && root.connection.state === "ok") Qt.callLater(gc)
+    })
+  }
+
+  // The one key path: the window and the palette field both land here.
+  // Returns whether a command took the key.
+  function handleKey(event) {
+    var id = Commands.dispatch({ palette: paletteOpen, view: overlay.scope, editing: overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers))
+    // Every key, even one no command takes, clears the Library's note; all
+    // but x and X also disarm and clear its error (Library.reduce "key").
+    libraryView.keyed(id)
+    if (id !== "updates.deleteDownload") updatesView.armed = false
+    if (id !== "downloads.clear") downloadsView.armed = false
+    if (id !== null) run(id)
+    return id !== null
+  }
+
+  // A sync or a restore changed the library, and the source names in meta.
+  function reloadAfterImport() {
+    fetchLibrary()
+    libraryView.reload()
+    updatesView.load()
+    loadSettings()
+  }
+
+  function closePalette() {
+    paletteOpen = false
+    keyRoot.forceActiveFocus()
+  }
+
+  function run(id) {
+    if (id.indexOf("view.") === 0) {
+      closeOverlays()
+      view = id.slice(5)
+      return
+    }
+    if (id.indexOf("extensions.") === 0 || id.indexOf("extension.") === 0) {
+      extensionsView.run(id)
+      return
+    }
+    if (/^(browse|sources|source|global|panel)\./.test(id)) {
+      browseView.run(id)
+      return
+    }
+    if ((id.indexOf("library.") === 0 || id === "categories.back") && libraryView.run(id)) return
+    if (id.indexOf("categories.") === 0) {
+      categoriesView.run(id)
+      return
+    }
+    if (id === "trackAsk.yes" || id === "trackAsk.no") {
+      if (id === "trackAsk.yes") pushTrackers(trackAsk.mangaIds)
+      trackAsk = null
+      return
+    }
+    if (id === "manga.track") {
+      trackPanel.show(mangaDetail.manga)
+      return
+    }
+    if (id.indexOf("track.") === 0) {
+      trackPanel.run(id)
+      return
+    }
+    if (id.indexOf("login.") === 0) {
+      settingsView.run(id)
+      return
+    }
+    if (id === "manga.searchTitle") {
+      var title = mangaDetail.manga ? mangaDetail.manga.title : ""
+      if (!title) return
+      run("view.browse")
+      browseView.searchEverywhere(title)
+      return
+    }
+    if (id === "manga.migrate") {
+      migrateView.startSingle(mangaDetail.manga)
+      return
+    }
+    if (id === "manga.duplicateMigrate") {
+      var dupe = mangaDetail.dupes[mangaDetail.dupesCursor]
+      mangaDetail.dupes = []
+      migrateView.startWith(dupe, mangaDetail.manga)
+      return
+    }
+    if (id === "nextChapters.upNext") {
+      nextChapters.openUpNext()
+      return
+    }
+    if (id.indexOf("nextChapters.") === 0) {
+      nextChapters.run(id)
+      return
+    }
+    if (id === "migrate.batch") {
+      migrateView.startBatch()
+      return
+    }
+    if (id === "check.migrate") {
+      migrateView.startList(checkView.migrateList())
+      return
+    }
+    if (id.indexOf("migrate.") === 0) {
+      migrateView.run(id)
+      return
+    }
+    if (id.indexOf("manga.") === 0) {
+      mangaDetail.run(id)
+      return
+    }
+    if (id.indexOf("downloads.") === 0) {
+      downloadsView.run(id)
+      return
+    }
+    if (id.indexOf("reader.") === 0) {
+      reader.run(id)
+      return
+    }
+    if (id.indexOf("readingCard.") === 0) {
+      readingCard.run(id)
+      return
+    }
+    if (id.indexOf("stats.") === 0) {
+      stats.run(id)
+      return
+    }
+    if (id === "history.clearSearch" && !historyView.query) {
+      run("window.quit")
+      return
+    }
+    if (id.indexOf("history.") === 0) {
+      historyView.run(id)
+      return
+    }
+    if (id.indexOf("setup.") === 0) {
+      setupView.run(id)
+      return
+    }
+    if (id.indexOf("check.") === 0) {
+      checkView.run(id)
+      return
+    }
+    if (id === "upcoming.back") {
+      run("view.updates")
+      return
+    }
+    if (id.indexOf("upcoming.") === 0) {
+      upcomingView.run(id)
+      return
+    }
+    if (id === "updates.clearSelection" && !updatesView.selected.length) {
+      run("window.quit")
+      return
+    }
+    if (id.indexOf("updates.") === 0) {
+      updatesView.run(id)
+      return
+    }
+    if (id === "sync.undo") {
+      // Core keeps the file in its own data folder and names it.
+      restoreView.openPreSync()
+      return
+    }
+    if (id.indexOf("sync.") === 0) {
+      syncView.run(id)
+      return
+    }
+    if (id.indexOf("restore.") === 0) {
+      restoreView.run(id)
+      return
+    }
+    switch (id) {
+      // Its row in Settings shows the outcome.
+      case "backup.create":
+        view = "settings"
+        settingsCursor = Settings.cursorOf(Settings.ROWS.filter(function(r) { return r.command === id })[0], Storage.ACTIONS.length)
+        settingsView.createBackup()
+        break
+      case "mode.incognito":
+      case "mode.downloadedOnly":
+        var mode = Settings.toggle(id.slice(5), settingsState.values)
+        saveSetting(mode.row, mode.value)
+        break
+      case "palette.open":
+        paletteOpen = true
+        palette.open()
+        break
+      case "palette.close":
+        closePalette()
+        break
+      case "palette.up":
+      case "palette.down":
+        palette.cursor = Commands.moveCursor(palette.cursor, id === "palette.up" ? -1 : 1, palette.rows.length)
+        break
+      case "palette.run":
+        var row = palette.currentRow()
+        closePalette()
+        if (row) run(row.id)
+        break
+      case "settings.up":
+      case "settings.down":
+        settingsCursor = Commands.moveCursor(settingsCursor, id === "settings.up" ? -1 : 1, settingsView.trackerStart + settingsView.trackers.list.length)
+        break
+      case "settings.activate":
+        // The rows, the cache clear, the data actions, the tracker rows, then the logins (Settings.target).
+        var srow = Settings.target(settingsCursor, Storage.ACTIONS.length)
+        if (srow.cache) {
+          settingsView.clearCache()
+          break
+        }
+        if ("login" in srow) {
+          settingsView.startLogin(srow.login)
+          break
+        }
+        if ("action" in srow) {
+          settingsView.runAction(srow.action)
+          break
+        }
+        srow = srow.row
+        var act = Settings.activate(srow, settingsState.values[srow.key], root.connection.categories)
+        if ("run" in act) {
+          run(act.run)
+        } else if ("save" in act) {
+          saveSetting(srow, act.save)
+        } else {
+          settingsView.editStart = act.edit
+          settingsEditing = true
+        }
+        break
+      case "settings.commit":
+        var erow = Settings.target(settingsCursor, Storage.ACTIONS.length).row
+        var done = Settings.commit(erow, settingsView.editValue, Quickshell.env("HOME"), settingsState.values)
+        if ("error" in done) {
+          settingsError = done.error
+        } else if ("folder" in done) {
+          folderCheck.check(erow, done.folder)
+        } else {
+          endEdit()
+          saveSetting(erow, done.save)
+        }
+        break
+      case "settings.cancel":
+        endEdit()
+        break
+      case "library.reload":
+        fetchLibrary()
+        libraryView.reload()
+        updatesView.load()
+        loadSettings()
+        settingsView.reload()
+        if (view === "check") checkView.load()
+        if (view === "upcoming") upcomingView.load()
+        configFile.reload()
+        break
+      case "window.fullscreen":
+        // xdg-shell's own fullscreen request, so the compositor acts on
+        // this window and no other.
+        window.fullscreen = !window.fullscreen
+        break
+      case "window.quit":
+        reader.quit()
+        break
+      case "window.restart":
+        // The new window starts once this process is gone, after the quit
+        // path's saves.
+        if (restarting) break
+        restarting = true
+        Quickshell.execDetached(Restart.relaunchCommand(Quickshell.processId, root.windowDir + "/miharchy"))
+        reader.quit()
+        break
+    }
+  }
+
+  // Mihon's keep screen on: the compositor's idle inhibit holds hypridle
+  // off while the reader shows and the window is visible.
+  IdleInhibitor {
+    id: idleInhibitor
+    window: window
+    enabled: reader.open && root.settingsState.values.keepScreenOn
+  }
+
+  FloatingWindow {
+    id: window
+    title: "Miharchy"
+    color: theme.background
+    implicitWidth: 1280
+    implicitHeight: 800
+    minimumSize: Qt.size(560, 360)
+
+    onVisibleChanged: if (!visible) reader.quit()
+
+    FocusScope {
+      id: keyRoot
+      anchors.fill: parent
+      focus: true
+
+      Keys.onPressed: function(event) {
+        root.handleKey(event)
+        event.accepted = true
+      }
+
+      Row {
+        id: tabs
+        x: theme.fontSize * 2
+        height: theme.fontSize * 3.5
+        spacing: theme.fontSize * 2
+
+        Repeater {
+          model: Model.VIEWS
+
+          Item {
+            id: tab
+            required property var modelData
+            readonly property bool current: modelData.id === root.view
+            width: label.implicitWidth
+            height: tabs.height
+
+            Text {
+              id: label
+              anchors.verticalCenter: parent.verticalCenter
+              // Styled for the key's color; Model.VIEWS is constant text.
+              textFormat: Text.StyledText
+              text: "<font color='" + theme.muted + "'>" + tab.modelData.key + "</font> " + tab.modelData.title
+              color: tab.current ? theme.foreground : theme.muted
+              font.family: theme.fontFamily
+              font.pixelSize: theme.fontSize
+            }
+
+            Rectangle {
+              anchors.bottom: parent.bottom
+              anchors.bottomMargin: theme.fontSize * 0.6
+              width: parent.width
+              height: 2
+              color: theme.accent
+              visible: tab.current
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              cursorShape: Qt.PointingHandCursor
+              onClicked: root.handleKey({ key: tab.modelData.key.charCodeAt(0), text: tab.modelData.key, modifiers: 0 })
+            }
+          }
+        }
+      }
+
+      Item {
+        anchors.top: tabs.bottom
+        anchors.bottom: status.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+
+        LibraryView {
+          id: libraryView
+          anchors.fill: parent
+          visible: root.view === "library" && screen === "grid"
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          connection: root.connection
+          downloadedOnly: root.downloadedOnly
+          categoriesHint: categoriesView.hint
+          queue: downloadsView.queue.items
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
+          onDownloads: function(reply) { downloadsView.apply(reply) }
+          onEdited: root.fetchLibrary()
+          onRead: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
+          onDownloadMenu: function(set) { nextChapters.openFor(set) }
+          onCheck: function(categories, done) { done(updatesView.check(categories)) }
+          onQuit: root.run("window.quit")
+        }
+
+        CategoriesView {
+          id: categoriesView
+          anchors.fill: parent
+          visible: root.view === "library" && libraryView.screen === "categories"
+          theme: theme
+          config: root.config
+          categories: root.connection.categories
+          manga: root.connection.manga
+          loading: root.connection.state === "loading"
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          onEdited: if (config) root.fetchLibrary()
+        }
+
+        SettingsView {
+          id: settingsView
+          anchors.fill: parent
+          visible: root.view === "settings"
+          theme: theme
+          config: root.settingsConfig()
+          configPath: root.configPath
+          unapplied: root.settingsState.unapplied || []
+          refusal: root.settingsRefusal
+          moveNote: DownloadsMove.note(root.downloadsMove)
+          moveFailed: !!root.downloadsMove && root.downloadsMove.state === "failed"
+          values: root.settingsState.values
+          categories: root.connection.categories
+          cursor: root.settingsCursor
+          editing: root.settingsEditing
+          problem: Model.problem(root.settingsState, root.configPath)
+          editError: root.settingsError
+          health: syncView.health
+          onHealthWanted: syncView.refreshHealth()
+          checkCount: checkView.countText
+          onCheckWanted: checkView.load()
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onPicked: function(index) { root.settingsCursor = index }
+          onEditEnded: keyRoot.forceActiveFocus()
+        }
+
+        ExtensionsView {
+          id: extensionsView
+          anchors.fill: parent
+          visible: root.view === "browse" && browseView.screen === "extensions"
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          active: visible
+          showNsfw: root.settingsState.values.showNsfw
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          onOpenSettings: function(source) { browseView.openPanel("preferences", source) }
+        }
+
+        // Over the extensions, it shows only its settings panel there.
+        BrowseView {
+          id: browseView
+          anchors.fill: parent
+          visible: root.view === "browse" && (screen !== "extensions" || panel !== null)
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          active: root.view === "browse"
+          showNsfw: root.settingsState.values.showNsfw
+          localFolder: root.localFolder
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, true) }
+        }
+
+        HistoryView {
+          id: historyView
+          anchors.fill: parent
+          visible: root.view === "history"
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          // Off while the reader shows, so closing it reloads what it read.
+          active: root.view === "history" && !reader.open
+          onResume: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+        }
+
+        UpdatesView {
+          id: updatesView
+          anchors.fill: parent
+          visible: root.view === "updates"
+          downloadedOnly: root.downloadedOnly
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          active: visible
+          queue: downloadsView.queue.items
+          categories: root.connection.categories
+          onRead: function(manga, chapters, chapterId, peek) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, peek) }
+          onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
+          onDownloads: function(reply) { downloadsView.apply(reply) }
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+        }
+
+        SetupView {
+          id: setupView
+          anchors.fill: parent
+          visible: root.view === "setup"
+          theme: theme
+          config: root.config
+          suwayomiConfigPath: root.suwayomiConfigPath
+          coreConfigPath: root.configPath
+          home: Quickshell.env("HOME")
+          windowDir: root.windowDir
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          offers: Setup.offersOnStart({ MIHARCHY_PEEK: Quickshell.env("MIHARCHY_PEEK"), MIHARCHY_OPEN_CHAPTER: Quickshell.env("MIHARCHY_OPEN_CHAPTER"), MIHARCHY_OPEN_VIEW: Quickshell.env("MIHARCHY_OPEN_VIEW") })
+          onNeeded: if (root.view === "library") root.view = "setup"
+          onWrote: {
+            configFile.reload()
+          }
+          onMoved: {
+            root.fetchLibrary()
+            libraryView.reload()
+            root.loadSettings()
+          }
+          onEditEnded: keyRoot.forceActiveFocus()
+        }
+
+        LibraryCheckView {
+          id: checkView
+          anchors.fill: parent
+          visible: root.view === "check"
+          active: visible
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onMergeChosen: function(job) { migrateView.startWith(job.old, job.kept) }
+        }
+
+        UpcomingView {
+          id: upcomingView
+          anchors.fill: parent
+          visible: root.view === "upcoming"
+          // Off under the manga detail, so closing it shows a changed interval.
+          active: visible && !mangaDetail.open
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          visible: Model.viewIndex(root.view) !== -1 && ["library", "updates", "history", "settings", "browse"].indexOf(root.view) === -1
+          text: visible ? Model.VIEWS[Model.viewIndex(root.view)].title + " comes in a later version" : ""
+          color: theme.muted
+          font.family: theme.fontFamily
+          font.pixelSize: theme.fontSize
+        }
+
+        MangaDetail {
+          id: mangaDetail
+          anchors.fill: parent
+          theme: theme
+          config: root.config
+          downloadedOnly: root.downloadedOnly
+          configPath: root.configPath
+          categories: root.connection.categories
+          onCategorized: if (config) root.fetchLibrary()
+          onCoverSet: if (config) root.fetchLibrary()
+          pageFolder: root.settingsState.values.pageFolder || ""
+          onLibraryChanged: function(mangaId, inLibrary) {
+            browseView.markInLibrary(mangaId, inLibrary)
+            if (inLibrary) root.addedToLibrary(mangaId)
+            else root.fetchLibrary()
+          }
+          queue: downloadsView.queue.items
+          onDownloads: function(reply) { downloadsView.apply(reply) }
+          libraryManga: root.connection.manga
+          onRead: function(chapters, chapterId) { reader.start(mangaDetail.manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+          onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          skipFiltered: root.settingsState.values.skipFiltered
+        }
+
+        // Under the tracking panel: a click outside it never reaches a chapter.
+        MouseArea {
+          anchors.fill: parent
+          visible: trackPanel.open
+        }
+
+        TrackPanel {
+          id: trackPanel
+          anchors.top: parent.top
+          anchors.right: parent.right
+          anchors.margins: theme.fontSize * 2
+          width: Math.min(parent.width - theme.fontSize * 4, theme.fontSize * 52)
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          active: mangaDetail.open
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          onChaptersChanged: mangaDetail.reload()
+        }
+
+        MigrateView {
+          id: migrateView
+          anchors.fill: parent
+          theme: theme
+          config: root.config
+          configPath: root.configPath
+          showNsfw: root.settingsState.values.showNsfw
+          categories: root.connection.categories
+          pinned: Browse.pinned(browseView.prefs)
+          onKey: function(event) { event.accepted = root.handleKey(event) }
+          onEditEnded: keyRoot.forceActiveFocus()
+          onLibraryChanged: {
+            root.fetchLibrary()
+            if (checkView.active) checkView.load()
+          }
+          onMigrated: function(mangaId) { mangaDetail.openManga(mangaId, false) }
+        }
+      }
+
+      Item {
+        id: status
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: theme.fontSize * 2
+        anchors.rightMargin: theme.fontSize * 2
+        // A hint wider than the space beside the connection state wraps,
+        // and the bar grows up to hold it.
+        height: Math.max(theme.fontSize * 2.5, hintBar.height + theme.fontSize)
+
+        Text {
+          id: connectionText
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          // The modes on follow, in the accent color, as Mihon's banners.
+          // Styled for that color; the states and Settings.modes are constant text.
+          textFormat: Text.StyledText
+          text: [({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.connection.state]].concat(Settings.modes(root.settingsState.values).map(function(m) { return "<font color='" + theme.accent + "'>" + m + "</font>" })).join("&nbsp;&nbsp;&nbsp;")
+          readonly property string barState: root.connection.state
+          color: barState === "ok" || barState === "loading" ? theme.muted : theme.urgent
+          font.family: theme.fontFamily
+          font.pixelSize: theme.fontSmall
+        }
+
+        HintBar {
+          id: hintBar
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          text: root.overlay.hint
+          // An edit field's or a consent's hint names fixed keys.
+          scope: root.keyProblems === null || root.overlay.editing || setupView.confirming ? "" : root.overlay.scope
+          maxWidth: parent.width - connectionText.width - theme.fontSize * 2 - (codeHint.visible ? codeHint.width + theme.fontSize * 2 : 0)
+          theme: theme
+          onKey: function(event) { root.handleKey(event) }
+        }
+
+        HintBar {
+          id: codeHint
+          anchors.left: connectionText.right
+          anchors.leftMargin: theme.fontSize * 2
+          anchors.verticalCenter: parent.verticalCenter
+          visible: root.code.changed
+          text: root.code.changed ? "new version   Q restart" : ""
+          scope: root.overlay.scope
+          color: theme.accent
+          theme: theme
+          onKey: function(event) { root.handleKey(event) }
+        }
+      }
+
+      ReaderView {
+        id: reader
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        configPath: root.configPath
+        downloadsOff: false
+        values: root.settingsState.values
+        onKey: function(event) { event.accepted = root.handleKey(event) }
+        onEditEnded: keyRoot.forceActiveFocus()
+        onSetting: function(row, value) { root.saveSetting(row, value) }
+        onClosed: function(chapterId) {
+          mangaDetail.reread(chapterId)
+          updatesView.load()
+          root.fetchLibrary()
+        }
+        onDeleted: mangaDetail.reload()
+        onCaughtUpOn: function(mangaId) { root.lookUpNext(mangaId) }
+        onNextManga: root.peek(true)
+      }
+
+      DownloadsView {
+        id: downloadsView
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        configPath: root.configPath
+        flareOn: root.settingsState.values.flareSolverrEnabled === true
+        lastRun: nextChapters.lastRun
+        onLeftQueue: function(items) {
+          mangaDetail.downloadsLeft(items)
+          updatesView.load()
+        }
+        onKey: function(event) { root.handleKey(event) }
+      }
+
+      NextChaptersMenu {
+        id: nextChapters
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        queueItems: downloadsView.queue.items
+        onDownloads: function(reply) { downloadsView.apply(reply) }
+        onQueued: {
+          downloadsView.cursor = -1
+          downloadsView.run("downloads.open")
+        }
+        onKey: function(event) { event.accepted = root.handleKey(event) }
+        onEditEnded: keyRoot.forceActiveFocus()
+      }
+
+      SyncView {
+        id: syncView
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        onSynced: root.reloadAfterImport()
+        onKey: function(event) { root.handleKey(event) }
+      }
+
+      RestoreView {
+        id: restoreView
+        anchors.fill: parent
+        theme: theme
+        folder: root.settingsState.values.syncFolder
+        config: root.config
+        onKey: function(event) { event.accepted = root.handleKey(event) }
+        onEditEnded: keyRoot.forceActiveFocus()
+        onRestored: root.reloadAfterImport()
+      }
+
+      StatsView {
+        id: stats
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        configPath: root.configPath
+        onKey: function(event) { root.handleKey(event) }
+      }
+
+      ReadingCard {
+        id: readingCard
+        anchors.fill: parent
+        theme: theme
+        config: root.config
+        configPath: root.configPath
+        folder: root.settingsState.values.pageFolder || ""
+        onKey: function(event) { root.handleKey(event) }
+      }
+
+      // Mihon's snackbar after a mark read, kept until answered.
+      Rectangle {
+        anchors.bottom: status.top
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: askText.implicitWidth + theme.fontSize * 3
+        height: askText.implicitHeight + theme.fontSize * 1.5
+        visible: root.trackAsk !== null
+        color: theme.panel
+        border.width: 1
+        border.color: theme.panelBorder
+
+        Text {
+          id: askText
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          text: root.trackAsk ? Chapters.trackAskText(root.trackAsk) : ""
+          color: theme.foreground
+          font.family: theme.fontFamily
+          font.pixelSize: theme.fontSize
+        }
+      }
+
+      CommandPalette {
+        id: palette
+        anchors.fill: parent
+        visible: root.paletteOpen
+        theme: theme
+        onKey: function(event) { event.accepted = root.handleKey(event) }
+      }
+    }
+  }
+}

@@ -22,7 +22,7 @@ function copy(o, changes) {
 }
 
 function failed(reply) {
-  return { state: reply.state, message: reply.message, flare: reply.kind === "cloudflare" }
+  return { state: reply.state, message: reply.message, kind: reply.kind || "" }
 }
 
 // A sources reply -> { state, message, sources: [{ id, name, lang, icon,
@@ -46,7 +46,9 @@ function sources(reply, config, showNsfw, allLanguages) {
         icon: Model.coverUrl(config, n.iconUrl),
         warning: String(n.contentWarning || "SAFE"),
         supportsLatest: n.supportsLatest === true,
-        configurable: n.isConfigurable === true
+        configurable: n.isConfigurable === true,
+        // The site Open in WebView opens (#98); "" for the local source.
+        baseUrl: String(n.baseUrl || "")
       }
     })
   list.sort(function(a, b) { return a.name.localeCompare(b.name) })
@@ -177,7 +179,7 @@ function rowIndex(rows, id) {
 }
 
 // listing.state: "idle" | "loading" | "ok" | a failed connection state.
-// page: the last page loaded. flare: the failure is a Cloudflare page.
+// page: the last page loaded. kind: core's error kind of a failure, so Model.problem can name a Cloudflare or WebView source.
 // filters: Widgets.filterChanges of the applied filters;
 // only a search sends them, so only a search keeps them. filterCount: how
 // many filters differ from their defaults, filters.length unless given.
@@ -195,8 +197,41 @@ function listing(source, mode, query, filters, filterCount) {
     hasNext: true,
     state: "idle",
     message: "",
-    flare: false
+    kind: ""
   }
+}
+
+// Open in WebView (#98): Setup's "WebView login" step builds miharchy-webview here, under $HOME.
+var WEBVIEW_HELPER = ".local/share/miharchy/native/miharchy-webview"
+
+// The argv that opens url in miharchy-webview. Its output ends with the
+// helper's exit status on a line of its own, "missing" when it is not built,
+// because Process gives no order between its exit and the end of its output.
+function webviewCommand(url) {
+  return ["/bin/sh", "-c", "h=\"$HOME/" + WEBVIEW_HELPER + "\"\n[ -x \"$h\" ] || { printf '\\nmissing\\n'; exit 0; }\n\"$h\" \"$1\"\nprintf '\\n%s\\n' \"$?\"", "sh", url]
+}
+
+// webviewCommand's output -> { result: { url, userAgent, cookies } } or
+// { message } saying what went wrong.
+function webviewResult(text) {
+  var lines = String(text).replace(/\s+$/, "").split("\n")
+  var code = lines.pop()
+  if (code === "missing") return { message: "Open in WebView needs the WebView helper. Build it with the Setup step \"WebView login\"." }
+  // The helper prints one JSON line on stdout as the window closes; a whole
+  // one counts even if Qt's teardown failed after it.
+  var line = lines.filter(function(l) { return l.charAt(0) === "{" }).pop()
+  try {
+    var r = JSON.parse(line)
+    if (r && typeof r.userAgent === "string" && Array.isArray(r.cookies)) return { result: r }
+  } catch (e) {}
+  if (code !== "0") return { message: "The WebView helper stopped with status " + (/^\d+$/.test(code) ? code : "unknown") + "; no cookies were saved." + (code === "127" ? " Its Qt libraries may be missing: run the Setup step \"WebView login\" again." : "") }
+  return { message: "The WebView helper sent no cookies Miharchy can read." }
+}
+
+// The route that hands a WebView login to miharchy-core: the cookies and
+// the user agent that earned them, for the source's site.
+function setCookiesPayload(source, result) {
+  return { route: "source.setCookies", body: { source: source.id, url: source.baseUrl, userAgent: result.userAgent, cookies: result.cookies } }
 }
 
 // The payload for the next page, or null while a page is in flight, after
@@ -215,10 +250,10 @@ function listingPayload(l) {
 function reduceListing(l, event) {
   switch (event.type) {
     case "request":
-      return copy(l, { state: "loading", message: "", flare: false })
+      return copy(l, { state: "loading", message: "", kind: "" })
     case "retry":
       if (l.state === "idle" || l.state === "loading" || l.state === "ok") return l
-      return copy(l, { state: "idle", message: "", flare: false })
+      return copy(l, { state: "idle", message: "", kind: "" })
     case "reply":
       if (event.reply.state !== "ok") return copy(l, failed(event.reply))
       var r = event.reply.data || {}
@@ -241,7 +276,7 @@ function reduceListing(l, event) {
 // refreshes once after showing the cache. retried, failedAt: see
 // Model.failure().
 function detail(mangaId, fromSource) {
-  return { mangaId: mangaId, fromSource: fromSource === true, step: "read", state: "loading", message: "", flare: false, manga: null, chapters: [], fetched: false, busy: false, libraryError: "", sourceNames: {}, extension: null, retried: "", failedAt: 0 }
+  return { mangaId: mangaId, fromSource: fromSource === true, step: "read", state: "loading", message: "", kind: "", manga: null, chapters: [], fetched: false, busy: false, libraryError: "", sourceNames: {}, extension: null, retried: "", failedAt: 0 }
 }
 
 function detailPayload(d) {
@@ -253,11 +288,24 @@ function titleCase(s) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
+// The local day of a time, "yyyy-mm-dd". A Date's local fields cost a few
+// microseconds each, so a list of thousands of times keeps each local day it
+// met as [from, to) and its name; a UTC day holds at most two local days
+// (more only across a clock change, which then finds its range again).
+var days = {}
+
 function day(ms) {
   var t = Number(ms)
   if (!t) return ""
+  var key = Math.floor(t / 86400000)
+  var known = days[key] || (days[key] = [])
+  for (var i = 0; i < known.length; i++) if (t >= known[i].from && t < known[i].to) return known[i].name
   var d = new Date(t)
-  return d.getFullYear() + "-" + Model.pad(d.getMonth() + 1) + "-" + Model.pad(d.getDate())
+  var name = d.getFullYear() + "-" + Model.pad(d.getMonth() + 1) + "-" + Model.pad(d.getDate())
+  var from = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
+  var to = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()
+  if (from <= t && t < to) known.push({ from: from, to: to, name: name })
+  return name
 }
 
 // Mihon has no layout field, so the layout comes from what sources say.
@@ -308,6 +356,9 @@ function toManga(config, n, names) {
     longStrip: longStrip(n.genre || [], source),
     // "" until m picks one in the reader.
     readingMode: meta["miharchy.readingMode"] || "",
+    // #440: as stored, negative is the user's own days; 0 not calculated yet. nextUpdate in ms, 0 when unknown.
+    fetchInterval: Number(n.fetchInterval) || 0,
+    nextUpdate: Number(n.nextUpdate) || 0,
     // Mihon's notes, Markdown; the sync helper carries them to and from backups.
     notes: meta[NOTES_META] || ""
   }
@@ -341,7 +392,7 @@ function toChapters(nodes) {
 function reduceDetail(d, event) {
   switch (event.type) {
     case "refresh":
-      return copy(d, { step: "fetch", state: "loading", message: "", flare: false, retried: Model.failure(d), failedAt: 0 })
+      return copy(d, { step: "fetch", state: "loading", message: "", kind: "", retried: Model.failure(d), failedAt: 0 })
     case "reread":
       return copy(d, { step: "read", fetched: true })
     case "reply":
@@ -403,6 +454,51 @@ function libraryPayload(d) {
   return { route: "manga.update", body: { ids: [d.mangaId], inLibrary: !d.manga.inLibrary } }
 }
 
+// A typed image path -> { payload } that sets it as the manga's cover
+// (#437), or { error }. "~" means home; core reads the file and refuses
+// one that is no image.
+function setCoverPayload(d, text, home) {
+  var path = String(text).trim().replace(/^~(?=\/|$)/, home)
+  if (path.charAt(0) !== "/") return { error: "Enter the absolute path of an image, such as ~/Pictures/cover.png." }
+  return { payload: { route: "manga.setCover", body: { id: d.mangaId, path: path } } }
+}
+
+// The last ms of the local day of ms, as core's FetchInterval.window ends it.
+function endOfDay(ms) {
+  var d = new Date(ms)
+  d.setHours(24, 0, 0, 0)
+  return d.getTime() - 1
+}
+
+// The release period line (#440): "" unless the skip setting is on and the
+// manga is in the library.
+function releaseLabel(m, on) {
+  if (!on || !m || !m.inLibrary) return ""
+  var every = m.fetchInterval < 0 ? "every " + -m.fetchInterval + " days, set by you" : m.fetchInterval > 0 ? "every " + m.fetchInterval + " days" : "automatic"
+  var d = new Date(m.nextUpdate)
+  var next = m.nextUpdate ? "Next update expected " + d.getFullYear() + "-" + Model.pad(d.getMonth() + 1) + "-" + Model.pad(d.getDate()) : "No next update yet"
+  return next + "   " + every
+}
+
+// The release period setting is on unless its meta says false, as core reads it.
+var RELEASE_META = "miharchy.excludeOutsideReleasePeriod"
+function releaseOn(metas) {
+  return !(metas || []).some(function(m) { return m.key === RELEASE_META && m.value === "false" })
+}
+
+// The interval field's text -> { payload } or { error }: 0 is automatic.
+function intervalPayload(d, text) {
+  var t = String(text).trim()
+  var days = /^\d+$/.test(t) ? Number(t) : -1
+  if (days < 0 || days > 28) return { error: "Type 0 for automatic, or 1 to 28 days." }
+  return { payload: { route: "manga.update", body: { ids: [d.mangaId], fetchInterval: days } } }
+}
+
+// Back to the source's cover.
+function resetCoverPayload(d) {
+  return { route: "manga.resetCover", body: { id: d.mangaId } }
+}
+
 // Whether the manga is in the library after libraryPayload's ok reply.
 function libraryReply(reply) {
   return reply.data.mangas[0].inLibrary === true
@@ -454,9 +550,7 @@ function gridChanges(shown, items) {
 // { title, detail } for a listing or detail that failed or came back empty,
 // else null. localFolder: where the local source reads, for its how-to.
 function notice(s, configPath, localFolder) {
-  // ponytail: core has no FlareSolverr fallback until #361.
-  var flare = { title: "This source sits behind Cloudflare", detail: "miharchy-core cannot pass Cloudflare yet (#361)." }
-  var p = Model.again(s.flare ? flare : Model.problem(s, configPath), s)
+  var p = Model.again(Model.problem(s, configPath), s)
   if (p) return p
   if (s.state === "ok" && s.items && s.items.length === 0 && s.mode !== "search" && s.source && s.source.id === LOCAL_SOURCE) {
     return { title: "No local manga", detail: "Put a folder per manga in " + localFolder + ", holding a folder of images or a .cbz per chapter. Then press p. Settings sets the folder." }
@@ -467,6 +561,10 @@ function notice(s, configPath, localFolder) {
 
 if (typeof module !== "undefined") {
   module.exports = {
+    WEBVIEW_HELPER: WEBVIEW_HELPER,
+    webviewCommand: webviewCommand,
+    webviewResult: webviewResult,
+    setCookiesPayload: setCookiesPayload,
     gridChanges: gridChanges,
     toChapters: toChapters,
     nearEnd: nearEnd,
@@ -491,10 +589,17 @@ if (typeof module !== "undefined") {
     reduceDetail: reduceDetail,
     sourceHelp: sourceHelp,
     libraryPayload: libraryPayload,
+    setCoverPayload: setCoverPayload,
+    resetCoverPayload: resetCoverPayload,
     duplicates: duplicates,
     categoryPayload: categoryPayload,
     markInLibrary: markInLibrary,
     notice: notice,
-    notesMarkdown: notesMarkdown
+    notesMarkdown: notesMarkdown,
+    endOfDay: endOfDay,
+    releaseLabel: releaseLabel,
+    releaseOn: releaseOn,
+    RELEASE_META: RELEASE_META,
+    intervalPayload: intervalPayload
   }
 }

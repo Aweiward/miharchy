@@ -2,7 +2,7 @@
 // app/src/main/java/eu/kanade/tachiyomi/data/track/myanimelist/MyAnimeListApi.kt and MyAnimeListUtils.kt
 // Licensed under Apache-2.0. Changes: okhttp3 HttpUrl instead of Android Uri; the PKCE verifier lives in the
 // instance and stays the same until the login ends (core asks for the login address on every tracker.list);
-// Suwayomi's registered client, whose redirect leaves the callback in the address bar.
+// Miharchy's own registered client, which redirects to Miharchy's GitHub Pages callback page.
 
 package eu.kanade.tachiyomi.data.track.myanimelist
 
@@ -47,6 +47,7 @@ class MyAnimeListApi(
             .addQueryParameter("client_id", CLIENT_ID)
             .addQueryParameter("code_challenge", verifier)
             .addQueryParameter("response_type", "code")
+            .addQueryParameter("redirect_uri", REDIRECT_URI)
             .build()
             .toString()
     }
@@ -65,6 +66,7 @@ class MyAnimeListApi(
                 .add("code", authCode)
                 .add("code_verifier", verifier)
                 .add("grant_type", "authorization_code")
+                .add("redirect_uri", REDIRECT_URI)
                 .build()
             client.newCall(POST("$BASE_OAUTH_URL/token", body = formBody))
                 .awaitSuccess()
@@ -271,9 +273,8 @@ class MyAnimeListApi(
     }
 
     companion object {
-        // Suwayomi's registered client (Suwayomi-Server's MyAnimeListApi), whose redirect leaves the callback in the address bar.
-        // It sends no redirect_uri, so neither does this.
-        private const val CLIENT_ID = "3fda277931a4f9bc01fa4a715ce8b91d"
+        private const val CLIENT_ID = "edf09f14507836cb0e40027c446629fb"
+        private const val REDIRECT_URI = "https://aweiward.github.io/miharchy/oauth-callback.html"
 
         private const val BASE_OAUTH_URL = "https://myanimelist.net/v1/oauth2"
         private const val BASE_API_URL = "https://api.myanimelist.net/v2"

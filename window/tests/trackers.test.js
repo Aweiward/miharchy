@@ -61,7 +61,21 @@ test("the pasted address must carry the key the provider answers with", () => {
   }
 });
 
-const pasting = () => T.reduce(T.reduce(T.reduce(T.begin(listed(), 1), { type: "sent" }), { type: "link", reply: ok({ trackers: nodes }) }), { type: "commit", text: "" });
+const linked = (i) => T.reduce(T.reduce(T.begin(listed(), i), { type: "sent" }), { type: "link", reply: ok({ trackers: nodes }) });
+const pasting = () => T.reduce(linked(1), { type: "commit", text: "https://tracker.example/tracker-oauth" });
+
+// Kevin's bug: Enter with nothing pasted showed "That address has no code="
+// in place of the instructions.
+test("an empty Enter in the address field keeps the field and its instructions", () => {
+  const s = linked(0);
+  for (const text of ["", "  \n"]) {
+    const after = T.reduce(s, { type: "commit", text });
+    assert.equal(after, s, JSON.stringify(text));
+    assert.equal(T.editing(after), true);
+    assert.equal(T.loginPayload(after), null, "nothing goes to the server");
+    assert.match(T.note(after), /^Allow access in the browser/);
+  }
+});
 
 test("a bad paste stays in the field with the reason; a good one goes to the server whole", () => {
   let s = pasting();
@@ -167,7 +181,11 @@ const panelReply = (records, trackers) => {
   assert.deepEqual(sent, [{ route: "tracker.list" }, { route: "track.list", body: { mangaIds: [5] } }]);
   return out;
 };
-const open = (records, trackers) => T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records, trackers) }).panel;
+// The trackers answer the refresh with the stored tracks unchanged.
+const open = (records, trackers) => {
+  const r = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records, trackers) });
+  return r.payload ? T.act(r.panel, { type: "refreshed", reply: ok({ tracks: records, failed: [] }) }).panel : r.panel;
+};
 const run = (p, event) => T.act(p, event);
 const onRow = (p, name) => run(p, { type: "move", delta: p.rows.findIndex((r) => r.tracker.name === name) - p.cursor }).panel;
 
@@ -323,4 +341,101 @@ test("a panel load that fails carries the connection state", () => {
   const p = T.act(T.panel(5, "x"), { type: "loaded", reply: M.coreReply(401, JSON.stringify({ error: { kind: "unauthorized" } })) }).panel;
   assert.equal(p.state, "unauthorized");
   assert.ok(M.problem(p, "c"));
+});
+
+test("opening the panel refreshes each logged-in track and shows the tracker's values", () => {
+  const records = [record(), record({ id: 40, trackerId: 1, lastChapterRead: 3 })];
+  const r = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records) });
+  assert.deepEqual(r.payload, { route: "track.refresh", body: { mangaIds: [5] } });
+  assert.equal(r.panel.refreshing, true);
+  assert.equal(T.summary(r.panel.rows[1]), "Reading   12 / 380 chapters   score 8", "the stored track shows meanwhile");
+  assert.equal(run(onRow(r.panel, "AniList"), { type: "status" }).payload, null, "no write starts during the refresh");
+  // Changed on AniList's website: completed, further on, scored 10.
+  const p = run(r.panel, { type: "refreshed", reply: ok({ tracks: [record({ status: 2, lastChapterRead: 200, displayScore: "10" }), records[1]], failed: [] }) }).panel;
+  assert.equal(p.refreshing, false);
+  assert.equal(p.error, "");
+  assert.equal(T.summary(p.rows[1]), "Completed   200 / 380 chapters   score 10");
+  assert.equal(run(onRow(p, "AniList"), { type: "status" }).panel.mode, "pick", "writes start again");
+  assert.equal(run(p, { type: "refreshed", reply: ok({ tracks: [], failed: [] }) }).panel, p, "a late second reply changes nothing");
+});
+
+test("a panel with no logged-in track sends no refresh", () => {
+  const r = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply([record({ trackerId: 1 })]) });
+  assert.equal(r.payload, null);
+  assert.equal(r.panel.refreshing, false);
+});
+
+test("a failed refresh keeps the stored tracks and says which tracker failed", () => {
+  const records = [record(), record({ id: 41, trackerId: 3, title: "Berserk (Kitsu)" })];
+  const loaded = T.act(T.panel(5, "Berserk"), { type: "loaded", reply: panelReply(records) }).panel;
+  const part = run(loaded, { type: "refreshed", reply: ok({ tracks: [record({ lastChapterRead: 50 }), records[1]], failed: [{ recordId: 41, kind: "network", message: "Kitsu answered HTTP 503." }] }) }).panel;
+  assert.equal(T.summary(part.rows[0]), "Reading   50 / 380 chapters   score 8");
+  assert.equal(part.rows[1].record.read, 12);
+  assert.equal(part.error, "Could not refresh Kitsu: Kitsu answered HTTP 503.");
+  const none = run(loaded, { type: "refreshed", reply: down() }).panel;
+  assert.equal(none.refreshing, false);
+  assert.equal(T.summary(none.rows[0]), "Reading   12 / 380 chapters   score 8");
+  assert.match(none.error, /^Could not refresh from the trackers: /);
+});
+
+// --- enhanced trackers: Komga and Kavita (#439) ---
+
+const komga = (o) => Object.assign({ id: 6, name: "Komga", isLoggedIn: false, authUrl: null, enhanced: true, sourceIds: ["111"], statuses: [{ value: 1, name: "Unread" }, { value: 2, name: "Reading" }, { value: 3, name: "Completed" }], scores: [] }, o);
+const kavita = (o) => Object.assign(komga({ id: 8, name: "Kavita", sourceIds: [] }), o);
+
+test("Settings lists an enhanced tracker once its source is installed, or while it is on", () => {
+  const s = listed(nodes.concat([komga(), kavita()]));
+  assert.equal(at(s, "Komga"), 6);
+  assert.equal(at(s, "Kavita"), -1, "no Kavita source installed");
+  assert.equal(T.status(s, at(s, "Komga")), "off");
+  const on = listed([kavita({ isLoggedIn: true })]);
+  assert.equal(T.status(on, 0), "on", "a tracker that is on stays listed, so it can be turned off");
+});
+
+test("Enter turns an enhanced tracker on with no login field, and off again", () => {
+  let s = T.begin(listed([komga()]), 0);
+  assert.equal(T.editing(s), false);
+  assert.deepEqual(T.loginPayload(s), { route: "tracker.login", body: { trackerId: 6 } });
+  s = T.reduce(s, { type: "sent" });
+  assert.equal(T.status(s, 0), "turning on");
+  s = T.reduce(s, { type: "reply", reply: ok({ tracker: komga({ isLoggedIn: true }) }) });
+  assert.equal(s.login, null);
+  assert.equal(T.status(s, 0), "on");
+  s = T.begin(s, 0);
+  assert.deepEqual(T.loginPayload(s), { route: "tracker.logout", body: { trackerId: 6 } });
+  const failed = T.reduce(T.begin(listed([komga()]), 0), { type: "reply", reply: err("Komga is busy.") });
+  assert.equal(failed.login, null, "a failure opens no password field");
+  assert.equal(T.note(failed), "Could not turn on Komga: Komga is busy.");
+});
+
+const enhancedPanel = (sourceId, records, trackers) => {
+  let out;
+  T.panelLoad((payload, done) => done(payload.route === "tracker.list" ? ok({ trackers }) : ok({ tracks: records })), T.panel(5, "Blame!", sourceId), (r) => { out = r; });
+  return T.act(T.panel(5, "Blame!", sourceId), { type: "loaded", reply: out });
+};
+
+test("the panel shows an enhanced tracker only on a manga of its own source", () => {
+  const trackers = [trackersNode(2, "AniList", true), komga({ isLoggedIn: true }), kavita({ isLoggedIn: true, sourceIds: ["222"] })];
+  assert.deepEqual(enhancedPanel("111", [], trackers).panel.rows.map((r) => r.tracker.name), ["AniList", "Komga"]);
+  assert.deepEqual(enhancedPanel("999", [], trackers).panel.rows.map((r) => r.tracker.name), ["AniList"]);
+  // A track it already holds still shows, as for any tracker.
+  const held = enhancedPanel("999", [record({ id: 50, trackerId: 8, title: "Vagabond" })], trackers).panel;
+  assert.deepEqual(held.rows.map((r) => r.tracker.name), ["AniList", "Kavita"]);
+  const off = enhancedPanel("111", [record({ id: 51, trackerId: 6 })], [komga()]).panel;
+  assert.equal(T.summary(off.rows[0]), "turn it on under Settings to change it");
+  assert.equal(run(off, { type: "search" }).panel.error, "Turn on Komga under Settings first.");
+  assert.equal(T.marksChapters(off), false);
+});
+
+test("Enter on an enhanced tracker binds the manga with no search", () => {
+  const loaded = enhancedPanel("111", [], [komga({ isLoggedIn: true })]);
+  assert.equal(loaded.payload, null, "no track yet, so no refresh");
+  assert.equal(T.marksChapters(loaded.panel), true);
+  const r = run(loaded.panel, { type: "search" });
+  assert.equal(r.panel.mode, "list", "no search field");
+  assert.deepEqual(r.payload, { route: "track.bind", body: { mangaId: 5, trackerId: 6 } });
+  const p = run(r.panel, { type: "written", trackerId: 6, reply: ok({ track: record({ trackerId: 6, status: 2, lastChapterRead: 2, totalChapters: 5, displayScore: "" }) }) }).panel;
+  assert.equal(T.summary(p.rows[0]), "Reading   2 / 5 chapters");
+  const failed = run(r.panel, { type: "written", trackerId: 6, reply: err("Komga: No Komga source is set up for this manga's server.") }).panel;
+  assert.equal(failed.error, "Komga: No Komga source is set up for this manga's server.");
 });

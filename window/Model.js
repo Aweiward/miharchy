@@ -2,7 +2,7 @@
 .import "Downloads.js" as Downloads
 
 // The window's state model: which view shows, and where the server
-// connection stands. Pure, so tests/model.test.js pins it; shell.qml owns
+// connection stands. Pure, so tests/model.test.js pins it; Main.qml owns
 // the I/O and feeds results back through reduce().
 
 var VIEWS = [
@@ -66,6 +66,21 @@ function coverUrl(config, thumbnailUrl) {
   return path === null ? url : config.url + path
 }
 
+// A core cover at the width it is drawn (logical px times the device pixel
+// ratio), as core keeps them: a grid cell gets the 512 px grid file core
+// makes ahead of time; a wider cover comes in 128 px steps up to 1024, so
+// the URL stays the same while the width moves within a step. Before
+// layout gives a width there is nothing to load. A custom cover's URL ends
+// in ?v=<time> (#437), which the width goes before.
+function coverAt(url, width, ratio, gridFile) {
+  var m = /^(.*\/api\/cover\/\d+)(\?v=\d+)?$/.exec(url)
+  if (!m) return url
+  var px = Math.ceil(width * ratio)
+  if (px <= 0) return ""
+  if (gridFile && px <= 512) return "file://" + gridFile
+  return m[1] + "/" + Math.min(1024, Math.ceil(Math.max(px, 512) / 128) * 128) + (m[2] || "")
+}
+
 // QML Image can't send an Authorization header, so ServerImage.qml fetches
 // a server image itself, with the access token: the absolute URL of the
 // server's own images, null for any other host, which gets no token and
@@ -84,11 +99,11 @@ function placeholder(cover, failed) {
 // connection.state: "loading" | "ok" | "no-config" | "down" | "unauthorized" | "error"
 // manga and categories are set only in "ok"; message only in "error".
 function initial() {
-  return { state: "loading", manga: [], categories: [], message: "" }
+  return { state: "loading", manga: [], categories: [], categoryMeta: {}, message: "" }
 }
 
 function conn(state, extra) {
-  var c = { state: state, manga: [], categories: [], message: "" }
+  var c = { state: state, manga: [], categories: [], categoryMeta: {}, message: "" }
   for (var k in extra) c[k] = extra[k]
   return c
 }
@@ -103,7 +118,7 @@ function reduce(connection, event) {
       return conn("no-config")
     case "request":
       // Keep the shown library while a reload is in flight.
-      return conn("loading", connection.state === "ok" ? { manga: connection.manga, categories: connection.categories } : {})
+      return conn("loading", connection.state === "ok" ? { manga: connection.manga, categories: connection.categories, categoryMeta: connection.categoryMeta } : {})
     case "response":
       return fromResponse(event.reply, event.config)
   }
@@ -152,25 +167,27 @@ function sourceLabel(n, names) {
   return name ? name + " (not installed)" : "Unknown source " + n.sourceId
 }
 
+// core's library.list: plain arrays, with chapterCount, trackCount, the
+// tracks and the category ids on each manga.
 function fromResponse(r, config) {
   if (r.state !== "ok") return conn(r.state, { message: r.message })
-  var data = coreLibrary(r.data)
-  var nodes = data.mangas && data.mangas.nodes
+  var data = r.data
+  var nodes = data.mangas
   if (!Array.isArray(nodes)) return conn("error", { message: "The server's reply has no library." })
-  var ids = function(list) { return ((list && list.nodes) || []).map(function(c) { return c.id }) }
   // Timestamps come as LongString; 0 means never.
   var time = function(chapter, field) { return Number(chapter && chapter[field]) || 0 }
   var names = parseNames(data)
   return conn("ok", {
     manga: nodes.map(function(n) {
-      var total = (n.chapters && n.chapters.totalCount) || 0
+      var total = n.chapterCount || 0
       var unread = n.unreadCount || 0
       return {
         id: n.id,
         title: String(n.title || ""),
         // The server fetches a cover through its source, so without one it only fails.
         cover: n.source ? coverUrl(config, n.thumbnailUrl) : "",
-        categories: ids(n.categories),
+        coverFile: n.source && n.coverFile ? String(n.coverFile) : "",
+        categories: n.categories || [],
         source: sourceLabel(n, names),
         lang: n.source ? String(n.source.lang || "") : "",
         unread: unread,
@@ -183,7 +200,9 @@ function fromResponse(r, config) {
         read: Math.max(0, total - unread),
         downloads: n.downloadCount || 0,
         bookmarks: n.bookmarkCount || 0,
-        tracks: (n.trackRecords && n.trackRecords.totalCount) || 0,
+        tracks: n.trackCount || 0,
+        // Each track's tracker and score on Mihon's 10 points (#445).
+        trackers: (n.tracks || []).map(function(t) { return { id: Number(t.trackerId), score: Number(t.score) || 0 } }),
         lastRead: time(n.lastReadChapter, "lastReadAt"),
         latestUpload: time(n.latestUploadedChapter, "uploadDate"),
         // Mihon's last update is when the chapter list last changed.
@@ -191,29 +210,16 @@ function fromResponse(r, config) {
         added: time(n, "inLibraryAt")
       }
     }),
-    categories: ((data.categories && data.categories.nodes) || [])
+    categories: (data.categories || [])
       .filter(function(c) { return c.id !== DEFAULT_CATEGORY })
-      .map(function(c) { return { id: c.id, name: String(c.name), download: c.includeInDownload || "UNSET", update: c.includeInUpdate || "UNSET", keep: Downloads.keepsDownloads(c.meta || []) } })
+      .map(function(c) { return { id: c.id, name: String(c.name), download: c.includeInDownload || "UNSET", update: c.includeInUpdate || "UNSET", keep: Downloads.keepsDownloads(c.meta || []) } }),
+    // { categoryId: { key: value } }, Default's too: each category's meta,
+    // where the Library keeps a category's own sort.
+    categoryMeta: (data.categories || []).reduce(function(all, c) {
+      all[c.id] = (c.meta || []).reduce(function(m, e) { m[e.key] = e.value; return m }, {})
+      return all
+    }, {})
   })
-}
-
-// Core's library.list in the shape fromResponse reads: connections with
-// nodes and totalCount, from core's plain arrays, chapterCount and
-// trackCount.
-function coreLibrary(data) {
-  if (!Array.isArray(data.mangas)) return {}
-  return {
-    categories: { nodes: data.categories || [] },
-    metas: data.metas,
-    mangas: { nodes: data.mangas.map(function(n) {
-      var m = {}
-      for (var k in n) m[k] = n[k]
-      m.chapters = { totalCount: n.chapterCount || 0 }
-      m.trackRecords = { totalCount: n.trackCount || 0 }
-      m.categories = { nodes: (n.categories || []).map(function(id) { return { id: id } }) }
-      return m
-    }) }
-  }
 }
 
 // The Library's category switcher, each entry { id, name, manga }: All, and
@@ -251,9 +257,20 @@ function notice(connection, configPath, shown, narrowed) {
   return null
 }
 
+// What a failure says when core cannot reach the source at all, by core's
+// error kind. FlareSolverr (#361) passes many Cloudflare sites; Open in
+// WebView (W on the source in Browse, #98) passes a challenge or a login by
+// hand. ponytail: core runs no WebView for a source's own scripts, so a
+// webview source loads only if the cookies are enough.
+var BLOCKED = {
+  cloudflare: { title: "This source sits behind Cloudflare", detail: "Press W on the source in Browse to pass the challenge in a WebView, or turn FlareSolverr on in Setup or Settings." },
+  webview: { title: "This source needs a WebView", detail: "Press W on the source in Browse to open it in a WebView and log in. miharchy-core runs no WebView of its own, so some sources still cannot load." }
+}
+
 // { title, detail } for a failed connection, null for "loading" and "ok".
-// Any { state, message } works, so other views reuse it.
+// Any { state, message, kind? } works, so other views reuse it.
 function problem(connection, configPath) {
+  if (connection.state === "error" && BLOCKED[connection.kind]) return BLOCKED[connection.kind]
   switch (connection.state) {
     case "no-config":
       return { title: "No miharchy-core config", detail: configPath + " is missing or invalid. Open Miharchy: its Setup builds and starts miharchy-core, which creates it." }
@@ -317,6 +334,12 @@ function viewIndex(id) {
 // brings no other manga in, so a search that narrows stays in place.
 function listChanges(shown, items, key) {
   key = key || function(x) { return x.id }
+  // The first fill: nothing to compare.
+  if (!shown.length) return { reset: true }
+  // A list that grew at its end, as a first screen of rows does when the rest comes: the new rows are one insert.
+  // The check is linear; the general plan below is not.
+  if (items.length > shown.length && shown.every(function(x, i) { return key(x) === key(items[i]) && JSON.stringify(x) === JSON.stringify(items[i]) })
+      && new Set(items.map(key)).size === items.length) return { reset: false, ops: [["insert", shown.length, items.slice(shown.length)]] }
   var at = new Map()
   items.forEach(function(x, i) { at.set(key(x), i) })
   var keys = shown.map(key)
@@ -393,6 +416,7 @@ if (typeof module !== "undefined") {
     parseCoreConfig: parseCoreConfig,
     coreReply: coreReply,
     VIEWS: VIEWS,
+    ALL: ALL,
     SOURCE_NAMES_META: SOURCE_NAMES_META,
     libraryPayload: libraryPayload,
     parseNames: parseNames,
@@ -400,6 +424,7 @@ if (typeof module !== "undefined") {
     placeholder: placeholder,
     coverUrl: coverUrl,
     serverImageUrl: serverImageUrl,
+    coverAt: coverAt,
     initial: initial,
     reduce: reduce,
     switcher: switcher,

@@ -91,8 +91,8 @@ class MangaBakaTrackerTest {
             synchronized(seen) { seen += "${ex.requestMethod} $path" }
             if (path == "/auth/oauth2/token") {
                 val f = form(body)
-                if (f["grant_type"] != "authorization_code" || f["code"] != code || f["client_id"] != "XPHAGXckIvAkFyoJqgqDbRcaKdQgUTMK" ||
-                    f["redirect_uri"] != "https://suwayomi.org/tracker-oauth" || f["code_challenge_method"] != "S256" ||
+                if (f["grant_type"] != "authorization_code" || f["code"] != code || f["client_id"] != "JWVMjOclRinmMgufPqzqmfbvqqKMapfg" ||
+                    f["redirect_uri"] != "https://aweiward.github.io/miharchy/oauth-callback.html" || f["code_challenge_method"] != "S256" ||
                     f["scope"] != "library.read library.write offline_access openid") return@Site null
                 synchronized(verifiers) { verifiers += f["code_verifier"]!! }
                 // The verifier must hash to the challenge of the address the user opened.
@@ -127,16 +127,16 @@ class MangaBakaTrackerTest {
                 val a = first.toHttpUrl()
                 assertEquals("mangabaka.org", a.host)
                 assertEquals(
-                    listOf("XPHAGXckIvAkFyoJqgqDbRcaKdQgUTMK", "S256", "code", "library.read library.write offline_access openid", "https://suwayomi.org/tracker-oauth"),
+                    listOf("JWVMjOclRinmMgufPqzqmfbvqqKMapfg", "S256", "code", "library.read library.write offline_access openid", "https://aweiward.github.io/miharchy/oauth-callback.html"),
                     listOf("client_id", "code_challenge_method", "response_type", "scope", "redirect_uri").map { a.queryParameter(it) },
                 )
                 challenge = a.queryParameter("code_challenge")!!
 
                 // A callback without a code does nothing; the address stays the same.
-                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://suwayomi.org/tracker-oauth")).kind)
+                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html")).kind)
                 assertEquals(first, authUrl())
                 // A refused code ends that login: the next address has a new challenge.
-                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://suwayomi.org/tracker-oauth?code=wrong-$code")).kind)
+                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html?code=wrong-$code")).kind)
                 assertEquals(0, db.run { c -> c.query("SELECT count(*) FROM tracker_pref WHERE key IN ('token', 'password') AND value <> ''") { it.getInt(1) }.single() })
                 val second = authUrl()
                 assertNotEquals(first, second)
@@ -144,7 +144,7 @@ class MangaBakaTrackerTest {
                 val b = second.toHttpUrl()
                 challenge = b.queryParameter("code_challenge")!!
 
-                val login = call("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://suwayomi.org/tracker-oauth?code=$code"))["tracker"]!!.jsonObject
+                val login = call("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html?code=$code"))["tracker"]!!.jsonObject
                 assertTrue(login["isLoggedIn"]!!.jsonPrimitive.content.toBoolean())
                 assertEquals(JsonNull, login["authUrl"])
                 // The OAuth object, the fixed user name, the score step and the display name are stored.
@@ -213,7 +213,7 @@ class MangaBakaTrackerTest {
                 val routes = Trackers(db, listOf(MangaBaka(local(site), TrackerStore(db).of(11)))).routes
                 repeat(3) {
                     routes.getValue("tracker.list")(JsonObject(emptyMap()))
-                    val e = routes.fails("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://suwayomi.org/tracker-oauth?code=c$it"))
+                    val e = routes.fails("tracker.login", obj("trackerId" to 11, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html?code=c$it"))
                     assertEquals(Kind.invalid, e.kind)
                     assertFalse(leak in e.message.orEmpty(), e.message)
                 }

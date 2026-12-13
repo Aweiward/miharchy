@@ -4,8 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Miharchy</title>
-<meta name="description" content="A keyboard-first manga reader for Omarchy. Mihon-compatible extensions through Suwayomi-Server, synced with Mihon on your phone.">
-<meta name="theme-color" content="#1a1b26">
+<meta name="description" content="A keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone.">
+<meta name="theme-color" content="#111216">
 <meta property="og:title" content="Miharchy">
 <meta property="og:description" content="A keyboard-first manga reader for Omarchy that syncs with Mihon.">
 <meta property="og:image" content="https://aweiward.github.io/miharchy/banner.png">
@@ -15,19 +15,15 @@
 <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Noto+Sans+JP:wght@900&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #1a1b26;
-  --bg-dark: #13141c;
-  --bg-darker: #0e0e14;
-  --panel: #24283b;
-  --line: #414868;
-  --fg: #c0caf5;
-  --fg-dim: #a9b1d6;
-  --red: #f7768e;
-  --blue: #7aa2f7;
-  --green: #9ece6a;
-  --yellow: #e0af68;
-  --magenta: #bb9af7;
-  --cyan: #7dcfff;
+  --bg: #111216;
+  --bg-dark: #16171b;
+  --bg-darker: #0c0d10;
+  --panel: #1e1f25;
+  --line: #2e3038;
+  --fg: #F4F4F6;
+  --fg-dim: #A9ABB4;
+  --red: #E53935;
+  --red-hi: #FF6B66;
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --jp: "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   color-scheme: dark;
@@ -43,10 +39,10 @@ body {
   overflow-x: hidden;
 }
 img { max-width: 100%; height: auto; display: block; }
-a { color: var(--blue); text-underline-offset: 3px; }
+a { color: var(--red-hi); text-underline-offset: 3px; }
 a:hover { color: var(--fg); }
-:focus-visible { outline: 2px solid var(--yellow); outline-offset: 3px; }
-.skip { position: absolute; left: -999px; top: 8px; background: var(--yellow); color: var(--bg); padding: 6px 10px; z-index: 10; }
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
+.skip { position: absolute; left: -999px; top: 8px; background: var(--fg); color: var(--bg); padding: 6px 10px; z-index: 10; }
 .skip:focus { left: 16px; }
 
 /* CRT: scanlines over everything, drifting slowly; a soft vignette. */
@@ -98,15 +94,15 @@ kbd {
   padding: 1px 6px;
   border-bottom: 2px solid var(--line);
 }
-code { font-family: var(--mono); color: var(--green); }
+code { font-family: var(--mono); color: var(--fg); }
 
-/* Hero: a VHS box. The spine on the left, the burst on the cover. */
+/* Hero: a VHS box. The spine on the left, the mark on the cover. */
 .hero { padding: 40px 0 72px; border: 0; }
 .box {
   position: relative;
   display: grid;
   grid-template-columns: 64px minmax(0, 1fr);
-  background: var(--bg-dark);
+  background: var(--bg);
   border: 1px solid var(--line);
   overflow: hidden;
   animation: tracking .9s steps(1, end) 1;
@@ -152,31 +148,22 @@ code { font-family: var(--mono); color: var(--green); }
   display: grid;
   place-items: center;
 }
-.burst::before {
-  content: "";
-  position: absolute;
-  inset: -40%;
-  z-index: -1;
-  background: repeating-conic-gradient(from 0deg, rgba(247,118,142,.16) 0 6deg, transparent 6deg 18deg);
-  -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 68%);
-  mask-image: radial-gradient(circle, #000 20%, transparent 68%);
-}
-.burst svg { width: 100%; height: 100%; filter: drop-shadow(0 0 18px rgba(247,118,142,.45)); }
-.burst .rays { fill: var(--red); }
-.burst .cross { fill: var(--fg); }
+.burst svg { width: 100%; height: 100%; }
+.burst .slash { fill: var(--red); }
+.burst .m { fill: var(--fg); }
 .title h1 {
   font-size: clamp(44px, 8vw, 92px);
   line-height: .95;
   margin: 0;
   letter-spacing: -.02em;
-  text-shadow: 0 0 22px rgba(192,202,245,.25), 3px 0 0 rgba(247,118,142,.55), -3px 0 0 rgba(125,207,255,.35);
+  color: var(--fg);
+  text-shadow: none;
 }
 .title .kata {
   font: 900 clamp(22px, 3.6vw, 40px)/1 var(--jp);
   color: var(--red);
   margin: 0 0 12px;
   letter-spacing: .08em;
-  text-shadow: 0 0 16px rgba(247,118,142,.5);
 }
 .pitch { font-size: clamp(16px, 2vw, 20px); color: var(--fg); margin: 18px 0 0; max-width: 46ch; }
 .install {
@@ -267,7 +254,7 @@ code { font-family: var(--mono); color: var(--green); }
   background: var(--bg-dark);
   padding: 20px;
 }
-.node .dev { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--red); }
+.node .dev { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--red-hi); }
 .node h3 { margin-top: 6px; }
 .node p { margin: 0; color: var(--fg-dim); font-size: 14px; }
 .arrow {
@@ -277,7 +264,7 @@ code { font-family: var(--mono); color: var(--green); }
   color: var(--red);
   font-size: 28px;
   font-weight: 800;
-  text-shadow: 0 0 12px rgba(247,118,142,.6);
+  text-shadow: 0 0 12px rgba(229,57,53,.6);
 }
 .steps { counter-reset: s; list-style: none; padding: 0; margin: 32px 0 0; display: grid; gap: 14px; max-width: 80ch; }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 44px 1fr; gap: 12px; color: var(--fg-dim); }
@@ -295,7 +282,7 @@ code { font-family: var(--mono); color: var(--green); }
 /* Features. */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
 .feat { background: var(--bg-dark); padding: 22px 20px; }
-.feat .ico { color: var(--red); font-weight: 800; font-size: 13px; letter-spacing: .15em; }
+.feat .ico { color: var(--red-hi); font-weight: 800; font-size: 13px; letter-spacing: .15em; }
 .feat p { margin: 0; color: var(--fg-dim); font-size: 14px; }
 
 /* Install. */
@@ -307,7 +294,7 @@ pre {
   padding: 14px 16px;
   overflow-x: auto;
   font: 14px/1.6 var(--mono);
-  color: var(--green);
+  color: var(--fg);
 }
 .setup { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
 .setup li { border: 1px solid var(--line); background: var(--bg-dark); padding: 14px 16px; color: var(--fg-dim); font-size: 14px; }
@@ -350,14 +337,14 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
     <div class="cover">
       <div class="burst" aria-hidden="true">
         <svg viewBox="0 0 48 48" focusable="false">
-          <path class="rays" d="M13.2 16.4 L13.5 16.0 L14.7 14.7 L16.0 13.5 L16.4 13.2 L16.4 16.4Z M16.4 12.6 L12.7 7.0 L13.3 6.7 L13.8 6.3 L14.4 6.0 L14.9 5.7 L16.4 8.7Z M15.4 16.4 L8.7 10.5 L9.1 10.0 L9.6 9.6 L10.0 9.1 L10.5 8.7 L16.4 15.4 L16.4 16.4Z M8.7 16.4 L5.7 14.9 L6.0 14.4 L6.3 13.8 L6.7 13.3 L7.0 12.7 L12.6 16.4Z M31.6 13.2 L32.0 13.5 L33.3 14.7 L34.5 16.0 L34.8 16.4 L31.6 16.4Z M35.4 16.4 L41.0 12.7 L41.3 13.3 L41.7 13.8 L42.0 14.4 L42.3 14.9 L39.3 16.4Z M31.6 15.4 L37.5 8.7 L38.0 9.1 L38.4 9.6 L38.9 10.0 L39.3 10.5 L32.6 16.4 L31.6 16.4Z M31.6 8.7 L33.1 5.7 L33.6 6.0 L34.2 6.3 L34.7 6.7 L35.3 7.0 L31.6 12.6Z M34.8 31.6 L34.5 32.0 L33.3 33.3 L32.0 34.5 L31.6 34.8 L31.6 31.6Z M31.6 35.4 L35.3 41.0 L34.7 41.3 L34.2 41.7 L33.6 42.0 L33.1 42.3 L31.6 39.3Z M32.6 31.6 L39.3 37.5 L38.9 38.0 L38.4 38.4 L38.0 38.9 L37.5 39.3 L31.6 32.6 L31.6 31.6Z M39.3 31.6 L42.3 33.1 L42.0 33.6 L41.7 34.2 L41.3 34.7 L41.0 35.3 L35.4 31.6Z M16.4 34.8 L16.0 34.5 L14.7 33.3 L13.5 32.0 L13.2 31.6 L16.4 31.6Z M12.6 31.6 L7.0 35.3 L6.7 34.7 L6.3 34.2 L6.0 33.6 L5.7 33.1 L8.7 31.6Z M16.4 32.6 L10.5 39.3 L10.0 38.9 L9.6 38.4 L9.1 38.0 L8.7 37.5 L15.4 31.6 L16.4 31.6Z M16.4 39.3 L14.9 42.3 L14.4 42.0 L13.8 41.7 L13.3 41.3 L12.7 41.0 L16.4 35.4Z"/>
-          <path class="cross" d="M17.4 3H30.6V17.4H45V30.6H30.6V45H17.4V30.6H3V17.4H17.4Z"/>
+          <path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/>
+          <path class="slash" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/>
         </svg>
       </div>
       <div class="title">
         <p class="kata" lang="ja" aria-hidden="true">ミハーキー</p>
         <h1>Miharchy</h1>
-        <p class="pitch">A keyboard-first manga reader for Omarchy. Mihon-compatible extensions on the desktop, your library synced with Mihon on your phone.</p>
+        <p class="pitch">A keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone.</p>
       </div>
       <div class="install">
         <code id="cmd">omarchy plugin add https://github.com/Aweiward/miharchy --enable</code>
@@ -365,21 +352,21 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
       </div>
       <ul class="tags">
         <li>Omarchy plugin</li>
-        <li>Mihon-compatible extensions</li>
+        <li>Keiyoushi extensions</li>
         <li>Syncs with Mihon</li>
         <li>MIT</li>
       </ul>
     </div>
-    <div class="box-foot" aria-hidden="true"><span class="rec">REC</span><span>Tokyo Night</span><span>SP · 漫画</span></div>
+    <div class="box-foot" aria-hidden="true"><span class="rec">REC</span><span>Omarchy theme</span><span>SP · 漫画</span></div>
   </div>
 </header>
 
 <section id="trailer" aria-labelledby="trailer-h">
   <p class="label">Trailer</p>
-  <h2 id="trailer-h">Thirty seconds of Miharchy</h2>
+  <h2 id="trailer-h">Thirty-one seconds of Miharchy</h2>
   <figure class="tape">
-    <video src="img/trailer.mp4" poster="img/trailer-poster.webp" width="1920" height="1080" controls muted playsinline preload="none" aria-label="The Miharchy launch trailer: the logo, the headline A keyboard-first manga reader, then the Library, the reader, the bar popup and sync with Mihon, and the install command."></video>
-    <figcaption><span class="no">00</span><span class="txt"><b>Launch trailer.</b> Real captures, no sound.</span></figcaption>
+    <video src="img/trailer.mp4" poster="img/trailer-poster.webp" width="1920" height="1080" controls playsinline preload="none" aria-label="The Miharchy trailer, 31 seconds with music: the logo, the headline A keyboard-first manga reader for Omarchy, then the Library, Keiyoushi extensions in Browse, the paged and webtoon readers, Upcoming and smart updates, the reading card, rebindable keys, the bar popup and sync with Mihon, and the install command."></video>
+    <figcaption><span class="no">00</span><span class="txt"><b>Trailer.</b> Real captures. Music: “Machine” by Zambolino.</span></figcaption>
   </figure>
 </section>
 
@@ -433,7 +420,7 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
       <li>The mark counts unread updates and checks once a minute.</li>
       <li><kbd>Left click</kbd> lists the first 3 manga in Up next, then the new chapters. <kbd>Enter</kbd> opens one in the reader.</li>
       <li><kbd>Middle click</kbd> or <kbd>w</kbd> opens the window.</li>
-      <li><kbd>s</kbd> syncs with your phone; the burst turns green while it runs.</li>
+      <li><kbd>s</kbd> syncs with your phone; the slash turns green while it runs.</li>
       <li>A notification tells you when new chapters land.</li>
       <li>A line warns you when the phone falls behind on restores, or sends no backup for 3 days.</li>
     </ul>
@@ -488,8 +475,8 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
     <div class="feat"><span class="ico">KEYS</span><h3>Keyboard first</h3><p>vim keys everywhere, and <kbd>:</kbd> opens a palette of every command.</p></div>
     <div class="feat"><span class="ico">MOUSE</span><h3>Mouse too</h3><p>Click, double-click, scroll and tap zones in the reader. Hints are buttons.</p></div>
     <div class="feat"><span class="ico">READ</span><h3>Five reading modes</h3><p>Paged both ways, vertical, webtoon and continuous. Two-page spreads, page fit, split wide pages.</p></div>
-    <div class="feat"><span class="ico">SRC</span><h3>Mihon-compatible extensions</h3><p>Install from extension repos, search one source or all of them, set source filters and settings.</p></div>
-    <div class="feat"><span class="ico">TRACK</span><h3>Trackers</h3><p>Log in to the trackers Suwayomi offers. Progress goes out when you finish a chapter.</p></div>
+    <div class="feat"><span class="ico">SRC</span><h3>Keiyoushi extensions</h3><p>Install from extension repos, search one source or all of them, set source filters and settings.</p></div>
+    <div class="feat"><span class="ico">TRACK</span><h3>Trackers</h3><p>MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi and MangaBaka. Progress goes out when you finish a chapter.</p></div>
     <div class="feat"><span class="ico">LOCAL</span><h3>Local manga</h3><p>Point it at a folder of chapters or CBZ files and read them like any source.</p></div>
     <div class="feat"><span class="ico">DL</span><h3>Downloads</h3><p>A queue you can reorder, CBZ, auto-download of new chapters, delete after reading.</p></div>
     <div class="feat"><span class="ico">TRIP</span><h3>Offline before a trip</h3><p>Download the next chapters of many manga at once. Failed chapters say why, and <kbd>r</kbd> retries them.</p></div>
@@ -504,22 +491,43 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
   </div>
 </section>
 
+<section id="next" aria-labelledby="next-h">
+  <p class="label">B-side · v1.3.0</p>
+  <h2 id="next-h">New in v1.3.0</h2>
+  <p class="lede">In v1.3.0, the latest release, which <code>omarchy plugin add</code> installs. No capture on this page shows them: the captures above predate this release.</p>
+  <div class="grid">
+    <div class="feat"><span class="ico">GRID</span><h3>Library your way</h3><p>Comfortable, compact or cover-only grids in three cover sizes. A sort per category tab.</p></div>
+    <div class="feat"><span class="ico">SORT</span><h3>More sorts</h3><p>Latest chapter, fetch date, tracker mean score, random. A filter per logged-in tracker, and "Open a random manga".</p></div>
+    <div class="feat"><span class="ico">SOON</span><h3>Upcoming</h3><p><kbd>c</kbd> on Updates lists the manga whose next chapter is due, by day.</p></div>
+    <div class="feat"><span class="ico">SMART</span><h3>Smart updates</h3><p>Updates skip a manga outside its release period. <kbd>i</kbd> sets a manga's own interval. Failed manga list first, with the reason.</p></div>
+    <div class="feat"><span class="ico">VIEW</span><h3>Reader looks</h3><p>Split tall images, dim, color tint, grayscale, invert, five tap zone layouts. Per manga: chapter numbers or source titles.</p></div>
+    <div class="feat"><span class="ico">FAST</span><h3>Native page view</h3><p>An optional Setup step builds it, for page turns with fewer dropped frames.</p></div>
+    <div class="feat"><span class="ico">STATS</span><h3>Statistics</h3><p><kbd>s</kbd> on History: library, completed, chapters read and downloaded, tracked, mean score, read time.</p></div>
+    <div class="feat"><span class="ico">REMAP</span><h3>Rebindable keys</h3><p>Map any command to your keys in <code>~/.config/miharchy/keys.json</code>. Hints and the palette follow.</p></div>
+    <div class="feat"><span class="ico">TRACK</span><h3>Trackers, refreshed</h3><p>Tracks refresh from the tracker. Komga and Kavita work as enhanced trackers once their extension is in, no account.</p></div>
+    <div class="feat"><span class="ico">SRC</span><h3>Sources and covers</h3><p>Log in to a source in a WebView with <kbd>W</kbd>. FlareSolverr passes Cloudflare. Local CBR/RAR, 7z and EPUB. Your own covers.</p></div>
+    <div class="feat"><span class="ico">DATA</span><h3>Data maintenance</h3><p>Clear unused manga from the database, reset per-manga reader settings, refresh library covers.</p></div>
+    <div class="feat"><span class="ico">SET</span><h3>Settings in sections</h3><p>The Settings tab groups its rows: General, Sources, Reader, Library &amp; updates, Notifications, Sync &amp; backups and more.</p></div>
+    <div class="feat"><span class="ico">NOTE</span><h3>More notifications</h3><p>Extension updates, a failed backup, a failed update, each with its own switch. Hide titles for privacy.</p></div>
+  </div>
+</section>
+
 <section id="install" aria-labelledby="install-h">
   <p class="label">Install</p>
   <h2 id="install-h">One command, then Setup</h2>
   <pre><code>omarchy plugin add https://github.com/Aweiward/miharchy --enable</code></pre>
   <p class="note">This adds the mark to the bar. Middle click it to open the window. The first time, the window opens on Setup. Move with <kbd>j</kbd> and <kbd>k</kbd>, press <kbd>Enter</kbd> on a step, and <kbd>y</kbd> to run it. Setup never runs <code>sudo</code> out of sight: the step that installs packages opens Omarchy's terminal on the exact command, and you type your password there.</p>
   <ol class="setup">
-    <li><b>Packages</b>A JDK, Qt WebSockets and Suwayomi-Server, through Omarchy's installer.</li>
-    <li><b>Server</b>A local user service on 127.0.0.1, with its own password.</li>
+    <li><b>Packages</b>A JDK and Qt WebSockets, through Omarchy's installer.</li>
+    <li><b>miharchy-core</b>Builds Miharchy's own server, a few minutes.</li>
+    <li><b>Server</b>A local user service on 127.0.0.1, with a random secret.</li>
     <li><b>FlareSolverr</b>Optional, for Cloudflare sources (Docker).</li>
     <li><b>Sync folder</b>The folder Mihon and Miharchy share.</li>
     <li><b>Phone backups</b>Installs Syncthing and pairs the phone with a QR code.</li>
-    <li><b>Sync helper</b>Builds the sync helper once, a few minutes.</li>
     <li><b>App launcher entry</b>Miharchy in Super + Space.</li>
     <li><b>Peek key</b>Super + M for the peek, Super + Ctrl + M for the next manga.</li>
   </ol>
-  <p class="note">Update with <code>omarchy plugin update miharchy</code>, then <code>omarchy-restart-shell</code> so the bar runs the new code. The <a href="https://github.com/Aweiward/miharchy#readme">README</a> has the details and how to uninstall.</p>
+  <p class="note">Coming from Miharchy 1.1 with Suwayomi? An optional step moves your library into miharchy-core. Update with <code>omarchy plugin update miharchy</code>, then <code>omarchy-restart-shell</code> so the bar runs the new code. The <a href="https://github.com/Aweiward/miharchy#readme">README</a> has the details and how to uninstall.</p>
 </section>
 
 </main>
@@ -527,7 +535,7 @@ footer img { width: 32px; height: 32px; display: inline-block; vertical-align: m
 <footer class="wrap">
   <div class="row">
     <span><img src="miharchy.svg" alt="" width="32" height="32"><b>Miharchy</b> · MIT · <a href="https://github.com/Aweiward/miharchy">github.com/Aweiward/miharchy</a></span>
-    <span>Built on <a href="https://github.com/mihonapp/mihon">Mihon</a>, <a href="https://github.com/Suwayomi/Suwayomi-Server">Suwayomi-Server</a> and <a href="https://omarchy.org">Omarchy</a>.</span>
+    <span>Built on <a href="https://github.com/mihonapp/mihon">Mihon</a>, <a href="https://github.com/SELECT-stupidity-FROM-discord/NanoYomi">NanoYomi</a> and <a href="https://omarchy.org">Omarchy</a>.</span>
   </div>
   <p class="note">Miharchy is not affiliated with Mihon, Suwayomi or Omarchy. It provides no extensions or extension repos and hosts no content: extension repos are third-party, so add only ones you trust. Manga covers and pages in the captures belong to their authors and publishers, and are shown only to illustrate the reader.</p>
 </footer>

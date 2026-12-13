@@ -58,6 +58,12 @@ test("the palette cursor wraps and stays in range", () => {
   assert.equal(C.moveCursor(5, 1, 0), 0);
 });
 
+test("a key means what the view shown says, in whatever order the views are asked", () => {
+  const in_ = (view, t) => C.dispatch({ palette: false, view }, text(t));
+  const order = [["reader", "j", "reader.down"], ["history", "j", "history.down"], ["reader", "j", "reader.down"], ["library", "j", "library.down"], ["history", "j", "history.down"], ["reader", "q", "reader.close"], ["reader", "1", "view.library"]];
+  for (const [view, t, id] of order) assert.equal(in_(view, t), id, view + " " + t);
+});
+
 const settings = { palette: false, view: "settings" };
 const editing = { palette: false, view: "settings", editing: "settings" };
 
@@ -742,4 +748,21 @@ test("every key a hint part sends reaches the command the hint names", () => {
   for (const view of ["library", "manga", "reader", "updates", "source"]) {
     assert.equal(press(view, "new version   Q restart", "Q restart"), "window.restart", view);
   }
+});
+
+test("Page Down and Page Up are reader keys", () => {
+  const reader = { palette: false, view: "reader" };
+  assert.equal(C.dispatch(reader, key(C.KEY.PageDown)), "reader.pageDown");
+  assert.equal(C.dispatch(reader, key(C.KEY.PageUp)), "reader.pageUp");
+});
+
+test("on a manga, e sets the cover, E resets it, S saves it and C copies it (#437)", () => {
+  assert.equal(C.dispatch(screen("manga"), text("e")), "manga.setCover");
+  assert.equal(C.dispatch(screen("manga"), text("E")), "manga.resetCover");
+  assert.equal(C.dispatch(screen("manga"), text("S")), "manga.saveCover");
+  assert.equal(C.dispatch(screen("manga"), text("C")), "manga.copyCover");
+  assert.equal(C.dispatch(screen("reader"), text("S")), "reader.savePage", "S in the reader still saves the page");
+  const field = { palette: false, view: "manga", editing: "manga" };
+  assert.equal(C.dispatch(field, key(C.KEY.Return)), "manga.commit", "Enter sets the typed path");
+  assert.equal(C.dispatch(field, text("e")), null, "letters type into the path");
 });

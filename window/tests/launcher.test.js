@@ -6,14 +6,14 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 
 const launcher = path.join(__dirname, "..", "miharchy");
-const dir = path.dirname(fs.realpathSync(launcher));
+const dir = path.join(path.dirname(path.dirname(fs.realpathSync(launcher))), "shell");
 
 // Fake quickshell and hyprctl log every call; the env vars below script their replies.
 const STUBS = {
   quickshell: `#!/bin/sh
 echo "quickshell $* | MIHARCHY_OPEN_CHAPTER=$MIHARCHY_OPEN_CHAPTER\${STUB_VIEW:+ view=$MIHARCHY_OPEN_VIEW peek=$MIHARCHY_PEEK}" >> "$STUB_LOG"
 case "$1" in
-  -n) touch "$STUB_LOG.started" ;;
+  -n) touch "$STUB_LOG.started"; echo "$QML_DISK_CACHE_PATH" > "$STUB_LOG.cache"; echo "\${QML_IMPORT_PATH-unset} \${QV4_GC_TIMELIMIT-unset}" > "$STUB_LOG.native" ;;
   list) if [ -e "$STUB_LOG.started" ] && [ -n "$STUB_LIST_AFTER" ]; then printf '%s\\n' "$STUB_LIST_AFTER"; else printf '%s\\n' "$STUB_LIST"; fi ;;
   ipc) exit "$STUB_IPC_RC" ;;
 esac`,
@@ -49,6 +49,8 @@ function run(args, env, prepare) {
   });
   const calls = fs.readFileSync(log, "utf8").trim().split("\n");
   calls.runtime = runtime;
+  calls.cache = fs.existsSync(log + ".cache") ? fs.readFileSync(log + ".cache", "utf8").trim() : null;
+  calls.native = fs.existsSync(log + ".native") ? fs.readFileSync(log + ".native", "utf8").trim() : null;
   return calls;
 }
 
@@ -60,6 +62,37 @@ test("with no window running, a launch starts one and focuses nothing", () => {
   const calls = run([]);
   assert.deepEqual(launches(calls), ["quickshell -n -p " + dir + " | MIHARCHY_OPEN_CHAPTER="]);
   assert.deepEqual(dispatches(calls), []);
+});
+
+test("a launch and a peek start give Qt's compiled-QML cache a private folder in the runtime dir", () => {
+  for (const args of [[], ["peek"]]) {
+    const calls = run(args, { STUB_LIST_AFTER: RUNNING });
+    assert.equal(calls.cache, path.join(calls.runtime, "miharchy", "qmlcache"), args.join(" "));
+    assert.equal(fs.statSync(path.join(calls.runtime, "miharchy")).mode & 0o777, 0o700);
+  }
+});
+
+test("a launch with a symlink planted at the runtime folder still starts, with no cache path set and nothing made through the link", () => {
+  const target = fs.mkdtempSync(path.join(os.tmpdir(), "miharchy-planted-"));
+  const calls = run([], {}, (rt) => fs.symlinkSync(target, path.join(rt, "miharchy")));
+  assert.equal(launches(calls).length, 1);
+  assert.equal(calls.cache, "");
+  assert.deepEqual(fs.readdirSync(target), []);
+});
+
+test("a launch and a peek start put the native page view Setup built on the import path, with the 1 ms collector slices", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "miharchy-home-"));
+  const qml = path.join(home, ".local/share/miharchy/native/qml");
+  for (const args of [[], ["peek"]]) {
+    const at = (env) => run(args, { HOME: home, STUB_LIST_AFTER: RUNNING, ...env }).native;
+    assert.equal(at({}), "unset unset", "no module: the QML page view, and Qt's own collector");
+    fs.mkdirSync(path.join(qml, "MiharchyNative"), { recursive: true });
+    fs.writeFileSync(path.join(qml, "MiharchyNative/qmldir"), "module MiharchyNative\n");
+    assert.equal(at({}), qml + " 1", args.join(" "));
+    assert.equal(at({ QML_IMPORT_PATH: "/other" }), qml + ":/other 1", "an import path of the user's own stays");
+    assert.equal(at({ MIHARCHY_NATIVE_PAGES: "0" }), "unset unset", "MIHARCHY_NATIVE_PAGES=0 keeps the QML page view");
+    fs.rmSync(path.join(home, ".local"), { recursive: true });
+  }
 });
 
 test("with a window running, a launch focuses that window by its instance pid, not by title", () => {

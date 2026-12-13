@@ -3,6 +3,7 @@ package miharchy.core
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -20,7 +21,7 @@ class LibraryTest {
     private val work = Files.createTempDirectory("library")
     private val file = work.resolve("core.db")
 
-    private fun library(db: Database) = Library(db, Extensions(db, TestHost.host, work.resolve("extensions"))).routes
+    private fun library(db: Database) = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")), work.resolve("covers")).routes
     private fun obj(vararg pairs: Pair<String, Any>) = buildJsonObject {
         for ((k, v) in pairs) put(k, json(v))
     }
@@ -42,6 +43,50 @@ class LibraryTest {
             c.batch("INSERT INTO chapter (manga_id, remote_url, remote_name, remote_chapter_number, remote_date_upload, remote_order, state_date_fetch) VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (0 until chapters).map { i -> listOf(id, "/m/$n/c/$i", "Ch. ${chapters - i}", (chapters - i).toDouble(), 1_690_000_000_000L, i, 1_700_000_100_000L) })
             id
+        }
+    }
+
+    @Test
+    fun aGridCoverOnDiskIsListedByItsPath() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db)
+            val r = library(db)
+            r.call("manga.update", obj("ids" to listOf(a, b), "inLibrary" to true))
+            val hash = java.security.MessageDigest.getInstance("SHA-1").digest("https://x/c.png".toByteArray()).joinToString("") { "%02x".format(it) }.take(16)
+            val grid = Files.createDirectories(work.resolve("covers")).resolve("$a-$hash-w512")
+            Files.write(work.resolve("covers/$b-$hash"), byteArrayOf(1))
+            suspend fun coverFiles() = r.call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["coverFile"] }
+            assertEquals(JsonNull, coverFiles()[a], "no grid file yet")
+            Files.write(grid, byteArrayOf(1))
+            val files = coverFiles()
+            assertEquals(JsonPrimitive(grid.toString()), files[a], "a grid file made after the last list is in the next one, with no write to the database")
+            assertEquals(JsonNull, files[b], "an original alone goes through core, which makes the grid file")
+        }
+    }
+
+    @Test
+    fun theLibraryListMatchesTheDatabaseAfterEveryWrite() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db, chapters = 6)
+            val r = library(db)
+            val random = java.util.Random(366)
+            val chapters = db.run { c -> c.query("SELECT id FROM chapter") { it.getLong(1) } }
+            val writes: List<suspend () -> Unit> = listOf(
+                { r.call("manga.update", obj("ids" to listOf(listOf(a, b)[random.nextInt(2)]), "inLibrary" to random.nextBoolean())) },
+                { r.call("chapter.update", obj("ids" to listOf(chapters[random.nextInt(chapters.size)]), "isRead" to random.nextBoolean())) },
+                { r.call("chapter.update", obj("ids" to listOf(chapters[random.nextInt(chapters.size)]), "isBookmarked" to random.nextBoolean())) },
+                { r.call("chapter.update", obj("ids" to listOf(chapters[random.nextInt(chapters.size)]), "lastPageRead" to random.nextInt(9))) },
+                { r.call("category.create", obj("name" to "C${random.nextInt(1_000_000)}")) },
+                { r.call("meta.set", obj("metas" to listOf(obj("scope" to "manga", "owner" to a, "key" to "k", "value" to "${random.nextInt()}")))) },
+                // Downloads, Updates and Trackers write without Library's routes.
+                { db.run { c -> c.update("UPDATE chapter SET download_path = ? WHERE id = ?", if (random.nextBoolean()) "d/x.cbz" else null, chapters[random.nextInt(chapters.size)]) } },
+                { db.run { c -> c.update("UPDATE chapter SET remote_date_upload = ? WHERE id = ?", random.nextLong(), chapters[random.nextInt(chapters.size)]) } },
+                { db.run { c -> c.update("INSERT INTO manga_track (manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, total_chapters, status, score) VALUES (?, ?, 1, '', '', 0, 0, 0, 0)", b, random.nextInt()) } },
+            )
+            repeat(200) { step ->
+                writes[random.nextInt(writes.size)]()
+                assertEquals(library(db).call("library.list"), r.call("library.list"), "step $step")
+            }
         }
     }
 
@@ -101,6 +146,24 @@ class LibraryTest {
     }
 
     @Test
+    fun eachMangaListsItsTracksOnTheTenPointScale() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db)
+            // Tracker 2 keeps 100 points, as AniList does; the rest are already on 10.
+            val r = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")), tenPoint = { id, s -> if (id == 2L) s / 10 else s }).routes
+            r.call("manga.update", obj("ids" to listOf(a, b), "inLibrary" to true))
+            db.run { c ->
+                for ((tracker, score) in listOf(1L to 8.0, 2L to 70.0)) {
+                    c.update("INSERT INTO manga_track (manga_id, tracker_id, remote_id, remote_url, title, last_chapter_read, total_chapters, status, score) VALUES (?, ?, 1, '', '', 0, 0, 0, ?)", a, tracker, score)
+                }
+            }
+            val tracks = r.call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["tracks"].toString() }
+            assertEquals("""[{"trackerId":1,"score":8.0},{"trackerId":2,"score":7.0}]""", tracks[a])
+            assertEquals("[]", tracks[b], "a manga with no track lists none")
+        }
+    }
+
+    @Test
     fun readingProgressFeedsHistory() = runBlocking {
         Database(file).use { db ->
             val r = library(db)
@@ -136,6 +199,7 @@ class LibraryTest {
                 obj("scope" to "manga", "owner" to b, "key" to "miharchy.notes", "value" to "bad"),
             )))
             r.expect(Kind.notFound, "meta.set", obj("metas" to listOf(obj("scope" to "manga", "owner" to 999, "key" to "k", "value" to "v"))))
+            r.expect(Kind.invalid, "meta.set", obj("metas" to listOf(obj("scope" to "global", "key" to "miharchy.downloadsPath", "value" to "/elsewhere"))))
             assertEquals("\"1700000000\"", r.call("meta.get", obj("scope" to "global", "keys" to listOf("miharchy.historyClearedAt")))["metas"]!!.jsonArray.single().o()["value"].toString())
             assertEquals(2, r.call("meta.get", obj("scope" to "manga", "keys" to listOf("miharchy.notes")))["metas"]!!.jsonArray.size)
             // A manga's choices load with the global ones in one call, in query order.
@@ -154,6 +218,41 @@ class LibraryTest {
                 c.query("SELECT id FROM chapter WHERE manga_id = ?", a) { it.getLong(1) }
             }
             assertEquals(many.size, r.call("chapter.update", obj("ids" to many, "isRead" to true))["chapters"]!!.jsonArray.size)
+        }
+    }
+
+    @Test
+    fun upcomingListsPublishingMangaFromTodayByLocalDayAndCountsTheRest() = runBlocking {
+        Database(file).use { db ->
+            val zone = java.time.ZoneId.of("America/New_York")
+            // 23:30 local is already the next day in UTC: days must follow the local date, not UTC's.
+            val now = java.time.ZonedDateTime.of(2026, 12, 11, 23, 30, 0, 0, zone)
+            fun at(day: Int, hour: Int) = now.toLocalDate().plusDays(day.toLong()).atTime(hour, 0).atZone(zone).toInstant().toEpochMilli()
+            val library = Library(db, Extensions(db, TestHost.host, work.resolve("extensions")), work.resolve("covers"))
+            val ids = db.run { c ->
+                // title, status (1 ONGOING, 2 COMPLETED, 4 PUBLISHING_FINISHED), next update, in the library
+                listOf(
+                    listOf("Tomorrow late", 1, at(1, 23), true),
+                    listOf("Today start", 4, at(0, 0), true),
+                    listOf("Yesterday", 1, at(-1, 23), true),
+                    listOf("No estimate", 1, null, true),
+                    listOf("Never calculated", 1, 0L, true),
+                    listOf("Completed", 2, at(2, 12), true),
+                    listOf("Not in library", 1, at(1, 12), false),
+                    listOf("Also tomorrow", 1, at(1, 1), true),
+                ).map { (title, status, next, fav) ->
+                    c.query("INSERT INTO manga (source_id, remote_url, remote_title, remote_status, state_chapter_next_update, user_favorite_at) VALUES (7, ?, ?, ?, ?, ?) RETURNING id",
+                        "/u/$title", title, status, next, if (fav == true) 1L else null) { it.getLong(1) }.single()
+                }
+            }
+            val reply = db.read { c -> library.upcoming(c, now) }
+            val mangas = reply["mangas"]!!.jsonArray.map { it.o() }
+            assertEquals(listOf("Today start", "Also tomorrow", "Tomorrow late"), mangas.map { it["title"]!!.jsonPrimitive.content }, "soonest first, past due and finished left out")
+            assertEquals(listOf("2026-12-11", "2026-12-12", "2026-12-12"), mangas.map { it["day"]!!.jsonPrimitive.content })
+            assertEquals(listOf(ids[1], ids[7], ids[0]), mangas.map { it.l("id") })
+            assertEquals(at(1, 1), mangas[1].l("nextUpdate"))
+            assertEquals(4, reply.l("leftOutCount"), "yesterday, no estimate, never calculated and completed; not the manga outside the library")
+            assertEquals(setOf("mangas", "leftOutCount"), library.routes.call("upcoming.list").keys, "the route answers on the real clock")
         }
     }
 }

@@ -18,7 +18,7 @@ const chapter = (id, mangaId, at, o) => Object.assign(
   o
 );
 const reply = (nodes, clearedAt) => ok({
-  metas: { nodes: clearedAt === undefined ? [] : [{ value: String(clearedAt) }] },
+  metas: { nodes: clearedAt === undefined ? [] : [{ key: "miharchy.historyClearedAt", value: String(clearedAt) }] },
   chapters: { nodes }
 });
 const loaded = (nodes, clearedAt) => H.reduce(H.initial(), { type: "reply", reply: reply(nodes, clearedAt), config });
@@ -87,4 +87,12 @@ test("the search keeps the entries whose manga title holds it, ignoring case", (
   assert.equal(H.notice(h, "core.json", "manga 3"), null);
   assert.deepEqual(H.notice(h, "core.json", "nothing "), { title: "No history matches \"nothing\"", detail: "Esc clears the search." });
   assert.equal(H.notice(loaded([]), "core.json", "x").title, "No history yet", "an empty history says so, search or not");
+});
+
+test("an entry's chapter follows its manga's display mode, else the global default, else the source title", () => {
+  const own = (id, mangaId, mode, number) => chapter(id, mangaId, 100 + id, { chapterNumber: number, manga: Object.assign(manga(mangaId), { meta: mode ? [{ key: "miharchy.chapterDisplay", value: mode }] : [] }) });
+  const nodes = [own(1, 1, "number", 12), own(2, 2, "title", 5), own(3, 3, undefined, 7.5), own(4, 4, "number", -1)];
+  const names = (metas) => H.reduce(H.initial(), { type: "reply", reply: ok({ metas: { nodes: metas }, chapters: { nodes } }), config }).entries.sort((a, b) => a.mangaId - b.mangaId).map((e) => e.chapter);
+  assert.deepEqual(names([]), ["Chapter 12", "Ch. 2", "Ch. 3", "Ch. 4"]);
+  assert.deepEqual(names([{ key: "miharchy.chapterDisplay", value: "number" }]), ["Chapter 12", "Ch. 2", "Chapter 7.5", "Ch. 4"], "the global default fills in, a manga's own wins, no number keeps the title");
 });

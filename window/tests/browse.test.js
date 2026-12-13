@@ -446,3 +446,59 @@ test("notesMarkdown keeps Markdown but loads no image, no raw HTML and no link",
   assert.equal(n("Wow! 10:30"), "Wow! 10:30");
   assert.equal(n(""), "");
 });
+
+test("a time's day is its local date, over days the clock changes and zones off the hour", () => {
+  const naive = (t) => { const d = new Date(t); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); };
+  const zone = process.env.TZ;
+  try {
+    for (const [tz, from, to] of [["America/New_York", Date.UTC(2026, 2, 7), Date.UTC(2026, 2, 10)], ["America/New_York", Date.UTC(2026, 10, 1), Date.UTC(2026, 10, 3)], ["Asia/Kolkata", Date.UTC(2026, 5, 1), Date.UTC(2026, 5, 3)], ["Pacific/Auckland", Date.UTC(2026, 8, 26), Date.UTC(2026, 8, 29)]]) {
+      process.env.TZ = tz;
+      const fresh = require("./load")("Browse.js");
+      const times = [];
+      for (let t = from; t < to; t += 7 * 60000) times.push(t);
+      // A shuffled order too: the days a list met first must not decide a later time's.
+      const order = times.map((t, i) => [(i * 7919) % times.length, t]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+      for (const t of [...times, ...order]) assert.equal(fresh.day(t), naive(t), tz + " " + new Date(t).toISOString());
+    }
+    assert.equal(require("./load")("Browse.js").day(0), "", "no time, no day");
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
+
+test("a custom cover (#437): e sends a typed path, E resets, and the new cover URL reaches the detail and the grid", () => {
+  let d = B.reduceDetail(B.detail(5), { type: "reply", reply: ok({ manga: mangaNode({ thumbnailUrl: "/api/cover/5" }) }), config });
+  assert.deepEqual(B.setCoverPayload(d, " ~/Pictures/c.png ", "/home/u"), { payload: { route: "manga.setCover", body: { id: 5, path: "/home/u/Pictures/c.png" } } });
+  assert.deepEqual(B.setCoverPayload(d, "/tmp/c.png", "/home/u").payload.body.path, "/tmp/c.png");
+  for (const t of ["", "c.png", "~user/c.png"]) assert.ok(B.setCoverPayload(d, t, "/home/u").error, t);
+  assert.deepEqual(B.resetCoverPayload(d), { route: "manga.resetCover", body: { id: 5 } });
+  // The reread after the set carries core's new URL: a new URL in every size, so no image cache shows the old cover.
+  const before = d.manga.cover;
+  d = B.reduceDetail(B.reduceDetail(d, { type: "reread" }), { type: "reply", reply: ok({ manga: mangaNode({ thumbnailUrl: "/api/cover/5?v=1700000000123456789" }) }), config });
+  assert.equal(d.manga.cover, config.url + "/api/cover/5?v=1700000000123456789");
+  assert.notEqual(M.coverAt(d.manga.cover, 300, 1), M.coverAt(before, 300, 1));
+  assert.equal(M.coverAt(d.manga.cover, 300, 1), config.url + "/api/cover/5/512?v=1700000000123456789");
+  // The library grid takes the new grid file by its path, which core names anew for each cover.
+  const lib = M.reduce(M.initial(), { type: "response", config, reply: ok({ mangas: [{ id: 5, title: "B", source: { displayName: "S" }, sourceId: "1", thumbnailUrl: "/api/cover/5?v=9", coverFile: "/d/covers/5-custom9-w512", categories: [] }], categories: [] }) });
+  assert.equal(lib.manga[0].cover, config.url + "/api/cover/5?v=9");
+  assert.equal(M.coverAt(lib.manga[0].cover, 150, 1, lib.manga[0].coverFile), "file:///d/covers/5-custom9-w512");
+});
+
+test("the detail shows the release period only with the setting on, and the interval field takes 0 to 28 days (#440)", () => {
+  const next = new Date(2026, 11, 14, 0, 0).getTime();
+  const d = B.reduceDetail(B.detail(5), { type: "reply", reply: ok({ manga: mangaNode({ inLibrary: true, fetchInterval: -3, nextUpdate: next }) }), config });
+  assert.deepEqual([d.manga.fetchInterval, d.manga.nextUpdate], [-3, next]);
+  assert.equal(B.releaseLabel(d.manga, true), "Next update expected 2026-12-14   every 3 days, set by you");
+  assert.equal(B.releaseLabel({ ...d.manga, fetchInterval: 7 }, true), "Next update expected 2026-12-14   every 7 days");
+  assert.equal(B.releaseLabel({ ...d.manga, fetchInterval: 0, nextUpdate: 0 }, true), "No next update yet   automatic");
+  assert.equal(B.releaseLabel(d.manga, false), "", "the setting off");
+  assert.equal(B.releaseLabel({ ...d.manga, inLibrary: false }, true), "", "outside the library no update runs");
+  const bare = B.reduceDetail(B.detail(5), { type: "reply", reply: ok({ manga: mangaNode() }), config });
+  assert.deepEqual([bare.manga.fetchInterval, bare.manga.nextUpdate], [0, 0]);
+
+  assert.equal(B.releaseOn([]), true, "on with no meta, as core reads it");
+  assert.equal(B.releaseOn([{ key: B.RELEASE_META, value: "false" }]), false);
+  assert.deepEqual(B.intervalPayload(d, " 5 ").payload, { route: "manga.update", body: { ids: [5], fetchInterval: 5 } });
+  assert.deepEqual(B.intervalPayload(d, "0").payload.body.fetchInterval, 0);
+  for (const bad of ["29", "-1", "", "two", "1.5"]) assert.ok(B.intervalPayload(d, bad).error, bad);
+});

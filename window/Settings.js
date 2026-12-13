@@ -2,7 +2,7 @@
 .import "Prefs.js" as Prefs
 
 // The Settings view's rows and state. Pure, so tests/settings.test.js pins
-// it; shell.qml sends the payloads built here and feeds replies back.
+// it; Main.qml sends the payloads built here and feeds replies back.
 //
 // A row: { key, label, type: "bool" | "choice" | "text" | "folder" | "category", default, store }.
 //   store "server": a setting of miharchy-core named key (settings.get/settings.set).
@@ -24,7 +24,22 @@
 
 var META_PREFIX = Prefs.PREFIX
 
-var ROWS = [
+var TAP_ZONES = [
+  { value: "default", label: "Default" },
+  { value: "l", label: "L" },
+  { value: "kindle", label: "Kindle" },
+  { value: "edge", label: "Edge" },
+  { value: "rightLeft", label: "Right and left" },
+  { value: "disabled", label: "Disabled" }
+]
+var TAP_INVERT = [
+  { value: "none", label: "None" },
+  { value: "horizontal", label: "Horizontal" },
+  { value: "vertical", label: "Vertical" },
+  { value: "both", label: "Both" }
+]
+
+var UNSORTED = [
   // Mihon's More screen toggles, also in the palette. The status bar and
   // the reader show them while on (modes()).
   { key: "downloadedOnly", label: "Downloaded only", type: "bool", default: false, store: "meta" },
@@ -63,6 +78,9 @@ var ROWS = [
   // Mihon's split double pages: a wide page reads as two, one half at a
   // time, outside spreads.
   { key: "dualPageSplit", label: "Split wide pages", type: "bool", default: false, store: "meta" },
+  // Mihon's split tall images (#447): a very tall page reads as several
+  // parts, one at a time, in the paged modes outside spreads.
+  { key: "splitTallImages", label: "Split tall images", type: "bool", default: false, store: "meta" },
   // Mihon's crop borders (GLOSSARY.md), one row for the paged modes (four
   // sides) and one for the strip (left and right).
   { key: "cropBordersPaged", label: "Crop borders (paged)", type: "bool", default: true, store: "meta" },
@@ -92,6 +110,38 @@ var ROWS = [
       { value: "white", label: "White" }
     ]
   },
+  // Mihon's dimming (custom brightness below 0), color filter, grayscale
+  // and inverted colors (#441), every mode. Reader.look reads them; S and Y
+  // still take the page's own file.
+  {
+    key: "readerDim", label: "Dim pages", type: "choice", default: "0", store: "meta",
+    options: [{ value: "0", label: "Off" }].concat(["10", "20", "30", "40", "50", "60", "70", "80"].map(function(v) { return { value: v, label: v + "%" } }))
+  },
+  // Mihon's color filter in its default blend: the color laid over the page
+  // at the strength below.
+  {
+    key: "tintColor", label: "Color tint", type: "choice", default: "off", store: "meta",
+    options: [
+      { value: "off", label: "Off" },
+      { value: "#ff9800", label: "Amber" },
+      { value: "#704214", label: "Sepia" },
+      { value: "#ff0000", label: "Red" },
+      { value: "#00c853", label: "Green" },
+      { value: "#2962ff", label: "Blue" }
+    ]
+  },
+  {
+    key: "tintAlpha", label: "Color tint strength", type: "choice", default: "30", store: "meta",
+    options: ["10", "20", "30", "40", "50", "60", "70", "80"].map(function(v) { return { value: v, label: v + "%" } })
+  },
+  { key: "grayscale", label: "Grayscale", type: "bool", default: false, store: "meta" },
+  { key: "invertColors", label: "Invert colors", type: "bool", default: false, store: "meta" },
+  // Mihon's navigation layout and its inverted tapping (#442), one pair
+  // for the paged modes and one for the strip. Reader.tapZone reads them.
+  { key: "tapZonesPaged", label: "Tap zones (paged)", type: "choice", default: "default", store: "meta", options: TAP_ZONES },
+  { key: "tapInvertPaged", label: "Invert tap zones (paged)", type: "choice", default: "none", store: "meta", options: TAP_INVERT },
+  { key: "tapZonesWebtoon", label: "Tap zones (webtoon)", type: "choice", default: "default", store: "meta", options: TAP_ZONES },
+  { key: "tapInvertWebtoon", label: "Invert tap zones (webtoon)", type: "choice", default: "none", store: "meta", options: TAP_INVERT },
   // Mihon's keep screen on, on by default here: hypridle would lock a page
   // read slowly.
   { key: "keepScreenOn", label: "Keep the screen on", type: "bool", default: true, store: "meta" },
@@ -113,9 +163,6 @@ var ROWS = [
   // FlareSolverr solves the challenge (docs/spikes/extension-spike.md).
   { key: "flareSolverrEnabled", label: "FlareSolverr", type: "bool", default: false, store: "server", whenOn: { flareSolverrAsResponseFallback: true } },
   { key: "flareSolverrUrl", label: "FlareSolverr URL", type: "text", default: "http://127.0.0.1:8191", store: "server", pattern: /^https?:\/\/\S+$/, hint: "Enter a URL that starts with http:// or https://." },
-  // The server's built-in Chromium, which some sources run part of their
-  // site in. The server applies it without a restart.
-  { key: "kcefEnabled", label: "Server WebView (KCEF)", type: "bool", default: true, store: "server", note: "Some sources need it. The first use downloads Chromium, about 250 MB." },
   // The server runs the library update on this schedule, in hours, so it
   // runs with the window closed. It takes 0 (off) or at least 6.
   {
@@ -132,30 +179,41 @@ var ROWS = [
   // Read by the bar mark (plugin/Mark.js), which sends the notification
   // when its poll finds chapters above the newest it saw.
   { key: "notifyNewChapters", label: "Notify about new chapters", type: "bool", default: true, store: "meta" },
+  // Also read by the bar mark (#452), from core's records.
+  { key: "notifyExtensionUpdates", label: "Notify about extension updates", type: "bool", default: true, store: "meta" },
+  { key: "notifyBackupFailed", label: "Notify when an automatic backup fails", type: "bool", default: true, store: "meta" },
+  { key: "notifyUpdateFailures", label: "Notify when a library update fails for some manga", type: "bool", default: true, store: "meta" },
+  // Mihon's "Hide notification content": titles leave every notification.
+  { key: "hideNotificationContent", label: "Hide notification content", type: "bool", default: false, store: "meta" },
   // The library update skips these manga while on, as Mihon does. On
   // means skip, the server's own sense, so a fresh library may skip all.
   { key: "excludeUnreadChapters", label: "Skip manga with unread chapters", type: "bool", default: true, store: "server" },
   { key: "excludeNotStarted", label: "Skip manga not started", type: "bool", default: true, store: "server" },
   { key: "excludeCompleted", label: "Skip completed manga", type: "bool", default: true, store: "server" },
+  // Mihon's "Skip entries outside release period" (#440): a manga whose
+  // expected next update is after today waits; the manga detail shows it.
+  { key: "excludeOutsideReleasePeriod", label: "Skip manga outside their release period", type: "bool", default: true, store: "server" },
   // Mihon's "Automatically refresh metadata": the library update also
-  // fetches each manga's title, cover and description.
+  // fetches each manga's title, cover and description. Off, it still does
+  // for a manga with no details or no cover yet.
   { key: "updateMangas", label: "Refresh metadata during library updates", type: "bool", default: false, store: "server" },
+  // Mihon's "Automatically refresh trackers": after a manga's chapters
+  // come, core reads its tracks from each logged-in tracker (#438).
+  { key: "refreshTracksOnUpdate", label: "Refresh trackers during library updates", type: "bool", default: false, store: "server" },
   // The library check, with the count of its problems as the value.
   { key: "libraryCheck", label: "Library check", type: "action", command: "view.check" },
   // Mihon's default category for manga added to the library: "ask", "0"
   // (Default: no category) or a category id. The window applies it when a
   // manga is added.
   { key: "defaultCategory", label: "Default category", type: "category", default: "ask", store: "meta" },
-  // The server refuses a folder that does not exist; empty means its own.
-  { key: "downloadsPath", label: "Download folder", type: "text", default: "", store: "server", pattern: /^(\/.*)?$/, hint: "Enter an absolute path, or nothing for the server's own folder.", blank: "server default" },
-  // New downloads only; the server reads chapters on disk in either form.
-  { key: "downloadAsCbz", label: "Save downloads as CBZ", type: "bool", default: false, store: "server" },
+  // Core moves the downloads into a new or empty folder, and refuses another (DownloadsMove.js follows the move); empty means its own.
+  { key: "downloadsPath", label: "Download folder", type: "text", default: "", store: "server", pattern: /^(\/.*)?$/, hint: "Enter the absolute path of a new or empty folder, or nothing for the server's own folder. The downloads move there.", blank: "server default" },
   // The local source's folder (Mihon's local source): a folder per manga,
   // a folder of images or a .cbz per chapter. The server refuses a folder
   // that does not exist; empty means its root's local.
   { key: "localSourcePath", label: "Local manga folder", type: "text", default: "", store: "server", pattern: /^(\/.*)?$/, hint: "Enter an absolute path, or nothing for the server's own folder.", blank: "server default" },
-  // Mihon's auto-download group, all server settings: the library update
-  // queues the new chapters. d in Categories includes or excludes a
+  // Mihon's auto-download group, all server settings: a library update or
+  // a manga's refresh queues the new chapters (core's AutoDownload.kt). d in Categories includes or excludes a
   // category. Mihon's "Skip downloading duplicate read chapters" is closest
   // to skipping re-uploads.
   { key: "autoDownloadNewChapters", label: "Auto-download new chapters", type: "bool", default: false, store: "server" },
@@ -244,6 +302,78 @@ var ROWS = [
   { key: "autoBackupIncludeHistory", label: "Backups include history", type: "bool", default: true, store: "server" },
   { key: "createBackup", label: "Create a backup", type: "action", command: "backup.create" }
 ]
+
+// The Settings tab's sections, in order, each with its rows' keys in order.
+// Every row sits in exactly one section; the load below throws on a row that
+// is in none, so a new setting must name its section here.
+var SECTIONS = [
+  { title: "General", keys: ["downloadedOnly", "incognito"] },
+  { title: "Sources", keys: ["showNsfw", "flareSolverrEnabled", "flareSolverrUrl"] },
+  { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
+  { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
+  { title: "Library & updates", keys: ["defaultCategory", "libraryCheck", "globalUpdateInterval", "excludeUnreadChapters", "excludeNotStarted", "excludeCompleted", "excludeOutsideReleasePeriod", "updateMangas", "refreshTracksOnUpdate"] },
+  { title: "Notifications", keys: ["notifyNewChapters", "notifyExtensionUpdates", "notifyBackupFailed", "notifyUpdateFailures", "hideNotificationContent"] },
+  { title: "Downloads & folders", keys: ["downloadsPath", "localSourcePath", "pageFolder", "autoDownloadNewChapters", "excludeEntryWithUnreadChapters", "autoDownloadIgnoreReUploads", "downloadAhead", "deleteAfterMarkRead", "deleteAfterRead", "deleteBookmarked"] },
+  { title: "Sync & backups", keys: ["syncFolder", "autoSync", "syncHealth", "backupPath", "backupInterval", "backupTime", "backupTTL", "autoBackupIncludeCategories", "autoBackupIncludeChapters", "autoBackupIncludeTracking", "autoBackupIncludeHistory", "createBackup"] }
+]
+// Shown after the Storage and Data blocks (SettingsView.qml), above the
+// tracker logins.
+var TRACKER_SECTION = { title: "Trackers", keys: ["trackAfterReading", "trackOnMarkRead"] }
+
+// ROWS: the rows in section order, each with its section's title. MAIN is
+// those above the Storage block; TRACKER those under the Trackers header.
+var ROWS = []
+var MAIN = []
+var TRACKER = []
+;(function() {
+  var byKey = {}
+  UNSORTED.forEach(function(r) { byKey[r.key] = r })
+  var used = {}
+  SECTIONS.concat([TRACKER_SECTION]).forEach(function(sec) {
+    sec.keys.forEach(function(k) {
+      if (!byKey[k] || used[k]) throw new Error("Settings section " + sec.title + ": unknown or repeated row " + k)
+      used[k] = true
+      byKey[k].section = sec.title
+      ROWS.push(byKey[k])
+      ;(sec === TRACKER_SECTION ? TRACKER : MAIN).push(byKey[k])
+    })
+  })
+  UNSORTED.forEach(function(r) { if (!used[r.key]) throw new Error("Settings row " + r.key + " is in no section") })
+})()
+
+// Cursor space: MAIN rows, the cache clear, one per data action
+// (actionCount), the TRACKER rows, then one per tracker login.
+function cursorOf(row, actionCount) {
+  var i = indexOfKey(MAIN, row)
+  return i >= 0 ? i : MAIN.length + 1 + actionCount + indexOfKey(TRACKER, row)
+}
+
+// By key: a row that came through a QML model is not the same object.
+function indexOfKey(rows, row) {
+  for (var i = 0; i < rows.length; i++) if (rows[i].key === row.key) return i
+  return -1
+}
+
+// A cursor -> { row } | { cache: true } | { action: i } | { login: i }.
+function target(cursor, actionCount) {
+  if (cursor < MAIN.length) return { row: MAIN[cursor] }
+  if (cursor === MAIN.length) return { cache: true }
+  var a = cursor - MAIN.length - 1
+  if (a < actionCount) return { action: a }
+  var t = a - actionCount
+  return t < TRACKER.length ? { row: TRACKER[t] } : { login: t - TRACKER.length }
+}
+
+// The cursor count: every row, the cache clear, the actions and the logins.
+function cursorCount(actionCount, loginCount) {
+  return MAIN.length + 1 + actionCount + TRACKER.length + loginCount
+}
+
+// Whether a header shows above this MAIN row. The Trackers header is the view's own.
+function startsSection(row) {
+  var i = indexOfKey(MAIN, row)
+  return i === 0 || (i > 0 && MAIN[i - 1].section !== row.section)
+}
 
 function defaults() {
   var v = {}
@@ -433,6 +563,14 @@ if (typeof module !== "undefined") {
   module.exports = {
     META_PREFIX: META_PREFIX,
     ROWS: ROWS,
+    SECTIONS: SECTIONS,
+    TRACKER_SECTION: TRACKER_SECTION,
+    MAIN: MAIN,
+    TRACKER: TRACKER,
+    cursorOf: cursorOf,
+    target: target,
+    cursorCount: cursorCount,
+    startsSection: startsSection,
     initial: initial,
     loadPayloads: loadPayloads,
     refused: refused,

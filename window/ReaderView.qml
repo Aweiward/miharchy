@@ -16,7 +16,7 @@ import "Scan.js" as Scan
 import "Settings.js" as Settings
 
 // The reader over the whole window. It fetches pages and saves the read
-// state itself; Reader.js decides. shell.qml forwards every "reader."
+// state itself; Reader.js decides. Main.qml forwards every "reader."
 // command to run().
 Rectangle {
   id: view
@@ -34,15 +34,20 @@ Rectangle {
   readonly property var skip: ({ read: values.skipRead, filtered: values.skipFiltered, dupe: values.skipDupe, downloaded: values.downloadedOnly === true })
   readonly property string skipKey: [skip.read, skip.filtered, skip.dupe, skip.downloaded].join()
   readonly property bool deleteBookmarked: values.deleteBookmarked === true
+  // Dim pages, Color tint, Grayscale and Invert colors: Reader.look().
+  readonly property var look: Reader.look(values)
   // What the chapter list comes from: { chapters, prefs }, the manga's
   // chapters newest first and its chapter choices.
   property var source: null
   // Only the latest start may set the chapter list.
   property int startSeq: 0
+  // One reading-mode save at a time; m presses during it send the newest mode after it (#338).
+  property bool modeSaving: false
+  property var modeAgain: null // the manga id of a save that waits
   // The settings panel (s) and its cursor.
   property bool panelOpen: false
   property int panelCursor: 0
-  readonly property var panelRows: reader ? Reader.panelRows(reader, values) : []
+  readonly property var panelRows: reader && panelOpen ? Reader.panelRows(reader, values) : []
   // No default route, checked as each chapter loads: the transition page
   // then warns of a chapter not downloaded.
   property bool offline: false
@@ -55,7 +60,7 @@ Rectangle {
   // What the last o or y did, until the next reader command.
   property string note: ""
   // On a Catch-up stop: the chapters it counted, and what n opens, which
-  // shell.qml looks up: { target, title }, null for none, undefined until
+  // Main.qml looks up: { target, title }, null for none, undefined until
   // known.
   readonly property int caughtUp: reader ? Reader.caughtUp(reader) : 0
   property var upNext
@@ -87,15 +92,146 @@ Rectangle {
   property var scans: ({})
   // Spreads, split pages, crops and levels, as the turn and the pager take
   // them.
-  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), split: values.dualPageSplit === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
+  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
   // What the pager shows: Reader.spread(), null in the strip or while the
   // pages load.
   readonly property var shown: open && reader.state === "ok" && !inStrip ? Reader.spread(reader, layout, pageFit, { width: width, height: height }, zoom) : null
+  // A slot off screen takes its new page only once the shown pages have drawn:
+  // the fetch and the garbage its bytes make then land after the turn's frames,
+  // not inside them (#433).
+  property bool aheadOk: false
+  property int aheadSwaps: 0
+  function shownDrawn() {
+    for (var i = 0; i < slots.count; i++) {
+      var s = slots.itemAt(i)
+      if (s && s.item !== null && slotImages[i].status !== Image.Ready) return false
+    }
+    return true
+  }
+  Connections {
+    target: view.Window.window
+    enabled: view.shown !== null && !view.nativeChapter && !view.aheadOk
+    function onFrameSwapped() {
+      if (!view.shownDrawn()) return
+      if (++view.aheadSwaps >= 2) view.aheadOk = true
+      else view.Window.window.update()
+    }
+  }
   // A new page or half, its size known, a fit, a window size or spreads
   // turning on start the page over at its start; a zoom keeps the spot
   // (zoomTo).
-  readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual].join() : ""
+  readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual, layout.split, layout.splitTall].join() : ""
   onPlaceKeyChanged: if (shown) Qt.callLater(pager.place)
+
+  // The native page surface (the MiharchyNative module, which Setup builds
+  // and window/native.sh puts on QML_IMPORT_PATH), or null: the pager's
+  // images then draw every page, as MIHARCHY_NATIVE_PAGES=0 asks. Paged, it sits in the pager's content, so the pager scrolls and
+  // pans it, and draws what view.shown lays out. In the strip it sits over
+  // the strip's pages, which hold no image: each page's delegate places it
+  // (placeStrip) and the surface follows the strip's scroll. Where it draws
+  // (Reader.nativeChapter), the images hold nothing.
+  property var pageSurface: null
+  readonly property var nativeChapter: pageSurface ? Reader.nativeChapter(reader, config) : null
+  // The chapter the surface has open, whether as the strip, and the layout it was handed last.
+  property var nativeOpen: null
+  property bool nativeInStrip: false
+  property var nativeShown: null
+  onNativeChapterChanged: nativeShow()
+  onShownChanged: {
+    aheadOk = false
+    aheadSwaps = 0
+    if (pageSurface) nativeShow()
+  }
+  onInStripChanged: if (pageSurface) nativeShow()
+  // At once, inside the key's handler: the surface starts the page this frame.
+  function nativeShow() {
+    var n = nativeChapter
+    var inS = n !== null && Reader.strip(reader.mode)
+    if (n !== nativeOpen || inS !== nativeInStrip) {
+      var was = nativeOpen
+      nativeOpen = n
+      nativeInStrip = inS
+      nativeShown = null
+      nativeFailed = ({})
+      if (n) {
+        pageSurface.parent = inS ? strip : pager.contentItem
+        pageSurface.open(n.chapter, n.count, inS, reader.page)
+      } else if (was) pageSurface.close()
+    }
+    if (!n || !shown || shown === nativeShown) return
+    // A turn onto a page that failed fetches it again, in the surface too.
+    if (!nativeShown || nativeShown.items[0].page !== shown.items[0].page) nativeForget(shown.items)
+    nativeShown = shown
+    pageSurface.setLayout(shown.items, pageFit, width, height, zoom)
+  }
+  // Pages the surface could not load: why, by page. The problem text names the
+  // one shown; r fetches it again.
+  property var nativeFailed: ({})
+  readonly property string nativeProblem: nativeChapter ? Reader.nativeProblem(nativeFailed, nativeItems()) : ""
+  // The pages a failure is told and retried for: those laid out, or in the strip every page that failed (the
+  // surface loads only those near the view).
+  function nativeItems() {
+    if (shown) return shown.items
+    if (!nativeInStrip) return []
+    return Object.keys(nativeFailed).map(function(p) { return { page: Number(p) } })
+  }
+  function nativeForget(items) {
+    var hit = false
+    for (var i = 0; i < items.length; i++) hit = hit || items[i].page in nativeFailed
+    if (!hit) return
+    var kept = {}
+    for (var p in nativeFailed) kept[p] = nativeFailed[p]
+    for (i = 0; i < items.length; i++) delete kept[items[i].page]
+    nativeFailed = kept
+  }
+  // The next chapter's first page (preloaded) decodes ahead in the surface too.
+  onPreloadedChanged: {
+    var m = pageSurface && nativeChapter ? /\/api\/page\/(\d+)\/(\d+)$/.exec(preloaded.page) : null
+    if (m && preloaded.page === config.url + "/api/page/" + m[1] + "/" + m[2]) pageSurface.preload(Number(m[1]), Number(m[2]))
+  }
+
+  // The module records the Qt it was built against: it records QRhi calls,
+  // which have no compatibility promise, so another Qt keeps the images. A
+  // missing module throws here, never at startup.
+  function loadSurface() {
+    try {
+      var info = Qt.createQmlObject("import MiharchyNative\nNativeInfo {}", view, "NativeInfo")
+      var built = info.builtQt, running = info.runtimeQt
+      info.destroy()
+      if (built !== running) {
+        console.warn("miharchy: native pages off: built for Qt " + built + ", running " + running)
+        return
+      }
+      pageSurface = Qt.createQmlObject("import QtQuick\nimport MiharchyNative\nPageSurface { anchors.fill: parent }", pager.contentItem, "PageSurface")
+    } catch (e) {
+      console.warn("miharchy: native pages off: " + e)
+      return
+    }
+    pageSurface.visible = Qt.binding(function() { return view.nativeChapter !== null })
+    pageSurface.cropping = Qt.binding(function() { return view.cropping })
+    pageSurface.leveling = Qt.binding(function() { return view.leveling })
+    pageSurface.pageSized.connect(function(page, w, h) { if (view.nativeOpen && page < view.reader.pages.length) view.sized(view.reader.pages[page], w, h) })
+    // Its own scan of each page, made on the decode worker: the layout crops and levels from it as from the Canvas's.
+    pageSurface.pageScanned.connect(function(page, scan) { if (view.nativeOpen && page < view.reader.pages.length) view.scanIn(view.reader.pages[page], scan) })
+    pageSurface.pageFailed.connect(function(page, why) {
+      if (!view.nativeOpen) return
+      var f = {}
+      for (var p in view.nativeFailed) f[p] = view.nativeFailed[p]
+      f[page] = why
+      view.nativeFailed = f
+    })
+    // The next chapter's page, ready before the turn: its size and scan go in now, so the turn lays it out at once.
+    pageSurface.preloaded.connect(function(chapter, page, w, h, scan) {
+      var url = view.config ? view.config.url + "/api/page/" + chapter + "/" + page : ""
+      if (url !== view.preloaded.page) return
+      view.sized(url, w, h)
+      if (scan.width !== undefined) view.scanIn(url, scan)
+    })
+    if (config) pageSurface.setCore(config.url, config.secret)
+    console.log("miharchy: native pages on")
+  }
+
+  Component.onCompleted: if (Quickshell.env("MIHARCHY_NATIVE_PAGES") !== "0") loadSurface()
 
   function sized(url, w, h) {
     var s = pageSizes[url]
@@ -119,7 +255,7 @@ Rectangle {
       scans = kept
     }
     scanQueue = scanQueue.concat([{ url: url, file: file, at: Date.now() }])
-    if (scanner.available) scanner.loadImage(file)
+    if (scanner.available) scanner.loadImage(file, Qt.size(256, 256))
   }
 
   function scanned() {
@@ -130,30 +266,29 @@ Rectangle {
     })
   }
 
-  // The page drawn at 256 px on its long side, for Scan.analyze. A page
-  // the Canvas cannot read shows whole.
+  // The page as the scanner loaded it, 256 px on its long side, for
+  // Scan.analyze. Its own pixels, not the Canvas's: getImageData reads
+  // device pixels, so at a scale above 1 it returned only the page's top
+  // left. A page the Canvas cannot read shows whole.
   function read(q) {
     var result = { failed: true }
     try {
       if (scanner.isImageLoaded(q.file)) {
-        var ctx = scanner.getContext("2d")
-        var whole = ctx.createImageData(q.file)
-        var k = scanner.width / Math.max(whole.width, whole.height)
-        var w = Math.max(1, Math.round(whole.width * k))
-        var h = Math.max(1, Math.round(whole.height * k))
-        ctx.clearRect(0, 0, scanner.width, scanner.height)
-        ctx.drawImage(q.file, 0, 0, w, h)
-        result = Scan.analyze(ctx.getImageData(0, 0, w, h).data, w, h)
-        sized(q.url, whole.width, whole.height)
+        var small = scanner.getContext("2d").createImageData(q.file)
+        result = Scan.analyze(small.data, small.width, small.height)
       }
     } catch (e) {
       result = { failed: true }
     }
     scanner.unloadImage(q.file)
     result.ms = Date.now() - q.at
+    scanIn(q.url, result)
+  }
+
+  function scanIn(url, result) {
     var next = {}
     for (var u in scans) next[u] = scans[u]
-    next[q.url] = result
+    next[url] = result
     scans = next
   }
 
@@ -163,7 +298,7 @@ Rectangle {
     opacity: 0
     width: 256
     height: 256
-    onAvailableChanged: if (available) view.scanQueue.forEach(function(q) { scanner.loadImage(q.file) })
+    onAvailableChanged: if (available) view.scanQueue.forEach(function(q) { scanner.loadImage(q.file, Qt.size(256, 256)) })
     onImageLoaded: view.scanned()
   }
 
@@ -182,10 +317,10 @@ Rectangle {
   signal deleted()
   signal key(var event)
   signal editEnded()
-  // z, + and - change a Settings row; shell.qml saves it.
+  // z, + and - change a Settings row; Main.qml saves it.
   signal setting(var row, var value)
   signal caughtUpOn(int mangaId)
-  // n on a Catch-up stop: shell.qml runs the next key, peek(true).
+  // n on a Catch-up stop: Main.qml runs the next key, peek(true).
   signal nextManga()
 
   visible: open
@@ -200,10 +335,25 @@ Rectangle {
     pagesSeq++
     reader = null
     layoutStrip()
+    if (pageSurface && config) pageSurface.setCore(config.url, config.secret)
   }
 
   function send(payload, done) {
     return Session.send(config, payload, done)
+  }
+
+  function saveMode() {
+    if (modeSaving) {
+      modeAgain = reader.mangaId
+      return
+    }
+    modeSaving = true
+    send(Reader.modePayload(reader), function() {
+      view.modeSaving = false
+      var again = view.reader && view.reader.mangaId === view.modeAgain
+      view.modeAgain = null
+      if (again) view.saveMode()
+    })
   }
 
   // manga: the manga detail's; chapters: newest first, as it lists them;
@@ -222,6 +372,7 @@ Rectangle {
     pageSizes = {}
     scans = {}
     aheadFor = -1
+    preloaded = { id: -1, reply: null, config: null, page: "" }
     loadPages()
     var seq = ++startSeq
     send(Prefs.loadPayload(table, manga.id), function(reply) {
@@ -229,6 +380,11 @@ Rectangle {
       view.source = { chapters: chapters, prefs: Prefs.read(table, reply.data, defaults) }
       view.relist()
     })
+  }
+
+  // A chapter's name as the manga's display mode (Chapters.label) shows it.
+  function chapterLabel(c) {
+    return Chapters.label(c.name, c.number, source ? source.prefs.chapterDisplay : "title")
   }
 
   // The chapter open now, which a quick ] may have moved, is the one kept.
@@ -246,6 +402,8 @@ Rectangle {
     leave()
     pagesSeq++
     var id = Reader.chapterId(reader)
+    if (pageSurface) pageSurface.preload(-1, -1)
+    pageFile.url = ""
     reader = null
     layoutStrip()
     closed(id)
@@ -259,19 +417,53 @@ Rectangle {
     route.running = true
     var seq = ++pagesSeq
     var cfg = config
+    var early = preloaded.reply && preloaded.id === payload.body.id ? preloaded : null
+    // Cleared first: pagesIn may preload the chapter after this one. aheadPage keeps its page idle, so the slots find it.
+    preloaded = { id: -1, reply: null, config: null, page: "" }
+    if (early) return pagesIn(early.reply, early.config)
     send(payload, function(reply) {
-      if (seq !== view.pagesSeq) return
-      view.reader = Reader.reduce(view.reader, { type: "pages", reply: reply, config: cfg, now: Date.now() })
-      view.layoutStrip()
-      view.save()
-      view.downloadAhead()
+      if (seq === view.pagesSeq) view.pagesIn(reply, cfg)
     })
+  }
+
+  function pagesIn(reply, cfg) {
+    reader = Reader.reduce(reader, { type: "pages", reply: reply, config: cfg, now: Date.now() })
+    layoutStrip()
+    save()
+    downloadAhead()
+  }
+
+  // The next chapter's page list, fetched ahead as Mihon does
+  // (Reader.preload), and the page the turn into it opens on, whose file
+  // and scan aheadPage holds: the turn shows it without a request. The
+  // page is fixed when the list arrives, not bound to the reader.
+  property var preloaded: ({ id: -1, reply: null, config: null, page: "" })
+  onReaderChanged: {
+    var id = reader ? Reader.preload(reader) : null
+    if (id === null || id === preloaded.id) return
+    var cfg = config
+    preloaded = { id: id, reply: null, config: null, page: "" }
+    send({ route: "chapter.pages", body: { id: id } }, function(reply) {
+      if (view.preloaded.id !== id || reply.state !== "ok") return
+      view.preloaded = { id: id, reply: reply, config: cfg, page: Reader.preloadedPage(view.reader, reply, cfg) }
+    })
+  }
+
+  ServerImage {
+    id: aheadPage
+    visible: false
+    config: view.config
+    url: view.nativeChapter ? "" : view.preloaded.page
+    hold: true
+    readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
+    onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+    onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
   }
 
   // Once per chapter opened: a retry or a page fetch again queues nothing
   // new. The queue shows any failure; the reader says nothing.
   property int aheadFor: -1
-  // The Downloads view shows the other server's queue (shell.qml): this
+  // The Downloads view shows the other server's queue (Main.qml): this
   // chapter's server queues and deletes nothing.
   property bool downloadsOff: false
   function downloadAhead() {
@@ -403,6 +595,10 @@ Rectangle {
     if (!inStrip || reader === before) return
     scrollAnimation.stop()
     strip.pinToEnd = reader.page === reader.pages.length - 1
+    // A page that changed size this tick (a new width) has not moved the
+    // pages after it yet: lay them out first, or the jump lands where the
+    // page was before.
+    strip.forceLayout()
     if (strip.pinToEnd) strip.positionViewAtEnd()
     else strip.positionViewAtIndex(reader.page, ListView.Beginning)
   }
@@ -454,7 +650,7 @@ Rectangle {
   }
 
   // The manga's reading mode saves to its meta; every other row is a
-  // Settings row, which shell.qml saves.
+  // Settings row, which Main.qml saves.
   function choose() {
     var p = panelRows[panelCursor]
     if (p.manga) run("reader.mode")
@@ -526,6 +722,12 @@ Rectangle {
         if (caughtUp && upNext) nextManga()
         return
       case "reader.retry":
+        if (nativeProblem) {
+          var items = nativeItems()
+          items.forEach(function(it) { if (it.page in view.nativeFailed) view.pageSurface.retry(it.page) })
+          nativeForget(items)
+          return
+        }
         reader = Reader.reduce(reader, { type: "retry" })
         loadPages()
         return
@@ -534,7 +736,7 @@ Rectangle {
         return
       case "reader.mode":
         reader = Reader.reduce(reader, { type: "mode" })
-        send(Reader.modePayload(reader), function() {})
+        saveMode()
         layoutStrip()
         return
       case "reader.nextChapter":
@@ -623,14 +825,16 @@ Rectangle {
 
   function tap(x, y) {
     if (editing) return
-    var id = Reader.tapZone(reader.mode, x, y, width, height)
+    var id = Reader.tapZone(reader.mode, x, y, width, height, values)
     if (id) run(id)
   }
 
   // The image of the page shown (the first of a spread), in the pager or
-  // the strip, or null while it is not there.
+  // the strip, or null while it is not there. The native surface holds no
+  // file: pageFile fetches the page's when S or Y asks for it.
   function shownImage() {
     if (!reader || reader.state !== "ok") return null
+    if (nativeChapter) return pageFile.loadedUrl === reader.pages[reader.page] && pageFile.filePath ? pageFile : null
     if (inStrip) return strip.itemAtIndex(reader.page)
     return slotImages[Reader.slotOf(reader.page)] || null
   }
@@ -642,6 +846,13 @@ Rectangle {
   // says how it went.
   function pageAction(id) {
     var image = shownImage()
+    if (!image && nativeChapter) {
+      if (pageWanted) return
+      pageWanted = id
+      if (pageFile.url === reader.pages[reader.page]) pageFile.load()
+      else pageFile.url = reader.pages[reader.page]
+      return
+    }
     if (!image || !image.filePath) {
       note = "The page has not loaded yet"
       return
@@ -658,6 +869,25 @@ Rectangle {
       pageProcess.command = Reader.copyCommand(image.filePath, image.contentType)
     }
     pageProcess.running = true
+  }
+
+  // S or Y waiting for pageFile, while the native surface draws.
+  property string pageWanted: ""
+  ServerImage {
+    id: pageFile
+    visible: false
+    config: view.config
+    hold: true
+    keepIdle: false
+    onFilePathChanged: if (filePath && view.pageWanted) view.pageFileIn()
+    onFailedChanged: if (failed && view.pageWanted) view.pageFileIn()
+  }
+  function pageFileIn() {
+    var id = pageWanted
+    pageWanted = ""
+    if (!reader || pageFile.loadedUrl !== reader.pages[reader.page]) return
+    if (pageFile.failed) note = "The page has not loaded yet"
+    else pageAction(id)
   }
 
   Process {
@@ -692,135 +922,174 @@ Rectangle {
     onTriggered: view.exitNow()
   }
 
-  // The page shown, sized by the page fit. A page larger than the view
-  // scrolls; a new page starts at its top, and on the side the reading
-  // starts from (Mihon's automatic zoom start).
-  Flickable {
-    id: pager
+  // The pages, paged or the strip, native or not. Grayscale and Invert
+  // colors (#441) draw them once more through MultiEffect, only while one is
+  // on: its shader draws (v - 0.5) * (1 + contrast) + 0.5, so -2 inverts,
+  // and saturation -1 is gray. Off, the layer and its texture do not exist.
+  Item {
     anchors.fill: parent
-    visible: view.open && !view.inStrip
-    contentWidth: view.shown ? view.shown.width : width
-    contentHeight: view.shown ? view.shown.height : height
-    boundsBehavior: Flickable.StopAtBounds
-    clip: true
-
-    function place() {
-      contentY = 0
-      contentX = view.reader && view.reader.mode === "paged-rtl" ? contentWidth - width : 0
+    layer.enabled: view.look.grayscale || view.look.invert
+    layer.effect: MultiEffect {
+      saturation: view.look.grayscale ? -1 : 0
+      contrast: view.look.invert ? -2 : 0
     }
 
-    // Each slot keeps its page while that page stays within the two before
-    // and three after the one shown, so a live Image holds it decoded and a
-    // turn shows it at once. A slot shows its page where view.shown puts
-    // it, only the part its clip names: a split half, a crop.
-    Repeater {
-      id: slots
-      model: Reader.SLOTS
+    // The page shown, sized by the page fit. A page larger than the view
+    // scrolls; a new page starts at its top, and on the side the reading
+    // starts from (Mihon's automatic zoom start).
+    Flickable {
+      id: pager
+      anchors.fill: parent
+      visible: view.open && !view.inStrip
+      contentWidth: view.shown ? view.shown.width : width
+      contentHeight: view.shown ? view.shown.height : height
+      boundsBehavior: Flickable.StopAtBounds
+      clip: true
 
-      Item {
-        id: slot
-        required property int index
-        Component.onCompleted: view.slotImages[index] = image
-        readonly property var held: view.shown ? Reader.slots(view.reader)[index] : null
-        readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
-        // A page out of view decodes at the size it would show alone.
-        readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
-        x: item ? item.x : 0
-        y: item ? item.y : 0
-        width: size.width
-        height: size.height
-        visible: item !== null
-        clip: true
+      function place() {
+        contentY = 0
+        contentX = view.reader && view.reader.mode === "paged-rtl" ? contentWidth - width : 0
+      }
 
-        ServerImage {
-          id: image
-          readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
-          onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
-          // Auto levels: the page drawn once more through the stretch, only
-          // while it has one. A page out of view has none until it shows.
-          readonly property var stretch: Scan.effect(slot.item ? slot.item.levels : null)
-          layer.enabled: stretch !== null
-          layer.effect: MultiEffect {
-            contrast: image.stretch ? image.stretch.contrast : 0
-            brightness: image.stretch ? image.stretch.brightness : 0
+      // Each slot keeps its page while that page stays within the two before
+      // and three after the one shown, so a live Image holds it decoded and a
+      // turn shows it at once. A slot shows its page where view.shown puts
+      // it, only the part its clip names: a split half, a crop.
+      Repeater {
+        id: slots
+        model: Reader.SLOTS
+
+        Item {
+          id: slot
+          required property int index
+          Component.onCompleted: view.slotImages[index] = image
+          readonly property var held: view.shown && !view.nativeChapter ? Reader.slots(view.reader)[index] : null
+          readonly property var item: held && view.shown ? view.shown.items.filter(function(it) { return it.page === slot.held.page })[0] || null : null
+          readonly property string want: held ? held.url : ""
+          function sync() {
+            if (want === "" || item !== null || view.aheadOk) image.url = want
           }
-          width: slot.size.width
-          height: slot.size.height
-          // A clipped image's implicit size is its clip's.
-          onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
-          onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
-          config: view.config
-          url: slot.held ? slot.held.url : ""
-          keepIdle: false
-          hold: view.scanning && !(url in view.scans)
-          // Decoded at the size shown, not the scan's: six full-size scans
-          // would hold hundreds of megabytes. Stretch, as the size already
-          // keeps the aspect. A crop or a split half decodes only its part.
-          sourceSize: Qt.size(slot.size.sourceWidth, slot.size.sourceHeight)
-          sourceClipRect: slot.size.clip ? Qt.rect(slot.size.clip.x, slot.size.clip.y, slot.size.clip.width, slot.size.clip.height) : Qt.rect(0, 0, 0, 0)
-          // A new clip, as a split page turns its half, decodes again: the
-          // old picture stays until then.
-          retainWhileLoading: true
-          asynchronous: true
-          cache: true
-          smooth: true
-          mipmap: true
+          onWantChanged: sync()
+          onItemChanged: sync()
+          Connections {
+            target: view
+            function onAheadOkChanged() { slot.sync() }
+          }
+          // A page out of view decodes at the size it would show alone.
+          readonly property var size: item || (held ? Reader.alone(view.reader, held.page, view.layout, view.pageFit, { width: pager.width, height: pager.height }, view.zoom) : { width: 0, height: 0, sourceWidth: 0, sourceHeight: 0, clip: null })
+          x: item ? item.x : 0
+          y: item ? item.y : 0
+          width: size.width
+          height: size.height
+          visible: item !== null
+          clip: true
+
+          ServerImage {
+            id: image
+            readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
+            onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+            // Auto levels: the page drawn once more through the stretch, only
+            // while it has one. A page out of view has none until it shows.
+            readonly property var stretch: Scan.effect(slot.item ? slot.item.levels : null)
+            layer.enabled: stretch !== null
+            layer.effect: MultiEffect {
+              contrast: image.stretch ? image.stretch.contrast : 0
+              brightness: image.stretch ? image.stretch.brightness : 0
+            }
+            width: slot.size.width
+            height: slot.size.height
+            // A clipped image's implicit size is its clip's.
+            onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
+            onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
+            onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
+            config: view.config
+            keepIdle: false
+            hold: view.scanning && !(url in view.scans)
+            // Decoded at the size shown, not the scan's: six full-size scans
+            // would hold hundreds of megabytes. Stretch, as the size already
+            // keeps the aspect. A crop or a split half decodes only its part.
+            sourceSize: Qt.size(slot.size.sourceWidth, slot.size.sourceHeight)
+            sourceClipRect: slot.size.clip ? Qt.rect(slot.size.clip.x, slot.size.clip.y, slot.size.clip.width, slot.size.clip.height) : Qt.rect(0, 0, 0, 0)
+            // A new clip, as a split page turns its half, decodes again: the
+            // old picture stays until then.
+            retainWhileLoading: true
+            asynchronous: true
+            cache: true
+            smooth: true
+            mipmap: true
+          }
         }
       }
     }
-  }
 
-  // One vertical strip, as wide as the webtoon width setting. A ListView creates
-  // only the pages in view plus a view's height either side and destroys
-  // the rest, so a long chapter keeps a few pages decoded, each at the
-  // strip's width.
-  ListView {
-    id: strip
-    property bool positioned: false
-    // Entered backwards: the pages near the end load after the strip
-    // moves there and push the end down, so it follows until the reader
-    // scrolls.
-    property bool pinToEnd: false
-    anchors.top: parent.top
-    anchors.bottom: parent.bottom
-    anchors.horizontalCenter: parent.horizontalCenter
-    width: Reader.stripWidth(view.webtoonWidth, parent.width)
-    visible: view.inStrip
-    spacing: view.reader ? Reader.stripGap(view.reader.mode) : 0
-    cacheBuffer: height
-    boundsBehavior: Flickable.StopAtBounds
-    onContentYChanged: view.track()
-    onContentHeightChanged: if (pinToEnd) positionViewAtEnd()
-    onMovementStarted: pinToEnd = false
+    // One vertical strip, as wide as the webtoon width setting. A ListView creates
+    // only the pages in view plus a view's height either side and destroys
+    // the rest, so a long chapter keeps a few pages decoded, each at the
+    // strip's width.
+    ListView {
+      id: strip
+      property bool positioned: false
+      // Entered backwards: the pages near the end load after the strip
+      // moves there and push the end down, so it follows until the reader
+      // scrolls.
+      property bool pinToEnd: false
+      anchors.top: parent.top
+      anchors.bottom: parent.bottom
+      anchors.horizontalCenter: parent.horizontalCenter
+      width: Reader.stripWidth(view.webtoonWidth, parent.width)
+      visible: view.inStrip
+      spacing: view.reader ? Reader.stripGap(view.reader.mode) : 0
+      // The native surface fetches up to four views ahead: its pages need places that far.
+      cacheBuffer: view.nativeInStrip ? height * 4 : height
+      boundsBehavior: Flickable.StopAtBounds
+      onContentYChanged: view.track()
+      onContentHeightChanged: if (pinToEnd) positionViewAtEnd()
+      onMovementStarted: pinToEnd = false
 
-    delegate: ServerImage {
-      id: stripPage
-      required property string modelData
-      // Crop borders in the strip: the left and right only.
-      readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
-      readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
-      onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
-      readonly property var stretch: Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
-      layer.enabled: stretch !== null
-      layer.effect: MultiEffect {
-        contrast: stripPage.stretch ? stripPage.stretch.contrast : 0
-        brightness: stripPage.stretch ? stripPage.stretch.brightness : 0
+      delegate: ServerImage {
+        id: stripPage
+        required property string modelData
+        required property int index
+        // The surface's open this page was made in, while the surface draws the strip: the page holds no image then,
+        // and tells the surface where it sits.
+        property int nativeFor: -1
+        function nativePlace() { if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, y, height) }
+        onYChanged: nativePlace()
+        onHeightChanged: nativePlace()
+        Component.onCompleted: if (view.nativeInStrip) {
+          nativeFor = view.pageSurface.session
+          nativePlace()
+        }
+        Component.onDestruction: if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, 0, -1)
+        // Crop borders in the strip: the left and right only.
+        readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
+        readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
+        onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
+        onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
+        // With no size from core (a format its reader lacks), the first, whole decode gives it.
+        onImplicitWidthChanged: if (implicitWidth > 0 && !natural && !(modelData in view.pageSizes)) view.sized(modelData, implicitWidth, implicitHeight)
+        readonly property var stretch: view.nativeInStrip ? null : Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
+        layer.enabled: stretch !== null
+        layer.effect: MultiEffect {
+          contrast: stripPage.stretch ? stripPage.stretch.contrast : 0
+          brightness: stripPage.stretch ? stripPage.stretch.brightness : 0
+        }
+        width: strip.width
+        // A page still loading takes room, so the strip never asks for every
+        // page at once. Drawn by the surface: as placed from core's size and the crop.
+        height: view.nativeInStrip ? placed.height : implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
+        config: view.config
+        url: view.nativeInStrip ? "" : modelData
+        keepIdle: false
+        hold: view.scanning && !(modelData in view.scans)
+        sourceSize.width: placed.sourceWidth
+        sourceClipRect: placed.clip ? Qt.rect(placed.clip.x, placed.clip.y, placed.clip.width, placed.clip.height) : Qt.rect(0, 0, 0, 0)
+        fillMode: Image.PreserveAspectFit
+        asynchronous: true
+        smooth: true
       }
-      width: strip.width
-      // A page still loading takes room, so the strip never asks for every
-      // page at once.
-      height: implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
-      config: view.config
-      url: modelData
-      keepIdle: false
-      hold: view.scanning && !(modelData in view.scans)
-      sourceSize.width: placed.sourceWidth
-      sourceClipRect: placed.clip ? Qt.rect(placed.clip.x, placed.clip.y, placed.clip.width, placed.clip.height) : Qt.rect(0, 0, 0, 0)
-      fillMode: Image.PreserveAspectFit
-      asynchronous: true
-      smooth: true
-    }
 
+    }
   }
 
   // The transition page, over the page it follows: Mihon's
@@ -870,7 +1139,7 @@ Rectangle {
               wrapMode: Text.Wrap
               maximumLineCount: 5
               elide: Text.ElideRight
-              text: line.modelData.chapter ? line.modelData.chapter.name : line.modelData.manga || line.modelData.caughtUp || line.modelData.warning || line.modelData.none
+              text: line.modelData.chapter ? view.chapterLabel(line.modelData.chapter) : line.modelData.manga || line.modelData.caughtUp || line.modelData.warning || line.modelData.none
               color: line.modelData.warning ? view.theme.urgent : line.modelData.caughtUp ? view.theme.accent : line.modelData.none ? view.theme.muted : view.theme.foreground
               font.family: view.theme.fontFamily
               font.pixelSize: line.modelData.chapter || line.modelData.manga || line.modelData.caughtUp ? view.theme.fontSize * 1.3 : view.theme.fontSize
@@ -892,11 +1161,28 @@ Rectangle {
         HintBar {
           visible: view.caughtUp > 0
           theme: view.theme
+          scope: "reader"
           text: "c continue this manga" + (view.upNext ? "   n next manga" : "")
           onKey: function(event) { view.key(event) }
         }
       }
     }
+  }
+
+  // Color tint, then Dim pages, over the pages and the transition page, below
+  // the panel and the lines. A Rectangle takes no input, and an invisible one
+  // draws nothing.
+  Rectangle {
+    anchors.fill: parent
+    visible: view.look.tint !== ""
+    color: view.look.tint || "transparent"
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    visible: view.look.dim > 0
+    color: "black"
+    opacity: view.look.dim
   }
 
   // The mouse runs the reader's own commands: a click the one its zone
@@ -1055,6 +1341,7 @@ Rectangle {
       HintBar {
         topPadding: view.theme.fontSize * 0.8
         theme: view.theme
+        scope: "reader-settings"
         text: "j k move   enter change   esc close"
         onKey: function(event) { view.key(event) }
       }
@@ -1068,8 +1355,8 @@ Rectangle {
     horizontalAlignment: Text.AlignHCenter
     wrapMode: Text.Wrap
     visible: text !== ""
-    text: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.reader.state === "loading" ? "Loading " + Reader.chapterName(view.reader) : ""
-    color: view.problem ? view.theme.urgent : view.theme.muted
+    text: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.nativeProblem ? view.nativeProblem : view.reader.state === "loading" ? "Loading " + view.chapterLabel(view.reader.chapters[view.reader.index]) : ""
+    color: view.problem || view.nativeProblem ? view.theme.urgent : view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSize
   }
@@ -1092,7 +1379,7 @@ Rectangle {
     anchors.left: incognitoMark.visible ? incognitoMark.right : parent.left
     anchors.bottom: parent.bottom
     anchors.margins: view.theme.fontSize
-    text: view.reader ? Reader.chapterName(view.reader) + (view.reader.chapters[view.reader.index].bookmarked ? "   bookmarked" : "") + ({ first: "   no previous chapter", last: "   no next chapter" }[view.reader.edge] || "") + (view.original ? "   original page" : "") + (view.note ? "   " + view.note : "") : ""
+    text: view.reader ? view.chapterLabel(view.reader.chapters[view.reader.index]) + (view.reader.chapters[view.reader.index].bookmarked ? "   bookmarked" : "") + ({ first: "   no previous chapter", last: "   no next chapter" }[view.reader.edge] || "") + (view.original ? "   original page" : "") + (view.note ? "   " + view.note : "") : ""
     color: view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSmall

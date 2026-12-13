@@ -7,10 +7,12 @@
 # Usage: tools/release-stable vX.Y.Z [remote]
 set -eu
 
-# The files only coding agents use, and the site's trailer video, which only
-# the Pages build needs: they stay on main. Setup builds miharchy-core from
-# the plugin's core/ and sync/, so both ship (#373).
-EXCLUDED="AGENTS.md CLAUDE.md .claude docs/agents site/img/trailer.mp4 site/img/trailer-poster.webp"
+# The files only coding agents use, the site's capture tools and images (the
+# captures show manga covers Miharchy has no licence for; the tools hold a
+# symlink that omarchy plugin validate refuses) and the dev-only demo scripts:
+# they stay on main. site/banner.png ships: the README shows it. Setup builds
+# miharchy-core from the plugin's core/ and sync/, so both ship (#373).
+EXCLUDED="AGENTS.md CLAUDE.md .claude docs/agents site/tools site/img native/demo"
 
 fail() { echo "release-stable: $*" >&2; exit 1; }
 

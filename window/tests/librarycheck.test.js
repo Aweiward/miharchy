@@ -249,3 +249,13 @@ test("M migrates each manga of the selection once, from its source, stalled when
     { id: 2, title: "Manga 1", sourceId: MANGADEX.id, sourceName: "MangaDex (EN)", stalled: false }
   ]);
 });
+
+test("update failed leaves out a manga the last run skipped outside its release period, unless the setting is off (#440)", () => {
+  const old = { chaptersLastFetchedAt: secs(NOW - 30 * DAY) };
+  const settings = (on) => ({ settings: { excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, excludeOutsideReleasePeriod: on } });
+  const later = { ...old, nextUpdate: NOW + 3 * DAY };
+  assert.deepEqual(kinds(data([node(1, later)], settings(true))), [], "not due at the last run");
+  assert.deepEqual(kinds(data([node(1, { ...old, nextUpdate: NOW - 2 * DAY })], settings(true))), ["failed:1"], "due, yet nothing came");
+  assert.deepEqual(kinds(data([node(1, old)], settings(true))), ["failed:1"], "no next update yet is never skipped");
+  assert.deepEqual(kinds(data([node(1, later)], settings(false))), ["failed:1"], "the setting off");
+});

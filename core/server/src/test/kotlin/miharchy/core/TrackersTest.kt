@@ -67,8 +67,9 @@ class TrackersTest {
     }
 
     /** A tracker whose list lives in memory; it counts how many of its calls ever ran at once. */
-    private class Fake(prefs: TrackerPrefs) : BaseTracker(99, "Fake", OkHttpClient(), prefs) {
+    private class Fake(prefs: TrackerPrefs, id: Long = 99) : BaseTracker(id, "Fake", OkHttpClient(), prefs) {
         val remote = ConcurrentHashMap<Long, Track>()
+        @Volatile var down = false
         private val inFlight = AtomicInteger()
         val most = AtomicInteger()
         private suspend fun <T> call(block: () -> T): T {
@@ -93,7 +94,11 @@ class TrackersTest {
             track
         }
         override suspend fun search(query: String) = listOf(TrackSearch.create(id).apply { remote_id = 500; title = "Found $query"; total_chapters = 10; tracking_url = "https://fake/500" })
-        override suspend fun refresh(track: Track) = call { remote[track.remote_id]?.let { track.copyPersonalFrom(it) }; track }
+        override suspend fun refresh(track: Track) = call {
+            if (down) throw java.io.IOException("offline")
+            remote[track.remote_id]?.let { track.copyPersonalFrom(it) }
+            track
+        }
         override suspend fun login(username: String, password: String) {
             if (password != "right") throw IllegalStateException("refused")
             saveCredentials(username, password)
@@ -198,6 +203,48 @@ class TrackersTest {
         }
     }
 
+    @Test
+    fun refreshShowsTheTrackersValuesAndLeavesTheReadStateAlone() = runBlocking {
+        Database(file).use { db ->
+            val store = TrackerStore(db)
+            val fake = Fake(store.of(99))
+            val other = Fake(store.of(98), id = 98)
+            val routes = Trackers(db, listOf(fake, other)).routes
+            for (id in listOf(99, 98)) {
+                routes.getValue("tracker.login")(obj("trackerId" to id, "username" to "u", "password" to "right"))
+                routes.getValue("track.search")(obj("trackerId" to id, "query" to "x"))
+            }
+            val m = manga(db, chapters = 10, read = 3)
+            val mine = routes.getValue("track.bind")(obj("mangaId" to m, "trackerId" to 99, "remoteId" to 500)).o().track()["id"]!!.jsonPrimitive.long
+            val theirs = routes.getValue("track.bind")(obj("mangaId" to m, "trackerId" to 98, "remoteId" to 500)).o().track()["id"]!!.jsonPrimitive.long
+
+            // Changed on the tracker's website: ahead of the 3 chapters read here, completed, scored.
+            fake.remote.getValue(500).apply { last_chapter_read = 8.0; status = 2; score = 9.0 }
+            other.down = true
+            val reply = routes.getValue("track.refresh")(obj("mangaIds" to listOf(m))).o()
+            val tracks = reply["tracks"]!!.jsonArray.associate { it.jsonObject["id"]!!.jsonPrimitive.long to it.jsonObject }
+            assertEquals(listOf(8.0, 2.0, 9.0), tracks.getValue(mine).let { listOf(it.n("lastChapterRead"), it.n("status"), it.n("score")) })
+            // The failed tracker keeps its stored track, and the reply names it.
+            assertEquals(3.0, tracks.getValue(theirs).n("lastChapterRead"))
+            val failed = reply["failed"]!!.jsonArray.single().jsonObject
+            assertEquals(theirs, failed["recordId"]!!.jsonPrimitive.long)
+            assertEquals("network", failed["kind"]!!.jsonPrimitive.content)
+
+            // A tracker that is ahead never changes a chapter's read state, and a push never lowers it.
+            assertEquals(3, db.run { c -> c.query("SELECT count(*) FROM chapter WHERE manga_id = ? AND user_read = 1", m) { it.getInt(1) }.single() })
+            other.down = false
+            routes.getValue("track.progress")(obj("mangaIds" to listOf(m)))
+            assertEquals(8.0, fake.remote.getValue(500).last_chapter_read)
+
+            // A logged-out tracker is skipped, not failed; an unbound track never comes back.
+            routes.getValue("tracker.logout")(obj("trackerId" to 98))
+            routes.getValue("track.unbind")(obj("recordId" to mine))
+            val after = routes.getValue("track.refresh")(obj("mangaIds" to listOf(m))).o()
+            assertEquals(listOf(theirs), after["tracks"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.long })
+            assertEquals(0, after["failed"]!!.jsonArray.size)
+        }
+    }
+
     /** AniList through a local site: the token login, a bind and an update, and no token in any reply. */
     @Test
     fun aniListLogsInBindsAndNeverShowsItsToken() = runBlocking {
@@ -244,12 +291,12 @@ class TrackersTest {
                 // A login that cannot reach AniList is a network failure, not a refusal.
                 val dead = OkHttpClient.Builder().addInterceptor { throw java.io.IOException("offline") }.build()
                 val offline = Trackers(db, listOf(Anilist(dead, TrackerStore(db).of(2)))).routes
-                assertEquals(Kind.network, offline.fails("tracker.login", obj("trackerId" to 2, "callbackUrl" to "https://suwayomi.org/tracker-oauth#access_token=$token")).kind)
+                assertEquals(Kind.network, offline.fails("tracker.login", obj("trackerId" to 2, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html#access_token=$token")).kind)
 
                 val authUrl = call("tracker.list", JsonObject(emptyMap())).o()["trackers"]!!.jsonArray[0].jsonObject["authUrl"]!!.jsonPrimitive.content
-                assertTrue(authUrl.startsWith("https://anilist.co/api/v2/oauth/authorize?client_id=16186"), authUrl)
-                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 2, "callbackUrl" to "https://suwayomi.org/tracker-oauth#access_token=wrong-$token")).kind)
-                call("tracker.login", obj("trackerId" to 2, "callbackUrl" to "https://suwayomi.org/tracker-oauth#access_token=$token&token_type=Bearer&expires_in=31536000"))
+                assertEquals("https://anilist.co/api/v2/oauth/authorize?client_id=59724&response_type=token", authUrl)
+                assertEquals(Kind.invalid, refused("tracker.login", obj("trackerId" to 2, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html#access_token=wrong-$token")).kind)
+                call("tracker.login", obj("trackerId" to 2, "callbackUrl" to "https://aweiward.github.io/miharchy/oauth-callback.html#access_token=$token&token_type=Bearer&expires_in=31536000"))
                 // A restart: a new store and tracker read the login back from core.db and call AniList with it.
                 val restarted = Trackers(db, listOf(Anilist(http, TrackerStore(db).of(2)))).routes
                 assertEquals(1, restarted.getValue("track.search")(obj("trackerId" to 2, "query" to "one piece")).o()["results"]!!.jsonArray.size)

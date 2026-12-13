@@ -38,3 +38,13 @@ test("every Text and TextEdit in window/ and plugin/ names its textFormat", () =
   assert.deepEqual(missing, [], "Text without textFormat");
   assert.deepEqual(unexplained, [], "textFormat other than PlainText without a comment above");
 });
+
+// Quickshell serves every file under its root as a qs:@ URL, and Qt writes
+// no compiled-QML cache for those. The window loads from outside the root,
+// so shell/ stays a stub that points at window/Main.qml.
+test("shell/ holds only the stub root, which loads window/Main.qml", () => {
+  const root = path.join(__dirname, "../../shell");
+  assert.deepEqual(fs.readdirSync(root), ["shell.qml"]);
+  assert.match(fs.readFileSync(path.join(root, "shell.qml"), "utf8"), /"window", "Main\.qml"/);
+  assert.ok(fs.existsSync(path.join(__dirname, "../Main.qml")));
+});

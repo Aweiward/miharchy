@@ -91,7 +91,7 @@ class MoveTest {
                     val ext = Extensions(probe, TestHost.host, work.resolve("probe-ext"))
                     ext.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
                     ext.routes.call("extension.install", buildJsonObject { put("pkgName", PKG) })
-                    ext.sources().single()["id"]!!.jsonPrimitive.content.toLong().also { probe.close() }
+                    ext.sources().last()["id"]!!.jsonPrimitive.content.toLong().also { probe.close() }
                 }
                 // Suwayomi's ids differ from core's: its "Action" is 7, core gives it 1.
                 val backup = encodeBackup(Backup(
@@ -106,6 +106,8 @@ class MoveTest {
                     backupCategories = listOf(BackupCategory("Action", order = 0)),
                 ))
                 val root = work.resolve("suwayomi")
+                // Suwayomi's local source folder, with a manga in it.
+                root.resolve("local/Some manga").createDirectories()
                 val mangaDir = root.resolve("downloads/mangas/Fixture Downloads (EN)/Manga_ 1_2")
                 // Chapter 1 as a folder of pages, Chapter 2 as a .cbz, both with Suwayomi's ComicInfo.xml; Chapter 3 a folder core cannot read.
                 mangaDir.resolve("Chapter 1").createDirectories().also { d ->
@@ -132,8 +134,8 @@ class MoveTest {
                     Database(data.resolve("core.db")).use { db ->
                         runBlocking { db.run { c -> c.update("INSERT INTO metas VALUES ('global', 0, 'miharchy.lastAutoBackup', '99')") } }
                         val extensions = Extensions(db, TestHost.host, data.resolve("extensions"))
-                        val browse = Browse(db, TestHost.host, extensions, data.resolve("covers"), data.resolve("downloads"))
-                        val downloadsSlice = Downloads(db, browse, extensions, data.resolve("downloads"))
+                        val browse = Browse(db, TestHost.host, extensions, data.resolve("covers"), DownloadsFolder(data.resolve("downloads")))
+                        val downloadsSlice = Downloads(db, browse, extensions, DownloadsFolder(data.resolve("downloads")))
                         val sync = Sync(db, data.resolve("sync"), "http://127.0.0.1:4591", setOf(1, 2))
                         val others = extensions.routes + sync.routes + Settings(db, data.resolve("covers")).routes + browse.routes + Library(db, extensions).routes
                         Move(db, downloadsSlice, data, data.resolve("sync")) { r, b -> others.getValue(r)(b) }.use { move ->
@@ -153,6 +155,8 @@ class MoveTest {
                             val report = first["report"]!!.jsonObject
                             assertEquals(1, report["manga"]!!.jsonPrimitive.content.toInt())
                             assertEquals(2, report["downloads"]!!.jsonPrimitive.content.toInt())
+                            // Core reads Suwayomi's local folder now.
+                            assertEquals(root.resolve("local").toString(), runBlocking { others.call("settings.get") }["settings"]!!.jsonObject["localSourcePath"]!!.jsonPrimitive.content)
                             val skipped = report["skipped"]!!.jsonArray.map { it.jsonPrimitive.content }
                             assertEquals(4, skipped.size, skipped.toString())
                             assertTrue(skipped.any { it.startsWith("Category Gone:") })
@@ -225,8 +229,8 @@ class MoveTest {
     fun aMoveNeedsExplicitPathsAndReportsAnUnreachableSuwayomi() = runBlocking {
         Database(work.resolve("core.db")).use { db ->
             val extensions = Extensions(db, TestHost.host, work.resolve("extensions"))
-            val browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), work.resolve("downloads"))
-            Move(db, Downloads(db, browse, extensions, work.resolve("downloads")), work, work.resolve("sync")) { _, _ -> error("no call") }.use { move ->
+            val browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))
+            Move(db, Downloads(db, browse, extensions, DownloadsFolder(work.resolve("downloads"))), work, work.resolve("sync")) { _, _ -> error("no call") }.use { move ->
                 val refused = runCatching { move.routes.call("move.start", buildJsonObject { put("serverRoot", "/x") }) }.exceptionOrNull()
                 assertTrue(refused is ApiError && refused.kind == Kind.invalid)
                 // A port nothing listens on.

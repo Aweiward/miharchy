@@ -7,7 +7,7 @@ const L = require("./load")("Library.js");
 // The window with nothing open, on the Library; each change(s) opens one thing.
 const state = (...changes) => {
   const s = {
-    trackAsk: null, readingCard: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
+    trackAsk: null, readingCard: { open: false }, stats: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
     restoreView: { open: false, editing: false, restore: { step: "confirm" } },
     syncView: { open: false, sync: { state: "done" }, healthMode: false }, downloadsView: { open: false },
     reader: { open: false, panelOpen: false, editing: false },
@@ -15,7 +15,7 @@ const state = (...changes) => {
     trackPanel: { open: false, picking: false, editing: false, hint: "TP" },
     mangaDetail: { open: false, dupesOpen: false, picking: false, optionsOpen: false, downloadsOpen: false, selecting: false, editing: false, writing: false, hint: "MD" },
     view: "library", browseView: { scope: "sources", editing: "", panel: null, screen: "sources", hint: "BR" },
-    extensionsView: { details: false, editing: "", hint: "EX" }, checkView: { merging: false, hint: "CK" },
+    extensionsView: { details: false, editing: "", hint: "EX" }, checkView: { merging: false, hint: "CK" }, upcomingView: { hint: "UC" },
     updatesView: { filterOpen: false, hint: "UP" },
     settingsEditing: false, libraryView: { editing: false, scope: "library", hint: "LB" }, historyView: { editing: false, hint: "HI" },
     settingsView: { loginEditing: false }, setupView: { editing: false, confirming: false },
@@ -46,6 +46,8 @@ test("the top open overlay gives the scope, in stack order", () => {
   const cases = [
     [[trackAsk, card], "track-ask"],
     [[card, next], "reading-card"],
+    [[card, set("stats.open", true)], "reading-card"],
+    [[set("stats.open", true), next], "stats"],
     [[next, downloads], "next-chapters"],
     [[restore("running"), sync, next], "restore-running"],
     [[sync, next], "sync"],
@@ -136,12 +138,12 @@ test("the hint names the field that takes the keys", () => {
 // A command for a scope nothing returns never runs. Browse screens, restore
 // steps and migration steps come from their views, so they are inputs here.
 test("every overlay or screen scope in Commands.js is one the stack returns", () => {
-  const views = ["library", "updates", "history", "settings", "browse", "setup", "check"];
+  const views = ["library", "updates", "history", "settings", "browse", "setup", "check", "upcoming"];
   const browse = ["sources", "extensions", "source", "global", "source-filters", "source-settings", "sources-languages"];
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];
   const states = [
-    [trackAsk], [card], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
+    [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
     [track], [track, set("trackPanel.picking", true)],
     ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
     ...views.map((v) => [set("view", v)]),

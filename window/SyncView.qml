@@ -5,7 +5,7 @@ import "Sync.js" as Sync
 import "Session.js" as Session
 
 // Sync now: runs the sync on miharchy-core and shows its result in a panel over the
-// window. Sync.js decides; shell.qml forwards every "sync." command to
+// window. Sync.js decides; Main.qml forwards every "sync." command to
 // run(). Closing the panel leaves a running sync to finish.
 Rectangle {
   id: view
@@ -162,6 +162,7 @@ Rectangle {
       HintBar {
         id: hint
         theme: view.theme
+        scope: view.sync.state === "held" && !view.healthMode ? "sync-held" : "sync"
         text: view.healthMode ? "esc close" : view.sync.state === "running" ? "esc hide (the sync goes on)" : view.sync.state === "held" ? "y apply   esc keep" : "esc close"
         onKey: function(event) { view.key(event) }
       }

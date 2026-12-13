@@ -53,32 +53,32 @@ private fun choice(key: String, default: Int, options: List<Int>, applied: Boole
 
 /** In `window/Settings.js`'s order, with its defaults. */
 val SETTINGS: List<Setting> = listOf(
-    // #361 brings the host's FlareSolverr fallback; Settings turns the fallback on with FlareSolverr.
-    bool("flareSolverrEnabled", false, applied = false),
-    Setting("flareSolverrUrl", JsonPrimitive("http://127.0.0.1:8191"), false, "a URL that starts with http:// or https://") {
+    // The host's FlareSolverr fallback (#361) reads these on each challenge, see [solver]. Settings turns the
+    // fallback on with FlareSolverr.
+    bool("flareSolverrEnabled", false, applied = true),
+    Setting("flareSolverrUrl", JsonPrimitive("http://127.0.0.1:8191"), true, "a URL that starts with http:// or https://") {
         Regex("^https?://\\S+$").matches(it.content)
     },
-    bool("flareSolverrAsResponseFallback", false, applied = false),
-    // The host has no WebView.
-    bool("kcefEnabled", true, applied = false),
+    bool("flareSolverrAsResponseFallback", false, applied = true),
     // Suwayomi's rule: off, or at least 6 hours.
     Setting("globalUpdateInterval", JsonPrimitive(12), true, "0, or a number of hours of at least 6") { it.intOrNull.let { h -> h == 0 || h != null && h >= 6 } },
     bool("excludeUnreadChapters", true, applied = true),
     bool("excludeNotStarted", true, applied = true),
     bool("excludeCompleted", true, applied = true),
-    // A refresh always fetches the details.
-    bool("updateMangas", false, applied = false),
-    // ponytail: stored only; the download queue writes to <core data>/downloads. A live folder first needs the queue's
-    // start-up sweep of *.part files kept to core's own files, and a plan for download_path marks under the old root.
-    path("downloadsPath", applied = false),
-    // Core always writes .cbz files.
-    bool("downloadAsCbz", false, applied = false),
-    // #374 brings local manga.
-    path("localSourcePath", applied = false),
-    // Core has no auto-download of new chapters yet.
-    bool("autoDownloadNewChapters", false, applied = false),
-    bool("excludeEntryWithUnreadChapters", true, applied = false),
-    bool("autoDownloadIgnoreReUploads", false, applied = false),
+    // Mihon's "Skip entries outside release period" (#440): Updates.kt skips a manga whose next update is after today.
+    bool("excludeOutsideReleasePeriod", true, applied = true),
+    // Updates.kt reads it on each manga.
+    bool("updateMangas", false, applied = true),
+    // Updates.kt reads it after each manga it fetched (#438).
+    bool("refreshTracksOnUpdate", false, applied = true),
+    // A change moves the downloads, see [Settings.set]; blank is <core data>/downloads.
+    path("downloadsPath", applied = true),
+    // Local.kt reads it on each call; blank is <core data>/local.
+    path("localSourcePath", applied = true),
+    // AutoDownload.kt reads these on each refresh.
+    bool("autoDownloadNewChapters", false, applied = true),
+    bool("excludeEntryWithUnreadChapters", true, applied = true),
+    bool("autoDownloadIgnoreReUploads", false, applied = true),
     path("backupPath", applied = true),
     choice("backupInterval", 1, listOf(0, 1, 2, 3, 7), applied = true),
     Setting("backupTime", JsonPrimitive("00:00"), true, "a time as HH:MM, such as 21:30") { Regex("^([01]\\d|2[0-3]):[0-5]\\d$").matches(it.content) },
@@ -93,10 +93,26 @@ private val BY_KEY = SETTINGS.associateBy { it.key }
 
 const val SETTINGS_PREFIX = "miharchy."
 
+/** A core setting's meta key: only `settings.set` writes it, so its rules (and a `downloadsPath` move) always run. */
+fun isCoreSetting(key: String) = key.startsWith(SETTINGS_PREFIX) && key.removePrefix(SETTINGS_PREFIX) in BY_KEY
+
+/** The FlareSolverr-format solver the settings name, null when it is off (#361). */
+fun solver(c: Connection): eu.kanade.tachiyomi.network.Solver? =
+    if (setting(c, "flareSolverrEnabled").content != "true") null
+    else eu.kanade.tachiyomi.network.Solver(setting(c, "flareSolverrUrl").content, setting(c, "flareSolverrAsResponseFallback").content == "true")
+
 /** A setting's value now, its default when unset or unreadable. */
 fun setting(c: Connection, key: String): JsonPrimitive {
     val s = BY_KEY.getValue(key)
     return s.read(c.query("SELECT value FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", SETTINGS_PREFIX + key) { it.getString(1) }.firstOrNull())
+}
+
+/** Stores [texts] as settings, all or none. */
+fun storeSettings(c: Connection, texts: Map<String, String>) = c.transaction {
+    c.batch(
+        "INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value",
+        texts.map { (key, text) -> listOf(SETTINGS_PREFIX + key, text) },
+    )
 }
 
 /** What backups carry, by the autoBackupInclude rows. */
@@ -112,34 +128,66 @@ fun backupFolder(c: Connection, default: Path): Path = setting(c, "backupPath").
  * `settings.get`, `settings.set` and `cache.clear` (#375, ADR 0010). [covers] is the cover cache, core's only cache:
  * chapter pages are read from the source or from a download, never kept.
  */
-class Settings(private val db: Database, private val covers: Path, private val downloads: Path = covers.resolveSibling("downloads")) {
+class Settings(
+    private val db: Database, private val covers: Path, private val downloads: DownloadsFolder = DownloadsFolder(covers.resolveSibling("downloads")),
+    private val localDefault: Path = covers.resolveSibling("local"),
+    /** Called with a new `downloadsPath`; it refuses or starts the move that stores the key (Main sets `Downloads.moveTo`). Null: a plain store. */
+    private val moveDownloads: (suspend (String) -> Unit)? = null,
+) {
     val routes: Map<String, Route> = mapOf(
         "settings.get" to { _ -> db.run { c -> reply(c) } },
         "settings.set" to { input -> set(input) },
         "cache.clear" to { _ -> buildJsonObject { put("freed", clearCovers()) } },
         // Settings' storage rows (#385): the window cannot know core's data folder, so core measures it.
         "storage.get" to { _ -> storage() },
+        // Mihon's "Data and storage" (#450).
+        "database.clear" to { _ -> buildJsonObject { put("deleted", clearDatabase()) } },
+        "readingModes.reset" to { _ ->
+            buildJsonObject { put("reset", db.run { c -> c.transaction { c.update("DELETE FROM metas WHERE scope = 'manga' AND key = 'miharchy.readingMode'") } }) }
+        },
     )
 
-    /** `{ settings: { key: value } }`, some or all keys; all are checked before any is stored. */
+    /**
+     * Mihon's "Clear database": deletes the manga outside the library that have no read history, with their chapters
+     * (the schema cascades) and metas, and answers how many. A manga with read, bookmarked or partly read chapters, a
+     * download, a queued download, a track or a custom cover stays.
+     */
+    private suspend fun clearDatabase(): Int = db.run { c ->
+        c.transaction {
+            // A stat per candidate, on the database thread, so nothing changes between the check and the delete.
+            val gone = c.query(
+                """SELECT id FROM manga WHERE user_favorite_at IS NULL
+                   AND id NOT IN (SELECT manga_id FROM history)
+                   AND id NOT IN (SELECT manga_id FROM chapter WHERE user_read = 1 OR user_bookmark = 1 OR user_last_page_read > 0 OR download_path IS NOT NULL)
+                   AND id NOT IN (SELECT ch.manga_id FROM download_queue q JOIN chapter ch ON ch.id = q.chapter_id)
+                   AND id NOT IN (SELECT manga_id FROM manga_track)""",
+            ) { it.getLong(1) }.filterNot { Files.exists(customCover(covers, it)) }
+            c.update("DELETE FROM metas WHERE scope = 'manga' AND ${among("owner")}", idList(gone))
+            c.update("DELETE FROM manga WHERE ${among("id")}", idList(gone))
+        }
+    }
+
+    /**
+     * `{ settings: { key: value } }`, some or all keys; all are checked before any is stored. A `downloadsPath` that names another
+     * folder than the current one is not stored here: [moveDownloads] checks it and stores it once the move has copied the files.
+     */
     private suspend fun set(input: JsonObject): JsonElement {
         val changes = input["settings"] as? JsonObject ?: throw ApiError(Kind.invalid, "The request needs settings, an object of keys and values.")
         val texts = changes.mapValues { (key, value) ->
             val s = BY_KEY[key] ?: throw ApiError(Kind.invalid, "Core has no setting $key.")
             (value as? JsonPrimitive)?.let(s::text) ?: throw ApiError(Kind.invalid, "$key takes ${s.rule}.")
         }
-        return db.run { c ->
+        db.run { c ->
             texts["backupPath"]?.takeIf { it.isNotEmpty() }?.let { folder ->
                 if (!Path.of(folder).isDirectory()) throw ApiError(Kind.invalid, "$folder is not a folder.")
                 val sync = c.query("SELECT value FROM metas WHERE scope = 'global' AND owner = 0 AND key = ?", Sync.SYNC_FOLDER_KEY) { it.getString(1) }.firstOrNull()
                 backupRefusal(folder, sync?.takeIf { it.isNotBlank() })?.let { throw ApiError(Kind.invalid, it) }
             }
-            c.transaction {
-                c.batch(
-                    "INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value",
-                    texts.map { (key, text) -> listOf(SETTINGS_PREFIX + key, text) },
-                )
-            }
+        }
+        val moving = moveDownloads?.let { move -> texts["downloadsPath"]?.takeIf { downloads.of(it) != downloads.path }?.also { move(it) } }
+        // The mover runs outside the database's thread: it uses the database too.
+        return db.run { c ->
+            storeSettings(c, if (moving == null) texts else texts - "downloadsPath")
             reply(c)
         }
     }
@@ -148,6 +196,8 @@ class Settings(private val db: Database, private val covers: Path, private val d
     private fun reply(c: Connection) = buildJsonObject {
         put("settings", buildJsonObject { SETTINGS.forEach { put(it.key, setting(c, it.key)) } })
         put("unapplied", JsonArray(SETTINGS.filterNot { it.applied }.map { JsonPrimitive(it.key) }))
+        // The folder the local source reads, which the window cannot know (#374).
+        put("localFolder", localFolder(c, localDefault).toAbsolutePath().normalize().toString())
     }
 
     /**
@@ -163,8 +213,11 @@ class Settings(private val db: Database, private val covers: Path, private val d
     private suspend fun storage(): JsonElement {
         val library = db.run { c -> c.query("SELECT id FROM manga WHERE user_favorite_at IS NOT NULL") { it.getLong(1).toString() }.toSet() }
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            val downloaded = if (downloads.isDirectory()) Files.walk(downloads).use { s -> s.filter { it.isRegularFile() }.mapToLong { runCatching { Files.size(it) }.getOrDefault(0L) }.sum() } else 0L
-            buildJsonObject { put("downloads", downloaded); put("cache", outside(library).sumOf { runCatching { Files.size(it) }.getOrDefault(0L) }) }
+            val folder = downloads.path
+            val downloaded = if (folder.isDirectory()) Files.walk(folder).use { s -> s.filter { it.isRegularFile() }.mapToLong { runCatching { Files.size(it) }.getOrDefault(0L) }.sum() } else 0L
+            buildJsonObject {
+                put("downloads", downloaded); put("cache", outside(library).sumOf { runCatching { Files.size(it) }.getOrDefault(0L) })
+            }
         }
     }
 

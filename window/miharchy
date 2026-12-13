@@ -10,13 +10,39 @@
 # a new peek run; the popup's Up next rows.
 # A trailing "core" on open-chapter or peek-open names miharchy-core's ids
 # (the mark names them so); a target without it is core's too.
-dir="$(dirname "$(readlink -f "$0")")"
+# Quickshell's root is shell/, beside window/: Qt caches the compiled QML only
+# of code outside the root (shell/shell.qml).
+qs="$(dirname "$(dirname "$(readlink -f "$0")")")/shell"
+. "$(dirname "$(readlink -f "$0")")/native.sh"
+
+# $1 is made 0700 if missing, and must be the user's own real directory.
+private_dir() {
+  (umask 077; mkdir -p "$1") 2>/dev/null
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -O "$1" ]
+}
+
+# Qt fdatasyncs each compiled-QML file it writes: 5-7 ms each on btrfs, 68
+# files on the first launch. The cache sits in the runtime folder (tmpfs), so
+# a first launch costs nothing extra and a reboot starts it over. It is code
+# the window runs, so it goes only into a private folder; without one, Qt
+# keeps its own cache folder.
+qml_cache() {
+  [ -n "$XDG_RUNTIME_DIR" ] && private_dir "$XDG_RUNTIME_DIR/miharchy" || return 0
+  export QML_DISK_CACHE_PATH="$XDG_RUNTIME_DIR/miharchy/qmlcache"
+}
+
+# What a new window starts with: the QML cache, and the native page surface
+# where Setup built it (native.sh).
+window_env() {
+  qml_cache
+  native_pages "$HOME/.local/share/miharchy/native/qml"
+}
 
 # Every Quickshell window has class org.quickshell, so the pid of this config's
 # instance is what singles out the Miharchy window. The dispatch is the one
 # omarchy-launch-or-focus uses.
 address() {
-  pid=$(quickshell list -j -p "$dir" 2>/dev/null | jq -r '.[0].pid // empty' 2>/dev/null)
+  pid=$(quickshell list -j -p "$qs" 2>/dev/null | jq -r '.[0].pid // empty' 2>/dev/null)
   [ -n "$pid" ] || return 1
   addr=$(hyprctl clients -j 2>/dev/null | jq -r --argjson pid "$pid" 'first(.[] | select(.pid == $pid)).address // empty' 2>/dev/null)
   [ -n "$addr" ]
@@ -46,18 +72,18 @@ if [ "$1" = peek ] || [ "$1" = peek-next ] || [ "$1" = peek-open ]; then
     ws=$(hyprctl clients -j 2>/dev/null | jq -r --arg a "$addr" 'first(.[] | select(.address == $a)).workspace.name // empty' 2>/dev/null)
     if [ "$1" != peek ]; then
       if [ "$1" = peek-next ]; then
-        quickshell ipc -p "$dir" call miharchy peekNext >/dev/null 2>&1
+        quickshell ipc -p "$qs" call miharchy peekNext >/dev/null 2>&1
       elif [ "$4" = core ]; then
-        quickshell ipc -p "$dir" call miharchy peekOpenOn "$2" "$3" core >/dev/null 2>&1
+        quickshell ipc -p "$qs" call miharchy peekOpenOn "$2" "$3" core >/dev/null 2>&1
       else
-        quickshell ipc -p "$dir" call miharchy peekOpen "$2" "$3" >/dev/null 2>&1
+        quickshell ipc -p "$qs" call miharchy peekOpen "$2" "$3" >/dev/null 2>&1
       fi
       [ "$ws" = special:miharchy ] || { focus; exit 0; }
       hyprctl monitors -j 2>/dev/null | jq -e 'any(.[]; .specialWorkspace.name == "special:miharchy")' >/dev/null 2>&1 || toggle
       exit 0
     fi
     if [ "$ws" = special:miharchy ]; then toggle; exit; fi
-    quickshell ipc -p "$dir" call miharchy peek >/dev/null 2>&1
+    quickshell ipc -p "$qs" call miharchy peek >/dev/null 2>&1
     focus
     exit 0
   fi
@@ -68,15 +94,15 @@ if [ "$1" = peek ] || [ "$1" = peek-next ] || [ "$1" = peek-open ]; then
   # real directory, not a symlink planted there.
   [ -n "$XDG_RUNTIME_DIR" ] || { echo "miharchy: XDG_RUNTIME_DIR is not set" >&2; exit 1; }
   marker=$XDG_RUNTIME_DIR/miharchy/peek-starting
-  (umask 077; mkdir -p "${marker%/*}") 2>/dev/null
-  [ -d "${marker%/*}" ] && [ ! -L "${marker%/*}" ] && [ -O "${marker%/*}" ] || { echo "miharchy: ${marker%/*} is not a private folder" >&2; exit 1; }
+  private_dir "${marker%/*}" || { echo "miharchy: ${marker%/*} is not a private folder" >&2; exit 1; }
   mkdir "$marker" 2>/dev/null || exit 0
   trap 'rmdir "$marker"' EXIT
   peek=1
   [ "$1" = peek-next ] && peek=next
   [ "$1" = peek-open ] && peek="$2 $3"
   [ "$1" = peek-open ] && [ "$4" = core ] && peek="$2 $3 core"
-  MIHARCHY_PEEK=$peek setsid -f quickshell -n -p "$dir" >/dev/null 2>&1
+  window_env
+  MIHARCHY_PEEK=$peek setsid -f quickshell -n -p "$qs" >/dev/null 2>&1
   i=0
   until address; do
     i=$((i + 1))
@@ -89,21 +115,21 @@ if [ "$1" = peek ] || [ "$1" = peek-next ] || [ "$1" = peek-open ]; then
 fi
 
 if [ "$1" = open-chapter ] && [ "$4" = core ]; then
-  if quickshell ipc -p "$dir" call miharchy openChapterOn "$2" "$3" core >/dev/null 2>&1; then
+  if quickshell ipc -p "$qs" call miharchy openChapterOn "$2" "$3" core >/dev/null 2>&1; then
     focus
     exit 0
   fi
   export MIHARCHY_OPEN_CHAPTER="$2 $3 core"
   shift 4
 elif [ "$1" = open-chapter ]; then
-  if quickshell ipc -p "$dir" call miharchy openChapter "$2" "$3" >/dev/null 2>&1; then
+  if quickshell ipc -p "$qs" call miharchy openChapter "$2" "$3" >/dev/null 2>&1; then
     focus
     exit 0
   fi
   export MIHARCHY_OPEN_CHAPTER="$2 $3"
   shift 3
 elif [ "$1" = open-updates ]; then
-  if quickshell ipc -p "$dir" call miharchy openUpdates >/dev/null 2>&1; then
+  if quickshell ipc -p "$qs" call miharchy openUpdates >/dev/null 2>&1; then
     focus
     exit 0
   fi
@@ -111,4 +137,5 @@ elif [ "$1" = open-updates ]; then
   shift
 fi
 focus && exit 0
-exec quickshell -n -p "$dir" "$@"
+window_env
+exec quickshell -n -p "$qs" "$@"

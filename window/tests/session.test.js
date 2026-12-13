@@ -58,3 +58,50 @@ test("a payload that is not a core route never leaves", async () => {
   assert.equal(reply.state, "error");
   assert.equal(requests.length, 0);
 });
+
+// QML's XMLHttpRequest, answering only when the test says so.
+function held() {
+  const open = [];
+  globalThis.XMLHttpRequest = class {
+    static DONE = 4;
+    constructor() { this.readyState = 0; }
+    open(method, url) { this.url = url; }
+    setRequestHeader() {}
+    getResponseHeader() { return null; }
+    send() { open.push(this); }
+    abort() { this.finish(0); }
+    finish(status = 200) {
+      if (this.readyState === 4) return;
+      this.readyState = 4;
+      this.status = status;
+      this.response = status ? new ArrayBuffer(1) : null;
+      this.responseText = "{}";
+      this.onreadystatechange();
+    }
+  };
+  return { open, waiting: () => open.filter((x) => x.readyState !== 4).map((x) => x.url.replace(config.url, "")) };
+}
+
+test("covers hold at most four of core's six connections, so a call or a page never waits behind the grid", () => {
+  const xhr = held();
+  const S = load("Session.js");
+  const got = [];
+  for (let i = 0; i < 10; i++) S.image(config, `${config.url}/api/cover/${i}/512`, (r) => got.push([i, r.status]));
+  S.image(config, `${config.url}/api/page/7/0`, () => {});
+  S.send(config, { route: "library.list" }, () => {});
+  assert.deepEqual(xhr.waiting(), ["/api/cover/0/512", "/api/cover/1/512", "/api/cover/2/512", "/api/cover/3/512", "/api/page/7/0", "/api/library.list"]);
+  xhr.open[1].finish();
+  assert.deepEqual(got, [[1, 200]]);
+  assert.deepEqual(xhr.waiting().filter((u) => u.startsWith("/api/cover/")), ["/api/cover/0/512", "/api/cover/2/512", "/api/cover/3/512", "/api/cover/4/512"]);
+});
+
+test("a cover aborted while it waits for a connection answers at once and never leaves", () => {
+  const xhr = held();
+  const S = load("Session.js");
+  for (let i = 0; i < 4; i++) S.image(config, `${config.url}/api/cover/${i}/512`, () => {});
+  const got = [];
+  S.image(config, `${config.url}/api/cover/9/512`, (r) => got.push(r.status)).abort();
+  assert.deepEqual(got, [0]);
+  xhr.open[0].finish();
+  assert.ok(!xhr.open.some((x) => x.url.endsWith("/api/cover/9/512")));
+});

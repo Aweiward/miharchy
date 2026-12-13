@@ -7,7 +7,7 @@ import "Session.js" as Session
 import "Extensions.js" as Extensions
 
 // The Browse view's extension list and extension repos. It talks to the
-// server itself; Extensions.js decides. shell.qml forwards every
+// server itself; Extensions.js decides. Main.qml forwards every
 // "extensions.*" command to run(), and its edit field sends every key to
 // `key` first, so the window's one dispatcher decides what Esc and Enter do.
 Item {

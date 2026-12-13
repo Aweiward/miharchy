@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Miharchy sign-in</title>
+<link rel="icon" href="data:,">
+<style>
+:root { color-scheme: dark; }
+body { margin: 0; padding: 15vh 16px; background: #1a1b26; color: #c0caf5; font: 16px/1.6 ui-monospace, monospace; }
+main { max-width: 36rem; margin: 0 auto; }
+h1 { font-size: 1.3rem; }
+input, button { font: inherit; padding: 8px 12px; border: 1px solid #414868; border-radius: 4px; }
+input { box-sizing: border-box; width: 100%; margin-bottom: 12px; background: #13141c; color: inherit; }
+button { background: #7aa2f7; color: #1a1b26; cursor: pointer; }
+:focus-visible { outline: 2px solid #e0af68; outline-offset: 2px; }
+#detail { color: #f7768e; overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<main>
+<h1 id="title">Miharchy tracker sign-in</h1>
+
+<section id="idle">
+<p>This page is the redirect for Miharchy tracker sign-in. Start the sign-in from Miharchy Settings.</p>
+<noscript><p>This page needs JavaScript. You can copy the address from the address bar instead.</p></noscript>
+</section>
+
+<section id="ready" hidden>
+<input id="url" readonly aria-label="Sign-in URL">
+<button id="copy" type="button">Copy URL</button>
+<span id="status" role="status"></span>
+<p>Paste this URL into Miharchy Settings -&gt; Trackers.</p>
+</section>
+
+<p id="detail" hidden></p>
+</main>
+<script>
+(function () {
+  var query = new URLSearchParams(location.search);
+  var hash = new URLSearchParams(location.hash.slice(1));
+  function get(name) { return query.get(name) || hash.get(name); }
+  function el(id) { return document.getElementById(id); }
+
+  var error = get('error');
+  if (error) {
+    el('title').textContent = 'Sign-in did not finish';
+    el('detail').textContent = [error, get('error_description') || get('message')].filter(Boolean).join(': ');
+    el('detail').hidden = false;
+    return;
+  }
+  if (!get('code') && !get('access_token')) return;
+
+  var input = el('url');
+  input.value = location.href;
+  input.onfocus = function () { input.select(); };
+  el('title').textContent = 'Ready to finish signing in to Miharchy';
+  el('idle').hidden = true;
+  el('ready').hidden = false;
+
+  function done(ok) {
+    el('status').textContent = ok ? 'Copied!' : 'Copy failed. Select the URL and press Ctrl+C.';
+  }
+  function fallback() {
+    input.focus();
+    input.select();
+    done(document.execCommand('copy'));
+  }
+  el('copy').onclick = function () {
+    if (!navigator.clipboard) return fallback();
+    navigator.clipboard.writeText(input.value).then(function () { done(true); }, fallback);
+  };
+})();
+</script>
+</body>
+</html>

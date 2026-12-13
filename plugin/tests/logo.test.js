@@ -6,15 +6,15 @@ const path = require("node:path");
 const root = path.join(__dirname, "../..");
 const read = (f) => fs.readFileSync(path.join(root, f), "utf8");
 const paths = (svg) => ({
-  burst: svg.match(/id="burst"[^>]* d="([^"]+)"/)[1],
-  cross: svg.match(/id="cross"[^>]* d="([^"]+)"/)[1],
+  m: svg.match(/id="m"[^>]* d="([^"]+)"/)[1],
+  slash: svg.match(/id="slash"[^>]* d="([^"]+)"/)[1],
 });
 
 // icons/mark.py writes the SVGs; these files embed the same paths by hand.
 const embeds = [
   ["plugin/MiharchyIcon.qml", "icons/miharchy-symbolic.svg"],
-  ["window/ReadingCard.qml", "icons/miharchy.svg"],
-  ["site/index.html", "icons/miharchy.svg"],
+  ["window/ReadingCard.qml", "icons/miharchy-symbolic.svg"],
+  ["site/index.html", "icons/miharchy-symbolic.svg"],
 ];
 
 for (const [file, svg] of embeds) {

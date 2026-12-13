@@ -68,13 +68,13 @@ test("a library manga carries what search, filters and sort read; LongString tim
   const body = { data: { mangas: { nodes: [
     { id: 7, title: "Yotsuba&!", author: "Azuma", artist: null, genre: ["Comedy"], status: "COMPLETED", sourceId: "1", source: { id: "1", displayName: "MangaDex (EN)", lang: "en" }, unreadCount: 3, downloadCount: 2, bookmarkCount: 1,
       inLibraryAt: "1700000000", chapters: { totalCount: 10 }, lastReadChapter: { lastReadAt: "1700000500" }, latestUploadedChapter: { uploadDate: "1690000000000" },
-      latestFetchedChapter: { fetchedAt: "1700000100" }, trackRecords: { totalCount: 2 } },
+      latestFetchedChapter: { fetchedAt: "1700000100" }, trackRecords: { totalCount: 2 }, tracks: [{ trackerId: 2, score: 7.5 }] },
     { id: 8, title: "Bare", sourceId: "9", source: null }
   ] }, metas: { nodes: [{ value: JSON.stringify({ 9: "Asura Scans" }) }] } } };
   const [full, bare] = M.reduce(M.initial(), respond(200, body)).manga;
-  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, categories: [], source: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
-    total: 10, read: 7, downloads: 2, bookmarks: 1, tracks: 2, lastRead: 1700000500, latestUpload: 1690000000000, lastUpdate: 1700000100, added: 1700000000 });
-  assert.deepEqual([bare.read, bare.lastRead, bare.added, bare.genre, bare.status], [0, 0, 0, [], ""]);
+  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, coverFile: "", categories: [], source: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
+    total: 10, read: 7, downloads: 2, bookmarks: 1, tracks: 2, trackers: [{ id: 2, score: 7.5 }], lastRead: 1700000500, latestUpload: 1690000000000, lastUpdate: 1700000100, added: 1700000000 });
+  assert.deepEqual([bare.read, bare.lastRead, bare.added, bare.genre, bare.status, bare.trackers], [0, 0, 0, [], "", []]);
   assert.equal(bare.source, "Asura Scans (not installed)", "a missing source takes its name from the sync's meta");
 });
 
@@ -108,6 +108,24 @@ test("coverUrl makes server paths absolute and leaves other hosts untouched", ()
   assert.equal(M.coverUrl(config, "/api/v1/manga/1/thumbnail"), "http://127.0.0.1:4590/api/v1/manga/1/thumbnail");
   assert.equal(M.coverUrl(config, "HTTP://127.0.0.1:4590/x"), "http://127.0.0.1:4590/x");
   for (const url of hostile) assert.equal(M.coverUrl(config, url), url, url);
+});
+
+test("a core cover asks for the grid file in a grid cell and for its width in 128 px steps above it; any other image is left whole", () => {
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 150, 1.25), "http://127.0.0.1:4590/api/cover/7/512", "a grid cell gets the grid file");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 100, 1), "http://127.0.0.1:4590/api/cover/7/512");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 450, 1.25), "http://127.0.0.1:4590/api/cover/7/640");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7?v=42", 450, 1.25), "http://127.0.0.1:4590/api/cover/7/640?v=42", "a custom cover's version stays in the query");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7?v=42", 150, 1, "/d/7-custom42-w512"), "file:///d/7-custom42-w512");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7?x=1", 450, 1), "http://127.0.0.1:4590/api/cover/7?x=1", "any other query is no core cover");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 2000, 2), "http://127.0.0.1:4590/api/cover/7/1024", "the detail page's big cover stops at 1024");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 0, 1.25), "", "no width yet: nothing to load");
+  const grid = "/home/u/.local/share/miharchy/core/covers/7-0123456789abcdef-w512";
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 150, 1.25, grid), "file://" + grid, "a grid cell reads core's grid file itself");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 409, 1.25, grid), "file://" + grid, "up to 512 px");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 450, 1.25, grid), "http://127.0.0.1:4590/api/cover/7/640", "a larger cell asks core for its width");
+  assert.equal(M.coverAt("http://127.0.0.1:4590/api/cover/7", 0, 1.25, grid), "", "no width yet: nothing to load");
+  for (const url of ["", "https://cdn.example/9.jpg", "http://127.0.0.1:4590/api/page/3/1", "http://127.0.0.1:4590/api/cover/7/256"])
+    assert.equal(M.coverAt(url, 150, 1.25), url, url);
 });
 
 test("no image URL carries userinfo, whatever the secret", () => {
@@ -157,6 +175,17 @@ test("the library answer carries user categories, without the built-in Default",
   const c = library([{ id: 4, name: "Action", order: 1, includeInDownload: "INCLUDE", includeInUpdate: "EXCLUDE", meta: [{ key: "miharchy.keepDownloads", value: "true" }] }, { id: 2, name: "Romance", order: 2, includeInDownload: "UNSET", includeInUpdate: "UNSET", meta: [] }], [[7, [4, 2]]]);
   assert.deepEqual(c.categories, [{ id: 4, name: "Action", download: "INCLUDE", update: "EXCLUDE", keep: true }, { id: 2, name: "Romance", download: "UNSET", update: "UNSET", keep: false }]);
   assert.deepEqual(c.manga[0].categories, [4, 2]);
+});
+
+test("each category's meta, Default's too, is kept by id for its own sort and survives a reload", () => {
+  const sort = [{ key: "miharchy.librarySort", value: "unread" }, { key: "miharchy.librarySortDirection", value: "desc" }];
+  const c = M.reduce(M.initial(), respond(200, { data: {
+    categories: { nodes: [{ id: 0, name: "Default", order: 0, meta: sort }, { id: 4, name: "Action", order: 1 }] },
+    mangas: { nodes: [] }
+  } }));
+  assert.deepEqual(c.categoryMeta, { 0: { "miharchy.librarySort": "unread", "miharchy.librarySortDirection": "desc" }, 4: {} });
+  assert.deepEqual(M.reduce(c, { type: "request" }).categoryMeta, c.categoryMeta);
+  assert.deepEqual(M.initial().categoryMeta, {});
 });
 
 test("without categories the switcher holds only All", () => {
@@ -239,6 +268,12 @@ test("a list changes in place: one op per manga read, removed, added back or mov
     assert.equal(kinds(c), ops, what);
     assert.deepEqual(applyOps(before, c, items), items, what);
   }
+});
+
+test("rows that come after the rows shown are one insert", () => {
+  const all = manga(30);
+  assert.deepEqual(M.listChanges(all.slice(0, 2), all).ops, [["insert", 2, all.slice(2)]]);
+  assert.equal(kinds(M.listChanges(all.slice(0, 2), [{ ...all[0], unread: 99 }, ...all.slice(1)])), "insert set", "a row that changed is not a plain append");
 });
 
 test("a list resets when most rows move, on its first fill, or when a key repeats", () => {

@@ -49,6 +49,8 @@ private val PACKAGE = Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$""")
 private val KEY = Regex("^[0-9a-f]{64}$")
 private const val INDEX_BYTES = 32L shl 20
 private const val JAR_BYTES = 64L shl 20
+/** The installed extensions a repo offers a newer version of, `[{ pkgName, name, version }]`, as `extension.list` last saw them (#452). */
+const val UPDATES_DUE = "miharchy.extensionUpdates"
 
 /**
  * The address of a repo's index.json, from any address a user pastes: the repo folder,
@@ -64,7 +66,7 @@ fun indexUrlOf(input: String): String {
 /** Reads a repo's index.json. Anything in it is untrusted: it names files, addresses and code that runs here. */
 fun parseIndex(indexUrl: String, text: String): Pair<Store, List<Offer>> {
     val root = runCatching { Json.parseToJsonElement(text).jsonObject }.getOrNull()
-        ?: throw ApiError(Kind.invalid, "$indexUrl is not a Mihon extension repo index.")
+        ?: throw ApiError(Kind.invalid, "$indexUrl is not an extension repo index in Keiyoushi's format.")
     fun JsonObject.s(k: String) = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
     val key = root.s("signingKey")?.lowercase()?.takeIf { KEY.matches(it) }
         ?: throw ApiError(Kind.invalid, "$indexUrl lists no signing key, so its extensions cannot be checked.")
@@ -101,6 +103,7 @@ class Extensions(private val db: Database, private val host: Host, private val d
     private val lock = Mutex()
     private val offers = mutableMapOf<String, List<Offer>>() // per index URL, the last list fetched
     private val loaded = mutableMapOf<String, List<JsonObject>>() // per package, the sources the host loaded
+    private var lastDue: String? = null // the pending updates meta as last written
 
     init { ownerOnlyDir(dir) }
 
@@ -127,8 +130,8 @@ class Extensions(private val db: Database, private val host: Host, private val d
         }
     }
 
-    /** The loaded sources, with their extension's icon and content warning, as the Browse view reads them. */
-    suspend fun sources(): List<JsonObject> = lock.withLock {
+    /** The loaded sources, with their extension's icon and content warning, as the Browse view reads them; the local source (#374) first. */
+    suspend fun sources(): List<JsonObject> = listOf(LOCAL_SOURCE_JSON) + lock.withLock {
         installed().flatMap { m ->
             loaded[m.pkgName].orEmpty().map { s ->
                 val lang = s["lang"]!!.jsonPrimitive.content
@@ -138,6 +141,8 @@ class Extensions(private val db: Database, private val host: Host, private val d
                     put("name", s["name"]!!); put("lang", lang)
                     put("iconUrl", m.iconUrl); put("contentWarning", m.contentWarning)
                     put("supportsLatest", s["supportsLatest"]!!); put("isConfigurable", s["configurable"]!!)
+                    // Where Open in WebView goes (#98).
+                    s["baseUrl"]?.let { put("baseUrl", it) }
                 }
             }
         }
@@ -198,13 +203,25 @@ class Extensions(private val db: Database, private val host: Host, private val d
             }
         }
         return lock.withLock {
+            val rows = rows(all)
+            val due = JsonArray(rows.filter { it["hasUpdate"] == JsonPrimitive(true) }.map { r ->
+                buildJsonObject { put("pkgName", r["pkgName"]!!); put("name", r["name"]!!); put("version", offerFor(r["pkgName"]!!.jsonPrimitive.content)?.versionCode ?: 0) }
+            }).toString()
+            // Under the lock, so the newest list is written last. Only for the notification: a failed write never fails the list.
+            if (due != lastDue) runCatching {
+                db.run { c -> c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('global', 0, ?, ?) ON CONFLICT (scope, owner, key) DO UPDATE SET value = excluded.value", UPDATES_DUE, due) }
+                lastDue = due
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             buildJsonObject {
                 put("repos", JsonArray(all.map(::repoJson)))
-                put("extensions", JsonArray(rows(all)))
+                put("extensions", JsonArray(rows))
                 put("errors", JsonArray(errors))
             }
         }
     }
+
+    /** Reads every repo, as Mihon's ExtensionUpdateJob does, so the pending updates meta stays current (#452). */
+    suspend fun refresh() { list() }
 
     private fun rows(stores: List<Store>): List<JsonObject> {
         val mine = installed().associateBy { it.pkgName }

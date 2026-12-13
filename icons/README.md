@@ -1,49 +1,37 @@
-# Miharchy mark — cross and sunburst
+# Miharchy mark: the M and its slash
 
-The mark is the cross and sunburst of the c.1991 Manga Video logo, without its lettering: that lettering is theirs. The nod is the shape.
+The mark is an M cut by a red slash. The slash's sharp tip overhangs the M's right edge. The approved brand sheet is the reference: every number below is measured on it.
 
-Tokyo Night red (`#f7768e`) is the burst. It sits next to omaqbt's magenta and the 見 set's blue without matching either.
+The palette is night `#111216`, light `#F4F4F6` and red `#E53935`.
 
 ## Which file
 
-| File | Mark | Use |
-| --- | --- | --- |
-| `miharchy.svg` | full | Launcher, notifications and search. Night tile, red burst, foreground cross. This is the one. |
-| `miharchy-knockout.svg` | full | Red tile, night mark. Use if search wants a single flat color. |
-| `miharchy-burst.svg` | full | Night tile, red burst, lifted-night cross. Quieter. |
-| `miharchy-mono.svg` | full | Night tile, foreground mark. |
-| `miharchy-symbolic.svg` | bar | `currentColor`. Paths: `burst`, `cross`. |
-| `miharchy-active.svg` | bar | Sync: cross in foreground, burst in `#9ece6a`. |
-| `png/` | | 16–512 of `miharchy`, `-burst`, `-knockout` (also 1024) and `-symbolic`. |
+| File | Use |
+| --- | --- |
+| `miharchy.svg` | The app icon: launcher entry, notifications, the site's favicon. A night tile with a light outline, a light M and a red slash. |
+| `miharchy-symbolic.svg` | The mark alone in `currentColor`. Paths: `m`, `slash`. |
+| `miharchy-wordmark-on-dark.svg` | The lockup for dark backgrounds: a light M and `MIHARCHY`, a red slash. |
+| `miharchy-wordmark-on-light.svg` | The lockup for light backgrounds, all in night. |
 
-`plugin/MiharchyIcon.qml` draws the bar mark in the bar: `color` for the cross, `rayColor` for the burst. Leave `rayColor` on `color` and the whole mark tints.
+`plugin/MiharchyIcon.qml` draws the symbolic mark in the bar: `color` for the M, `slashColor` for the slash. Leave `slashColor` on `color` and the whole mark tints with the theme. The slash turns green while a sync runs.
 
 ## Geometry
 
-Measured on the logo with the cross's half-length L = 1:
+The units are the sheet's pixels, with the M's top-left corner at the origin.
 
-```
-            ┌───┐          arms: equal length, half-thickness 0.31
-       \ \ \│   │/ / /     disk: solid, radius 0.63, behind the cross
-      ──────┘   └──────    rays: 3 per quadrant, at 45° and ±15°
-      ──────┐   ┌──────          wedges about 7° wide, ends on a circle at 0.97
-       / / /│   │\ \ \     the burst touches the cross; the cross is in front
-            └───┘
-```
+| Part | Measure |
+| --- | --- |
+| M | 270 wide, 277 high. The top is two diagonals that meet the sides in sharp points. |
+| Diagonals | 1.3 across per 1 down, 90 across. |
+| Legs | 59 wide. Their bottoms are cut on the same slant as the right diagonal. |
+| Slash | A triangle. Its top edge runs parallel to the right diagonal. Its tip overhangs the M by 16. |
+| Gaps | Every gap between the slash and the M is 18. |
 
-There are two marks on the 48 × 48 grid, both from `mark.py`:
-
-| | Cross L, half-thickness | Disk | Rays | Gap around the cross |
-| --- | --- | --- | --- | --- |
-| full | 21, 6.6 | 13.2 | 0 to 20.4, ±3.6°, at 45° ± 15° | 1 |
-| bar | 16, 4 | none | 11 to 23.5, ±7°, at 45° ± 23° | 2.5 |
-
-The full mark keeps the measured proportions. Its gap lets it work in one color. The bar mark is for 16–24 px in one color. At 20 px the thin 1991 rays merge into one blur around the cross, so the bar mark has fewer, wider wedges and a wider gap.
+The app icon puts the M at the center of a 448 tile, with a round of 90 and a 7-wide outline. The symbolic mark fills the 48 × 48 grid less 1 on each side. The lockup draws the M at 0.645 of its icon size and `MIHARCHY` at a cap height of 84, a stroke of 17.5 and outer corners of 22.
 
 ## Change the mark
 
-1. Edit `FULL` or `BAR` in `mark.py`, from a dev checkout. Never run it inside an installed clone.
-2. Run `python3 -B icons/mark.py` (`-B` writes no `__pycache__`). It checks that each quadrant is symmetric about its diagonal, writes the six SVGs, and prints the burst and cross paths of both marks.
-3. Paste the printed paths into the files that embed them: `plugin/MiharchyIcon.qml` (bar), `window/ReadingCard.qml` and the hero in `site/index.html` (full). `npm test` in `window/` fails until all three match the SVGs.
-4. Make the PNGs: for each file in `png/`, `rsvg-convert -w <size> -h <size> <name>.svg -o png/<name>-<size>.png`.
-5. Copy `miharchy.svg` to `site/miharchy.svg` (`site/tools/images.sh` does it too), and render `site/banner.png` again with `site/tools/render/render.js`.
+1. Edit the numbers in `mark.py`, from a dev checkout. Never run it inside an installed clone.
+2. Run `python3 -B icons/mark.py` (`-B` writes no `__pycache__`). It checks that the slash never touches the M and keeps its gap. It writes the four SVGs and prints the symbolic mark's `m` and `slash` paths.
+3. Paste the printed paths into the files that embed them: `plugin/MiharchyIcon.qml`, `window/ReadingCard.qml` and the hero in `site/index.html`. `npm test` in `window/` fails until all three match `miharchy-symbolic.svg`.
+4. Copy `miharchy.svg` to `site/miharchy.svg` (`site/tools/images.sh` does it too), and render `site/banner.png` again with `site/tools/render/render.js`.

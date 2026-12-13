@@ -35,8 +35,10 @@ function stripGap(readingMode) {
 }
 
 // Webtoon keys scroll by these parts of the view height; paged keys turn
-// one page their way.
-var SCROLL = { "reader.down": 0.25, "reader.up": -0.25, "reader.halfDown": 0.5, "reader.halfUp": -0.5, "reader.next": 0.9 }
+// one page their way. Page Down and Page Up turn at once in the pager and
+// scroll three quarters of the strip, as Mihon's viewers do.
+var SCROLL = { "reader.down": 0.25, "reader.up": -0.25, "reader.halfDown": 0.5, "reader.halfUp": -0.5, "reader.next": 0.9, "reader.pageDown": 0.75, "reader.pageUp": -0.75 }
+var PAGE_KEYS = { "reader.pageDown": 1, "reader.pageUp": -1 }
 
 // manga: Browse's { readingMode, longStrip }; setting: the
 // miharchy.defaultReadingMode value. The manga's own choice wins, then a
@@ -64,7 +66,7 @@ function delta(readingMode, side) {
 // transition: the transition page shown past either end, or null (see
 // transition()). retried, failedAt: see Model.failure().
 function at(r, index, toEnd) {
-  return copy(r, { index: index, toEnd: toEnd, state: "loading", message: "", pages: [], page: 0, half: 0, read: false, wasRead: false, saved: null, edge: "", transition: null, retried: "", failedAt: 0 })
+  return copy(r, { index: index, toEnd: toEnd, state: "loading", message: "", kind: "", pages: [], page: 0, half: 0, read: false, wasRead: false, saved: null, edge: "", transition: null, retried: "", failedAt: 0 })
 }
 
 // Mihon's calculateChapterGap: how many whole chapter numbers lie between
@@ -171,6 +173,13 @@ function pageTarget(r, folder, home, contentType) {
   return { dir: dir, name: name }
 }
 
+// Where a manga's cover saves (#437): beside its saved pages, as
+// <folder>/<manga>/<manga> - cover.<ext>.
+function coverTarget(title, folder, home, contentType) {
+  var manga = validName(title || "Manga")
+  return { dir: (folder || home + "/Pictures/Miharchy") + "/" + manga, name: manga + " - cover." + imageType(contentType).ext }
+}
+
 // The commands, as argv: the paths go in as arguments, never into the
 // script, so no name can run as shell. Each prints "ok" when it worked,
 // else the error (pageResult()).
@@ -212,6 +221,24 @@ function chapterName(r) {
   return r.chapters[r.index].name
 }
 
+// The chapter to load ahead, by id, or null: the next one, once the
+// reader is in the last five pages, on the transition to it, or at once
+// after a downloaded chapter loads, as Mihon's viewers and its
+// preloadNextChapterAfter ask for it.
+function preload(r) {
+  var next = r.state === "ok" ? r.chapters[r.index + 1] : null
+  if (!next) return null
+  var near = r.transition ? r.transition.dir === "next" : r.page >= r.pages.length - 5 || r.chapters[r.index].downloaded === true
+  return near ? next.id : null
+}
+
+// The URL of the page the next chapter opens on, given its page list
+// (a chapter.pages reply), as the turn into it opens it; "" for none.
+function preloadedPage(r, reply, config) {
+  var next = reduce(reduce(r, { type: "chapter", delta: 1 }), { type: "pages", reply: reply, config: config })
+  return next.state === "ok" ? next.pages[next.page] : ""
+}
+
 function pagesPayload(r) {
   return r.state === "loading" ? { route: "chapter.pages", body: { id: chapterId(r) } } : null
 }
@@ -220,10 +247,11 @@ function last(r) {
   return r.pages.length - 1
 }
 
-// Two-page spreads and split pages. layout: { dual, split, sizes }, as
-// ReaderView builds it: dual, two pages side by side (dual()); split, the
-// dualPageSplit setting; sizes, each page's image size by URL, for the
-// pages loaded so far. Left out, every page shows alone and whole.
+// Two-page spreads and split pages. layout: { dual, split, splitTall,
+// sizes }, as ReaderView builds it: dual, two pages side by side (dual());
+// split, the dualPageSplit setting; splitTall, the splitTallImages one;
+// sizes, each page's image size by URL, for the pages loaded so far.
+// Left out, every page shows alone and whole.
 
 // The dualPageView setting -> whether spreads show: only right to left
 // and left to right, as Mihon offers them; "wide" when the view is wider
@@ -248,21 +276,55 @@ function spreadAt(r, page, layout) {
   return layout && layout.dual && page > 0 && page + 1 < r.pages.length && !wide(r, page, layout) && !wide(r, page + 1, layout) ? 2 : 1
 }
 
-// Whether the page shown splits in two halves (Mihon's dualPageSplit): a
-// wide page with the setting on, outside spreads. r.half is the half
-// shown, 0 the one read first.
+// Mihon's split tall images (#447): a page more than TALL times as tall as
+// it is wide shows as parts of equal height, each at most PART times as
+// tall as wide. layout.splitTall: the splitTallImages setting.
+var TALL = 3
+var PART = 2
+
+// How many parts a page shows in, one at a time: 2 for a split wide page
+// (Mihon's dualPageSplit), more for a split tall one, else 1. Spreads show
+// every page whole, and a page not loaded yet counts as whole.
+function partsAt(r, page, layout) {
+  var s = layout && !layout.dual && layout.sizes && layout.sizes[r.pages[page]]
+  if (!s || !(s.width > 0 && s.height > 0)) return 1
+  if (layout.split && s.width > s.height) return 2
+  return layout.splitTall && s.height > s.width * TALL ? Math.ceil(s.height / s.width / PART) : 1
+}
+
+// Whether the page shown splits. r.half is the part shown, 0 the one read
+// first; a value past the page's parts shows its last (LAST).
 function splits(r, layout) {
-  return !!(layout && layout.split && !layout.dual) && wide(r, r.page, layout)
+  return partsAt(r, r.page, layout) > 1
+}
+
+var LAST = 1e9
+
+function partOf(r, layout) {
+  return Math.min(r.half, partsAt(r, r.page, layout) - 1)
 }
 
 // Where a turn by delta lands inside the chapter: { page, half }, or null
-// past either end. A split page turns half by half; a spread turns by its
-// pages, and back to the spread that ends on the page before.
+// past either end. A split page turns part by part; a spread turns by its
+// pages, and back to the spread that ends on the page before. Back onto a
+// split page lands on its last part; LAST while its size is unknown.
+// r.page stays the page itself, so lastPageRead and the page number count
+// the chapter's own pages.
 function turnTo(r, delta, layout) {
-  if (splits(r, layout) && (delta > 0 ? r.half === 0 : r.half === 1)) return { page: r.page, half: delta > 0 ? 1 : 0 }
+  var cur = partOf(r, layout)
+  if (delta > 0 ? cur < partsAt(r, r.page, layout) - 1 : cur > 0) return { page: r.page, half: cur + (delta > 0 ? 1 : -1) }
   var p = delta > 0 ? r.page + spreadAt(r, r.page, layout) : r.page - 1
   if (delta < 0 && p > 1 && spreadAt(r, p - 1, layout) === 2) p--
-  return p >= 0 && p <= last(r) ? { page: p, half: delta > 0 ? 0 : 1 } : null
+  if (p < 0 || p > last(r)) return null
+  return { page: p, half: delta > 0 ? 0 : sizeOf(r, p, layout).width > 0 ? partsAt(r, p, layout) - 1 : LAST }
+}
+
+// A tall page's part k of n, kept within the page's left and right crop
+// (Scan.analyze()'s strip box) while Crop borders is on.
+function tallPart(r, page, layout, k, n) {
+  var scan = layout.crops && layout.crops[r.pages[page]]
+  var box = scan && scan.strip
+  return { x: box ? box.x : 0, y: k / n, width: box ? box.width : 1, height: 1 / n }
 }
 
 // The part of a page the pager shows, in fractions of the page, null for
@@ -319,19 +381,24 @@ function alone(r, page, layout, fitMode, view, zoom) {
 // What the pager shows and where. sizes as in layout; fitMode, view and
 // zoom as fit() takes them, each page of a spread fitted into half the
 // view. -> { width, height: the content, at least the view; pagesWidth,
-// pagesHeight: the pages' own; items: [{ page, x, y, levels: levelsAt() }
-// and place()'s fields] }. A split page shows one half (a clip). In right to left the
+// pagesHeight: the pages' own; items: [{ page, x, y, levels: levelsAt(),
+// part: region() when the page's size is known, else null, and place()'s
+// fields] }. A split page shows one half (a clip). In right to left the
 // first page sits on the right, and the right half reads first, as in
 // Mihon.
 function spread(r, layout, fitMode, view, zoom) {
   var n = spreadAt(r, r.page, layout)
-  var split = n === 1 && splits(r, layout)
+  var parts = n === 1 ? partsAt(r, r.page, layout) : 1
+  var tall = parts > 1 && !wide(r, r.page, layout)
   var box = n === 2 ? { width: view.width / 2, height: view.height } : view
   var rtl = r.mode === "paged-rtl"
   var items = []
   for (var i = 0; i < n; i++) {
-    var half = split ? ((r.half === 0) === rtl ? 1 : 0) : undefined
-    var it = place(sizeOf(r, r.page + i, layout), region(r, r.page + i, layout, half), fitMode, box, zoom)
+    var half = parts > 1 && !tall ? ((partOf(r, layout) === 0) === rtl ? 1 : 0) : undefined
+    var size = sizeOf(r, r.page + i, layout)
+    var part = tall ? tallPart(r, r.page, layout, partOf(r, layout), parts) : region(r, r.page + i, layout, half)
+    var it = place(size, part, fitMode, box, zoom)
+    it.part = size.width > 0 && size.height > 0 ? part : null
     it.page = r.page + i
     it.levels = levelsAt(r, r.page + i, layout, half)
     items.push(it)
@@ -378,18 +445,19 @@ function reduce(r, event) {
       var f = event.reply.state === "ok" ? event.reply.data : null
       var pages = f ? (f.pages || []).map(function(p) { return Model.coverUrl(event.config, p) }) : []
       if (!pages.length) {
-        var why = f ? { state: "error", message: "This chapter has no pages." } : { state: event.reply.state, message: event.reply.message }
-        return copy(r, { state: why.state, message: why.message, retried: "", failedAt: Model.failedAt(r.retried, why, event.now) })
+        var why = f ? { state: "error", message: "This chapter has no pages.", kind: "" } : { state: event.reply.state, message: event.reply.message, kind: event.reply.kind || "" }
+        return copy(r, { state: why.state, message: why.message, kind: why.kind, retried: "", failedAt: Model.failedAt(r.retried, why, event.now) })
       }
       var c = f.chapter
       var page = r.toEnd ? pages.length - 1 : c.isRead ? 0 : Math.max(0, Math.min(pages.length - 1, c.lastPageRead || 0))
-      return copy(r, { state: "ok", pages: pages, page: page, half: r.toEnd ? 1 : 0, read: c.isRead === true || page === pages.length - 1, wasRead: c.isRead === true, retried: "" })
+      return copy(r, { state: "ok", pages: pages, page: page, half: r.toEnd ? LAST : 0, read: c.isRead === true || page === pages.length - 1, wasRead: c.isRead === true, retried: "" })
     case "turn":
       if (r.state === "loading") return r
       var dir = event.delta > 0 ? "next" : "prev"
       if (r.transition) return r.transition.dir !== dir ? copy(r, { transition: null }) : caughtUp(r) ? r : onward(r, event.delta)
       var to = event.chapter || r.state !== "ok" ? null : turnTo(r, event.delta, event.layout)
-      if (to) return copy(r, { page: to.page, half: to.half, read: r.read || to.page + spreadAt(r, to.page, event.layout) - 1 === last(r), edge: "" })
+      // A split last page reads the chapter on its last part.
+      if (to) return copy(r, { page: to.page, half: to.half, read: r.read || (to.page + spreadAt(r, to.page, event.layout) - 1 === last(r) && to.half >= partsAt(r, to.page, event.layout) - 1), edge: "" })
       // Reading on past the end saw the last page, even one a spread that
       // opened on the page before showed: the chapter is read.
       if (r.state === "ok" && event.delta > 0 && !event.chapter) r = copy(r, { read: true })
@@ -427,7 +495,7 @@ function reduce(r, event) {
     case "bookmarked":
       return copy(r, { chapters: r.chapters.map(function(c) { return c.id === event.chapterId ? copy(c, { bookmarked: event.bookmarked }) : c }) })
     case "retry":
-      return r.state === "loading" || r.state === "ok" ? r : copy(r, { state: "loading", message: "", retried: Model.failure(r), failedAt: 0 })
+      return r.state === "loading" || r.state === "ok" ? r : copy(r, { state: "loading", message: "", kind: "", retried: Model.failure(r), failedAt: 0 })
   }
   return r
 }
@@ -500,27 +568,55 @@ function action(r, id, atEnd, atStart, room) {
   if (side && room && room[side] && !strip(r.mode)) return { pan: side === "left" ? -0.5 : 0.5 }
   if (side) return strip(r.mode) ? null : { turn: delta(r.mode, side) }
   if (!SCROLL[id]) return null
+  if (PAGE_KEYS[id] && !strip(r.mode)) return { turn: PAGE_KEYS[id] }
   var forward = SCROLL[id] > 0
   if (!(forward ? atEnd : atStart)) return { scroll: SCROLL[id] }
   return strip(r.mode) ? { turn: forward ? 1 : -1, chapter: true } : { turn: forward ? 1 : -1 }
 }
 
+// Mihon's navigation layouts (#442): [left, top, right, bottom, zone] as
+// parts of the view; the first zone that holds the click wins. "next" and
+// "prev" read on and back; "left" and "right" turn as h and l do. What no
+// zone holds opens Mihon's menu; Miharchy has none, so it does nothing.
+var TAP_LAYOUTS = {
+  l: [[0, 0.33, 0.33, 0.66, "prev"], [0, 0, 1, 0.33, "prev"], [0.66, 0.33, 1, 0.66, "next"], [0, 0.66, 1, 1, "next"]],
+  kindle: [[0.33, 0.33, 1, 1, "next"], [0, 0.33, 0.33, 1, "prev"]],
+  edge: [[0, 0, 0.33, 1, "next"], [0.33, 0.66, 0.66, 1, "prev"], [0.66, 0, 1, 1, "next"]],
+  rightLeft: [[0, 0, 0.33, 1, "left"], [0.66, 0, 1, 1, "right"]],
+  disabled: []
+}
+
+// next and prev scroll half a view before they turn, so a tall or zoomed
+// page reads down first. The strip has no left or right: they scroll, as
+// in Mihon's webtoon viewer.
+var TAP_PAGED = { next: "reader.halfDown", prev: "reader.halfUp", left: "reader.left", right: "reader.right" }
+var TAP_STRIP = { next: "reader.halfDown", prev: "reader.halfUp", left: "reader.halfUp", right: "reader.halfDown" }
+
 // Where a click on the reader lands, as the key command it stands for,
-// or null. x, y: the click; w, h: the reader's size. Right to left and
-// left to right follow Mihon's default pager navigation
-// (RightAndLeftNavigation): the left third is reader.left and the right
-// third reader.right, so the reading direction decides the turn as it
-// does for h and l. Vertical and the strip follow Mihon's default L
-// layout there: the top third and the left of the middle read back, the
-// bottom third and the right of the middle read on. The middle opens
-// Mihon's menu; Miharchy has none, so it does nothing.
-function tapZone(readingMode, x, y, w, h) {
+// or null. x, y: the click; w, h: the reader's size; values: the Settings
+// values, whose tap zone and invert rows for the mode's group (paged or
+// the strip) pick the layout. Default is Mihon's: right and left for
+// right to left and left to right, so the reading direction decides the
+// turn as it does for h and l, and L for vertical and the strip.
+// Inverting mirrors each zone and keeps what it does, as Mihon's does.
+function tapZone(readingMode, x, y, w, h, values) {
+  var v = values || {}
+  var inStrip = strip(readingMode)
+  var name = (inStrip ? v.tapZonesWebtoon : v.tapZonesPaged) || "default"
+  if (name === "default") name = readingMode === "paged-rtl" || readingMode === "paged-ltr" ? "rightLeft" : "l"
+  var invert = (inStrip ? v.tapInvertWebtoon : v.tapInvertPaged) || "none"
+  var flipX = invert === "horizontal" || invert === "both"
+  var flipY = invert === "vertical" || invert === "both"
   var fx = x / w
   var fy = y / h
-  if (readingMode === "paged-rtl" || readingMode === "paged-ltr") return fx < 0.33 ? "reader.left" : fx >= 0.66 ? "reader.right" : null
-  if (fy < 0.33 || (fy < 0.66 && fx < 0.33)) return "reader.halfUp"
-  if (fy >= 0.66 || fx >= 0.66) return "reader.halfDown"
-  return null
+  var zone = (TAP_LAYOUTS[name] || []).filter(function(z) {
+    var left = flipX ? 1 - z[2] : z[0]
+    var right = flipX ? 1 - z[0] : z[2]
+    var top = flipY ? 1 - z[3] : z[1]
+    var bottom = flipY ? 1 - z[1] : z[3]
+    return fx >= left && fx < right && fy >= top && fy < bottom
+  })[0]
+  return zone ? (inStrip ? TAP_STRIP : TAP_PAGED)[zone[4]] : null
 }
 
 // A paged wheel moves one notch (120 in Qt's angleDelta) at a time; a
@@ -616,12 +712,27 @@ function step(options, value, dir) {
 // The settings panel (s), Mihon's reader settings sheet: the manga's own
 // reading mode, then the Settings rows the reader reads, which apply to
 // every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
 
 // The readerTheme setting -> the reader's background; themeColor for
 // "theme". Gray is Mihon's ReaderGrayBackgroundColor.
 function background(readerTheme, themeColor) {
   return { black: "#000000", gray: "#202125", white: "#ffffff" }[readerTheme] || themeColor
+}
+
+// The Settings values -> how the reader draws over its pages (#441):
+// { dim: black's opacity, 0 to 0.9; tint: "#AARRGGBB" for Qt, or "" for
+// none; grayscale, invert }. All off is the default, and draws nothing.
+function look(values) {
+  var part = function(v, max) { return Math.max(0, Math.min(max, Number(v) / 100 || 0)) }
+  var alpha = Math.round(part(values.tintAlpha, 1) * 255)
+  var color = /^#[0-9a-f]{6}$/i.test(values.tintColor) ? values.tintColor.slice(1).toLowerCase() : ""
+  return {
+    dim: part(values.readerDim, 0.9),
+    tint: color && alpha ? "#" + (alpha < 16 ? "0" : "") + alpha.toString(16) + color : "",
+    grayscale: values.grayscale === true,
+    invert: values.invertColors === true
+  }
 }
 
 function settingRow(key) {
@@ -650,6 +761,30 @@ function slots(r) {
   return out
 }
 
+// The chapter the native page surface (ReaderView.pageSurface) draws in
+// place of the pager's or the strip's images, in every mode: { chapter, count }, or
+// null where the images draw. It fetches /api/page/<chapter>/<n> from core
+// itself, so every page must be that URL on config's core. The same object
+// while the pages and the core stay: a turn compares no URLs.
+var nativeSeen = { pages: null, config: null, chapter: null }
+function nativeChapter(r, config) {
+  if (!r || r.state !== "ok" || !config) return null
+  if (r.pages === nativeSeen.pages && config === nativeSeen.config) return nativeSeen.chapter
+  var m = /\/api\/page\/(\d+)\/0$/.exec(r.pages[0])
+  var chapter = m ? { chapter: Number(m[1]), count: r.pages.length } : null
+  var base = m ? config.url + "/api/page/" + m[1] + "/" : ""
+  for (var i = 0; chapter && i < r.pages.length; i++) if (r.pages[i] !== base + i) chapter = null
+  nativeSeen = { pages: r.pages, config: config, chapter: chapter }
+  return chapter
+}
+
+// The first page laid out (items: spread()'s) that the native surface could
+// not load, as the reader says it, or "". failed: why, by page.
+function nativeProblem(failed, items) {
+  for (var i = 0; i < items.length; i++) if (items[i].page in failed) return "Page " + (items[i].page + 1) + " did not load: " + failed[items[i].page] + ". r tries again"
+  return ""
+}
+
 // Quitting the window waits for the saves and deletes in flight: a process
 // that exits first can drop the request. event: "write" | "wrote" | "quit".
 var EXIT = { quitting: false, writes: 0 }
@@ -676,6 +811,8 @@ if (typeof module !== "undefined") {
     SLOTS: SLOTS,
     MODES: MODES,
     strip: strip,
+    preload: preload,
+    preloadedPage: preloadedPage,
     stripGap: stripGap,
     mode: mode,
     delta: delta,
@@ -683,6 +820,7 @@ if (typeof module !== "undefined") {
     validName: validName,
     imageType: imageType,
     pageTarget: pageTarget,
+    coverTarget: coverTarget,
     saveCommand: saveCommand,
     copyCommand: copyCommand,
     pageResult: pageResult,
@@ -715,6 +853,8 @@ if (typeof module !== "undefined") {
     dual: dual,
     spreadAt: spreadAt,
     splits: splits,
+    partsAt: partsAt,
+    LAST: LAST,
     turnTo: turnTo,
     spread: spread,
     transition: transition,
@@ -722,6 +862,7 @@ if (typeof module !== "undefined") {
     transitionLines: transitionLines,
     caughtUp: caughtUp,
     PANEL_KEYS: PANEL_KEYS,
+    look: look,
     place: place,
     alone: alone,
     scanDue: scanDue,
@@ -730,6 +871,8 @@ if (typeof module !== "undefined") {
     panelRows: panelRows,
     slotOf: slotOf,
     slots: slots,
+    nativeChapter: nativeChapter,
+    nativeProblem: nativeProblem,
     EXIT: EXIT,
     exit: exit,
     canQuit: canQuit,

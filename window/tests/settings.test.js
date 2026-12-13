@@ -84,9 +84,8 @@ test("turning FlareSolverr on also turns on the response fallback; off leaves it
   assert.equal(s.values.flareSolverrEnabled, true);
 });
 
-test("the server's WebView row saves kcefEnabled alone and notes the Chromium download", () => {
-  assert.deepEqual(S.savePayload(row("kcefEnabled"), false).body.settings, { kcefEnabled: false });
-  assert.match(row("kcefEnabled").note, /Chromium, about 250 MB/);
+test("there is no server WebView row: miharchy-webview logs in to a source (#98)", () => {
+  assert.equal(S.ROWS.find((r) => r.key === "kcefEnabled" || /KCEF/.test(r.label || "")), undefined);
 });
 
 test("a failed request keeps the shown values and carries the error state", () => {
@@ -171,6 +170,14 @@ test("refreshing metadata during the library update is the server's own updateMa
   assert.equal(r.default, false);
   assert.deepEqual(S.savePayload(r, true).body.settings, { updateMangas: true });
   assert.equal(S.reduce(S.initial(), ok({ settings: { updateMangas: true } })).values.updateMangas, true);
+});
+
+test("refreshing trackers during the library update is the server's own refreshTracksOnUpdate, off by default", () => {
+  const r = row("refreshTracksOnUpdate");
+  assert.equal(r.store, "server");
+  assert.equal(r.default, false);
+  assert.deepEqual(S.savePayload(r, true).body.settings, { refreshTracksOnUpdate: true });
+  assert.equal(S.reduce(S.initial(), ok({ settings: { refreshTracksOnUpdate: true } })).values.refreshTracksOnUpdate, true);
 });
 
 test("a typed folder must be absolute; ~ means home; trailing slashes go", () => {
@@ -304,21 +311,158 @@ test("a meta row saves with meta.set", () => {
 });
 
 test("core's replies fill the values, and its unapplied rows stay across a failed save", () => {
-  let s = S.reduce(S.initial(), core(200, { settings: { globalUpdateInterval: 24, downloadsPath: "/d" }, unapplied: ["downloadsPath"] }));
+  let s = S.reduce(S.initial(), core(200, { settings: { globalUpdateInterval: 24, excludeCompleted: true }, unapplied: ["excludeCompleted"] }));
   assert.equal(s.state, "ok");
   assert.equal(s.values.globalUpdateInterval, 24);
-  assert.deepEqual(s.unapplied, ["downloadsPath"]);
+  assert.deepEqual(s.unapplied, ["excludeCompleted"]);
   s = S.reduce(s, core(200, { metas: [{ scope: "global", owner: 0, key: "miharchy.syncFolder", value: "/s" }] }));
   assert.equal(s.values.syncFolder, "/s");
-  assert.deepEqual(s.unapplied, ["downloadsPath"], "a meta reply has no unapplied list");
+  assert.deepEqual(s.unapplied, ["excludeCompleted"], "a meta reply has no unapplied list");
   s = S.reduce(s, { type: "request" });
   s = S.reduce(s, { type: "response", reply: M.coreReply(0, "") });
   assert.equal(s.state, "down");
-  assert.deepEqual(s.unapplied, ["downloadsPath"]);
+  assert.deepEqual(s.unapplied, ["excludeCompleted"]);
 });
 
 test("a value core refuses is the row's error, not the view's", () => {
   assert.ok(S.refused(M.coreReply(400, JSON.stringify({ error: { kind: "invalid", message: "/x is not a folder." } }))));
   assert.ok(!S.refused(M.coreReply(0, "")));
   assert.ok(!S.refused(M.coreReply(500, JSON.stringify({ error: { kind: "internal", message: "boom" } }))));
+});
+
+test("dimming, color tint, grayscale and invert default off and come back from meta (#441)", () => {
+  const v = S.initial().values;
+  assert.equal(v.readerDim, "0");
+  assert.equal(v.tintColor, "off");
+  assert.equal(v.tintAlpha, "30");
+  assert.equal(v.grayscale, false);
+  assert.equal(v.invertColors, false);
+  for (const key of ["readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors"]) assert.equal(row(key).store, "meta", key);
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [
+    meta("miharchy.readerDim", "50"), meta("miharchy.tintColor", "#ff9800"), meta("miharchy.tintAlpha", "60"),
+    meta("miharchy.grayscale", "true"), meta("miharchy.invertColors", "true")
+  ] }));
+  assert.deepEqual([s.values.readerDim, s.values.tintColor, s.values.tintAlpha, s.values.grayscale, s.values.invertColors], ["50", "#ff9800", "60", true, true]);
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.readerDim", "95"), meta("miharchy.tintColor", "#123456"), meta("miharchy.tintAlpha", "100")] }));
+  assert.deepEqual([bad.values.readerDim, bad.values.tintColor, bad.values.tintAlpha], ["0", "off", "30"], "an unknown stored value reads as the default");
+  assert.deepEqual(S.savePayload(row("invertColors"), true), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.invertColors", value: "true" }] } });
+  assert.deepEqual(S.activate(row("readerDim"), "80"), { save: "0" }, "Enter past the last step turns dimming off");
+});
+
+test("tap zones and their invert rows default to Mihon's and come back from meta (#442)", () => {
+  const keys = ["tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"];
+  const v = S.initial().values;
+  assert.deepEqual(keys.map((k) => v[k]), ["default", "none", "default", "none"]);
+  for (const key of keys) assert.equal(row(key).store, "meta", key);
+  assert.deepEqual(row("tapZonesPaged").options.map((o) => o.label), ["Default", "L", "Kindle", "Edge", "Right and left", "Disabled"]);
+  assert.deepEqual(row("tapZonesWebtoon").options.map((o) => o.label), ["Default", "L", "Kindle", "Edge", "Right and left", "Disabled"]);
+  assert.deepEqual(row("tapInvertPaged").options.map((o) => o.label), ["None", "Horizontal", "Vertical", "Both"]);
+  assert.deepEqual(row("tapInvertWebtoon").options.map((o) => o.label), ["None", "Horizontal", "Vertical", "Both"]);
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [
+    meta("miharchy.tapZonesPaged", "kindle"), meta("miharchy.tapInvertPaged", "both"),
+    meta("miharchy.tapZonesWebtoon", "disabled"), meta("miharchy.tapInvertWebtoon", "vertical")
+  ] }));
+  assert.deepEqual(keys.map((k) => s.values[k]), ["kindle", "both", "disabled", "vertical"]);
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.tapZonesPaged", "z"), meta("miharchy.tapInvertWebtoon", "diagonal")] }));
+  assert.deepEqual([bad.values.tapZonesPaged, bad.values.tapInvertWebtoon], ["default", "none"], "an unknown stored value reads as the default");
+  assert.deepEqual(S.savePayload(row("tapZonesPaged"), "edge"), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.tapZonesPaged", value: "edge" }] } });
+  assert.deepEqual(S.activate(row("tapZonesPaged"), "disabled"), { save: "default" }, "Enter past Disabled comes back to Default");
+  assert.deepEqual(S.activate(row("tapInvertPaged"), "none"), { save: "horizontal" });
+});
+
+test("split tall images defaults off, comes back from meta and saves there (#447)", () => {
+  assert.equal(S.initial().values.splitTallImages, false);
+  assert.equal(row("splitTallImages").store, "meta");
+  const on = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.splitTallImages", "true")] }));
+  assert.equal(on.values.splitTallImages, true);
+  const off = S.reduce(on, ok({ settings: {}, metas: [meta("miharchy.splitTallImages", "false")] }));
+  assert.equal(off.values.splitTallImages, false, "turned off again");
+  assert.deepEqual(S.savePayload(row("splitTallImages"), true), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.splitTallImages", value: "true" }] } });
+});
+
+// The Settings tab's sections.
+const C = require("./load")("Commands.js");
+const Storage = require("./load")("Storage.js");
+const ACTIONS = Storage.ACTIONS.length;
+const TITLES = ["General", "Sources", "Reader", "Reader display", "Library & updates", "Notifications", "Downloads & folders", "Sync & backups"];
+
+test("every row sits in exactly one section, with none dropped or repeated", () => {
+  const src = require("node:fs").readFileSync(__dirname + "/../Settings.js", "utf8");
+  const keys = S.ROWS.map((r) => r.key);
+  assert.equal(new Set(keys).size, keys.length);
+  const listed = S.SECTIONS.concat([S.TRACKER_SECTION]).flatMap((s) => s.keys);
+  assert.deepEqual([...listed].sort(), [...keys].sort());
+  for (const r of S.ROWS) assert.ok(r.section, r.key);
+  assert.ok(src.includes("is in no section"));
+});
+
+test("the sections come in order and hold the rows named for them", () => {
+  assert.deepEqual(S.SECTIONS.map((s) => s.title), TITLES);
+  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [2, 3, 15, 11, 9, 5, 10, 12]);
+  assert.deepEqual(S.TRACKER_SECTION.keys, ["trackAfterReading", "trackOnMarkRead"]);
+  assert.equal(S.ROWS.length, 69);
+  assert.equal(row("autoLevels").section, "Reader display");
+  assert.equal(row("syncHealth").section, "Sync & backups");
+  assert.equal(row("libraryCheck").section, "Library & updates");
+});
+
+test("a header shows once per section, above its first main row, never above a tracker row", () => {
+  const heads = S.MAIN.filter(S.startsSection).map((r) => r.section);
+  assert.deepEqual(heads, TITLES);
+  assert.equal(S.startsSection(S.MAIN[0]), true);
+  assert.ok(S.TRACKER.every((r) => !S.startsSection(r)));
+  for (const r of S.MAIN) assert.ok(TITLES.includes(r.section));
+});
+
+test("the cursor maps to the real rows in screen order, never a header", () => {
+  const logins = 3;
+  const n = S.cursorCount(ACTIONS, logins);
+  assert.equal(n, S.MAIN.length + 1 + ACTIONS + S.TRACKER.length + logins);
+  const seen = [];
+  for (let c = 0; c < n; c++) {
+    const t = S.target(c, ACTIONS);
+    assert.equal(Object.keys(t).length, 1);
+    if (t.row) assert.equal(S.cursorOf(t.row, ACTIONS), c);
+    seen.push(t);
+  }
+  assert.equal(seen[0].row.key, "downloadedOnly");
+  assert.ok(seen[S.MAIN.length].cache);
+  assert.equal(seen[S.MAIN.length + 1].action, 0);
+  assert.equal(seen[S.MAIN.length + ACTIONS].action, ACTIONS - 1);
+  assert.equal(seen[S.MAIN.length + ACTIONS + 1].row.key, "trackAfterReading");
+  assert.equal(seen[S.MAIN.length + ACTIONS + 2].row.key, "trackOnMarkRead");
+  assert.deepEqual(seen.slice(-logins).map((t) => t.login), [0, 1, 2]);
+  assert.equal(seen.filter((t) => t.row).length, S.ROWS.length);
+});
+
+test("j and k start on row 0, wrap at the ends, and step over every row", () => {
+  const n = S.cursorCount(ACTIONS, 2);
+  assert.ok(S.target(0, ACTIONS).row, "the first cursor is a setting, not General's header");
+  assert.equal(C.moveCursor(0, -1, n), n - 1);
+  assert.equal(C.moveCursor(n - 1, 1, n), 0);
+  let c = 0;
+  const visited = [];
+  for (let i = 0; i < n; i++) { visited.push(c); c = C.moveCursor(c, 1, n); }
+  assert.deepEqual(visited, [...Array(n).keys()]);
+  assert.equal(c, 0);
+});
+
+test("the backup command finds its row in the new order", () => {
+  const r = S.ROWS.find((x) => x.command === "backup.create");
+  const c = S.cursorOf(r, ACTIONS);
+  assert.equal(S.target(c, ACTIONS).row, r);
+});
+
+// The 69 rows main had before the sections, by key: none dropped, none new.
+const BEFORE = ["alwaysShowChapterTransition","autoBackupIncludeCategories","autoBackupIncludeChapters","autoBackupIncludeHistory","autoBackupIncludeTracking","autoDownloadIgnoreReUploads","autoDownloadNewChapters","autoLevels","autoScrollSpeed","autoSync","backupInterval","backupPath","backupTTL","backupTime","catchUp","createBackup","cropBordersPaged","cropBordersWebtoon","defaultCategory","defaultReadingMode","deleteAfterMarkRead","deleteAfterRead","deleteBookmarked","downloadAhead","downloadedOnly","downloadsPath","dualPageSplit","dualPageView","excludeCompleted","excludeEntryWithUnreadChapters","excludeNotStarted","excludeOutsideReleasePeriod","excludeUnreadChapters","flareSolverrEnabled","flareSolverrUrl","globalUpdateInterval","grayscale","hideNotificationContent","incognito","invertColors","keepScreenOn","libraryCheck","localSourcePath","notifyBackupFailed","notifyExtensionUpdates","notifyNewChapters","notifyUpdateFailures","pageFit","pageFolder","readerDim","readerTheme","refreshTracksOnUpdate","showNsfw","skipDupe","skipFiltered","skipRead","splitTallImages","syncFolder","syncHealth","tapInvertPaged","tapInvertWebtoon","tapZonesPaged","tapZonesWebtoon","tintAlpha","tintColor","trackAfterReading","trackOnMarkRead","updateMangas","webtoonWidth"];
+
+test("the rows are exactly those that existed before the sections", () => {
+  assert.deepEqual(S.ROWS.map((r) => r.key).sort(), BEFORE);
+});
+
+test("a row copied through a QML model still finds its place by key", () => {
+  const copy = Object.assign({}, row("incognito"));
+  assert.equal(S.cursorOf(copy, ACTIONS), 1);
+  assert.equal(S.startsSection(Object.assign({}, row("showNsfw"))), true);
+  assert.equal(S.cursorOf(Object.assign({}, row("trackOnMarkRead")), ACTIONS), S.MAIN.length + 1 + ACTIONS + 1);
 });

@@ -17,6 +17,13 @@ var FLARE_IMAGE = "ghcr.io/flaresolverr/flaresolverr@sha256:c80ae007ce2ccdcd217a
 // on any write inside its folder, so nothing builds there.
 var CORE_DIR = ".local/share/miharchy/core-app"
 var CORE_UNIT_FILE = ".config/systemd/user/miharchy-core.service"
+// The native page view (native/): built from a copy of the plugin's native/
+// into NATIVE_DIR under $HOME. The launcher puts its module on the window's
+// import path (window/native.sh); without it the QML page view draws.
+var NATIVE_DIR = ".local/share/miharchy/native"
+// Open in WebView's helper (native/webview, #98), built into NATIVE_DIR
+// beside the page view; Browse.WEBVIEW_HELPER runs it.
+var WEBVIEW_HELPER = NATIVE_DIR + "/miharchy-webview"
 // The sync helper's state, which the move hands to core.
 var HELPER_STATE = ".local/share/miharchy/sync"
 var DESKTOP_FILE = ".local/share/applications/miharchy.desktop"
@@ -42,9 +49,11 @@ var STEPS = [
   { id: "packages", title: "Packages", kind: "install", required: true },
   { id: "coreBuild", title: "miharchy-core", kind: "run", required: true, prompt: "Build miharchy-core now? It takes a few minutes." },
   { id: "coreService", title: "miharchy-core service", kind: "run", required: true, prompt: "Install and start the miharchy-core user service?" },
+  { id: "nativePages", title: "Native page view (optional)", kind: "run", prompt: "Build the native page view now? It takes about a minute." },
+  { id: "webview", title: "WebView login (optional)", kind: "run", prompt: "Build the WebView login helper now? It takes about a minute." },
   { id: "move", title: "Move from Suwayomi (optional)", kind: "run", prompt: "Copy the library, extensions and downloads from Suwayomi into miharchy-core, and replace core's settings and preferences with Suwayomi's? Suwayomi stays as it is." },
   { id: "suwayomiOff", title: "Stop Suwayomi (optional)", kind: "run", prompt: "Stop and disable Suwayomi's miharchy-server service? Its package and data stay." },
-  { id: "flaresolverr", title: "FlareSolverr (optional)", kind: "run" },
+  { id: "flaresolverr", title: "FlareSolverr (optional)", kind: "run", prompt: "Start the FlareSolverr container and turn it on in miharchy-core?" },
   { id: "syncFolder", title: "Sync folder", kind: "folder" },
   { id: "phoneBackups", title: "Phone backups", kind: "check" },
   { id: "launcher", title: "App launcher entry", kind: "run", prompt: "Add Miharchy to the app launcher?" },
@@ -59,6 +68,27 @@ function steps(s) {
 // sha256 over the plugin's core/ and sync/, build output pruned at any
 // depth (core/server/build too).
 var CORE_FINGERPRINT = "corefingerprint() { (cd \"$1\" && find core sync -type d \\( -name build -o -name .gradle -o -name .kotlin \\) -prune -o -type f -print | LC_ALL=C sort | xargs -d '\\n' sha256sum | sha256sum | cut -c1-64); }"
+
+// sha256 over the plugin's native/ minus its demo, tests and the WebView
+// helper, and the Qt it builds against: the module refuses to load on
+// another Qt.
+var NATIVE_FINGERPRINT = "nativefingerprint() { (cd \"$1\" && find native \\( -path native/demo -o -path native/tests -o -path native/webview \\) -prune -o -type f -print | LC_ALL=C sort | xargs -d '\\n' sha256sum; pkg-config --modversion Qt6Core 2>/dev/null) | sha256sum | cut -c1-64; }"
+
+// sha256 over the plugin's native/webview and the Qt it links.
+var WEBVIEW_FINGERPRINT = "webviewfingerprint() { (cd \"$1\" && find native/webview -type f -print | LC_ALL=C sort | xargs -d '\\n' sha256sum; pkg-config --modversion Qt6Core 2>/dev/null) | sha256sum | cut -c1-64; }"
+
+// The Arch packages the native build needs that this machine lacks, by the
+// tool or library each gives.
+var NATIVE_MISSING = [
+  "nativemissing() {",
+  "  command -v cmake >/dev/null || printf 'cmake '",
+  "  command -v make >/dev/null || printf 'make '",
+  "  command -v c++ >/dev/null || printf 'gcc '",
+  "  command -v pkg-config >/dev/null || printf 'pkgconf '",
+  "  pkg-config --exists libturbojpeg 2>/dev/null || printf 'libjpeg-turbo '",
+  "  pkg-config --exists libpng 2>/dev/null || printf 'libpng '",
+  "}"
+].join("\n")
 
 // $1 is the server.json path (a Suwayomi install to move), $3
 // desktopEntry(), $6 the plugin's folder and $7 core.json; $2, $4 and $5
@@ -75,12 +105,21 @@ var PROBE = [
   HAS_PEEK_KEY + " \"$HOME/" + BINDINGS_FILE + "\" && echo peekKey",
   HAS_NEXT_KEY + " \"$HOME/" + BINDINGS_FILE + "\" && echo nextKey",
   CORE_FINGERPRINT,
+  NATIVE_FINGERPRINT,
+  NATIVE_MISSING,
+  WEBVIEW_FINGERPRINT,
+  "pkg-config --exists Qt6WebEngineWidgets 2>/dev/null && echo webengine",
   "[ -n \"$6\" ] && {",
   "  echo \"coreSource $(corefingerprint \"$6\")\"",
   "  echo \"coreInstalled $(test -x \"$HOME/" + CORE_DIR + "/bin/miharchy-core\" && cat \"$HOME/" + CORE_DIR + "/source.sha256\")\"",
   "  echo \"coreUnit $(systemctl --user is-enabled miharchy-core 2>/dev/null) $(systemctl --user is-active miharchy-core 2>/dev/null)\"",
   "  cmp -s \"$6/core/server/miharchy-core.service\" \"$HOME/" + CORE_UNIT_FILE + "\" && echo coreUnitCurrent",
   "  test -s \"$7\" && echo coreConfig",
+  "  echo \"nativeSource $(nativefingerprint \"$6\")\"",
+  "  echo \"nativeInstalled $(test -f \"$HOME/" + NATIVE_DIR + "/qml/MiharchyNative/qmldir\" && cat \"$HOME/" + NATIVE_DIR + "/source.sha256\")\"",
+  "  echo \"nativeMissing $(nativemissing)\"",
+  "  echo \"webviewSource $(webviewfingerprint \"$6\")\"",
+  "  echo \"webviewInstalled $(test -x \"$HOME/" + WEBVIEW_HELPER + "\" && cat \"$HOME/" + NATIVE_DIR + "/webview.sha256\")\"",
   "}",
   "true"
 ].join("\n")
@@ -120,6 +159,39 @@ var CORE_BUILD_SCRIPT = [
   "rm -rf \"$app\" && mv \"$app.new\" \"$app\" || exit",
   "systemctl --user try-restart miharchy-core.service",
   "echo \"Installed miharchy-core in $app.\""
+].join("\n")
+
+// $1 is the plugin's folder. Builds a copy of native/ outside it, then swaps
+// the module in whole: a window that opens mid-build finds the old one or none.
+var NATIVE_BUILD_SCRIPT = [
+  NATIVE_FINGERPRINT,
+  "work=$HOME/.local/share/miharchy/native-src",
+  "app=$HOME/" + NATIVE_DIR,
+  "rm -rf \"$work\" \"$app.new\" && mkdir -p \"$work\" || exit",
+  "tar -C \"$1\" -cf - native | tar -C \"$work\" -xf - || exit",
+  "cmake -S \"$work/native\" -B \"$work/build\" -DCMAKE_BUILD_TYPE=Release || exit",
+  "cmake --build \"$work/build\" --parallel || exit",
+  "mkdir -p \"$app.new\" && cp -r \"$work/build/qml\" \"$app.new/\" && nativefingerprint \"$work\" > \"$app.new/source.sha256\" || exit",
+  // The WebView helper lives in the same folder: it moves over.
+  "for f in miharchy-webview webview.sha256; do [ ! -e \"$app/$f\" ] || cp -p \"$app/$f\" \"$app.new/\" || exit; done",
+  "rm -rf \"$app\" && mv \"$app.new\" \"$app\" && rm -rf \"$work\" || exit",
+  "echo \"Installed the native page view in $app. A window opened from now on draws its pages with it.\""
+].join("\n")
+
+// $1 is the plugin's folder. Builds a copy of native/webview outside it and
+// moves the helper into NATIVE_DIR, so Open in WebView finds the old one or
+// the new one, never half of one.
+var WEBVIEW_BUILD_SCRIPT = [
+  WEBVIEW_FINGERPRINT,
+  "work=$HOME/.local/share/miharchy/webview-src",
+  "app=$HOME/" + NATIVE_DIR,
+  "rm -rf \"$work\" && mkdir -p \"$work\" \"$app\" || exit",
+  "tar -C \"$1\" -cf - native/webview | tar -C \"$work\" -xf - || exit",
+  "cmake -S \"$work/native/webview\" -B \"$work/build\" -DCMAKE_BUILD_TYPE=Release || exit",
+  "cmake --build \"$work/build\" --parallel || exit",
+  "cp \"$work/build/miharchy-webview\" \"$app/miharchy-webview.new\" && mv \"$app/miharchy-webview.new\" \"$app/miharchy-webview\" || exit",
+  "webviewfingerprint \"$work\" > \"$app/webview.sha256\" && rm -rf \"$work\" || exit",
+  "echo \"Installed the WebView login helper in $app. Press W on a source in Browse to open it.\""
 ].join("\n")
 
 // $1 is the plugin's unit, $2 core.json. Core writes core.json on its
@@ -162,6 +234,8 @@ var LIMITS = {
   flaresolverr: [1048576, 1800],
   syncFolder: [16384, 10],
   coreBuild: [4194304, 1800],
+  nativePages: [4194304, 900],
+  webview: [4194304, 900],
   coreService: [65536, 120],
   suwayomiOff: [16384, 30],
   phoneBackups: [65536, 120],
@@ -324,6 +398,11 @@ function stepCommand(id, ctx) {
     case "flaresolverr": return command(FLARE_SCRIPT)
     case "syncFolder": return command("test -d \"$1\" || { echo \"$1 is not a folder.\"; exit 1; }", [ctx.folder])
     case "coreBuild": return command(CORE_BUILD_SCRIPT, [ctx.windowDir.replace(/\/window$/, "")])
+    case "nativePages": return command(NATIVE_BUILD_SCRIPT, [ctx.windowDir.replace(/\/window$/, "")])
+    // qt6-webengine to install: in the terminal (ADR 0007). Otherwise build.
+    case "webview":
+      if (ctx.install) return command("omarchy-launch-floating-terminal-with-presentation \"$1\"", [ctx.install])
+      return command(WEBVIEW_BUILD_SCRIPT, [ctx.windowDir.replace(/\/window$/, "")])
     case "suwayomiOff": return command("systemctl --user disable --now miharchy-server.service && echo \"Stopped and disabled miharchy-server.\"")
     case "coreService": return command(CORE_UNIT_SCRIPT, [ctx.windowDir.replace(/\/window$/, "") + "/core/server/miharchy-core.service", ctx.coreConfigPath])
     case "phoneBackups":
@@ -356,7 +435,7 @@ function javaMajor(line) {
 
 // The probe's output -> facts. docker is false when the command is absent.
 function parseProbe(text) {
-  var f = { coreSource: "", coreInstalled: "", coreUnitEnabled: false, coreUnitActive: false, coreUnitCurrent: false, coreConfig: false, java: 0, websockets: false, config: false, unitEnabled: false, unitActive: false, docker: false, container: false, javac: false, launcher: false, peekKey: false, nextKey: false }
+  var f = { nativeSource: "", nativeInstalled: "", nativeMissing: [], webviewSource: "", webviewInstalled: "", webengine: false, coreSource: "", coreInstalled: "", coreUnitEnabled: false, coreUnitActive: false, coreUnitCurrent: false, coreConfig: false, java: 0, websockets: false, config: false, unitEnabled: false, unitActive: false, docker: false, container: false, javac: false, launcher: false, peekKey: false, nextKey: false }
   String(text).split("\n").forEach(function(line) {
     var sp = line.indexOf(" ")
     var key = sp === -1 ? line : line.slice(0, sp)
@@ -385,6 +464,12 @@ function parseProbe(text) {
     }
     if (key === "coreUnitCurrent") f.coreUnitCurrent = true
     if (key === "coreConfig") f.coreConfig = true
+    if (key === "nativeSource") f.nativeSource = rest.trim()
+    if (key === "nativeInstalled") f.nativeInstalled = rest.trim()
+    if (key === "nativeMissing") f.nativeMissing = rest.trim() ? rest.trim().split(/\s+/) : []
+    if (key === "webviewSource") f.webviewSource = rest.trim()
+    if (key === "webviewInstalled") f.webviewInstalled = rest.trim()
+    if (key === "webengine") f.webengine = true
   })
   return f
 }
@@ -410,9 +495,13 @@ function parseServer(data) {
 // setup.phones: parsePhones() of the sync folder, null before the phone check.
 // setup.syncthing: parseSyncthing(), null before its check.
 // setup.move: core's move.status, null before its first reply.
+// setup.flare: core's settings (settings.get), null until it answers.
 function initial() {
-  return { probe: null, server: null, serverMessage: "", job: null, confirm: null, results: {}, phones: null, syncthing: null, move: null }
+  return { probe: null, server: null, serverMessage: "", job: null, confirm: null, results: {}, phones: null, syncthing: null, move: null, flare: null }
 }
+
+// The read behind the FlareSolverr step: whether core has FlareSolverr on.
+var FLARE_SETTINGS = { route: "settings.get", body: {} }
 
 // The server reply Setup reads: the two global metas it needs.
 function serverPayload() {
@@ -458,6 +547,8 @@ function reduce(s, event) {
       var r = event.reply
       if (r.state !== "ok") return copy(s, { server: null, serverMessage: r.message || r.state })
       return copy(s, { server: parseServer(r.data), serverMessage: "" })
+    case "flare":
+      return copy(s, { flare: event.reply.state === "ok" ? event.reply.data.settings : null })
     case "confirm":
       return copy(s, { confirm: event.id })
     case "cancel":
@@ -508,11 +599,15 @@ function andList(xs) {
 }
 
 // The terminal opened (its launcher returns at once) and packages are still
-// missing: Setup rechecks until they are in.
+// missing: Setup rechecks until they are in. The WebView step's terminal
+// installs qt6-webengine.
 function installing(s) {
   var r = s.results.packages
-  return !!(r && r.code === 0 && s.probe && missingPackages(s.probe).length)
+  var w = s.results.webview
+  return !!(s.probe && ((r && r.code === 0 && missingPackages(s.probe).length) || (w && w.code === 0 && !s.probe.webengine)))
 }
+
+var WEBENGINE_INSTALL = "omarchy-pkg-add qt6-webengine"
 
 // A step's status: { state, detail } with state
 // "checking" | "running" | "done" | "todo" | "outdated" | "waiting" | "unavailable".
@@ -544,6 +639,26 @@ function status(s, id) {
       if (running && !p.coreUnitCurrent) return is("outdated", "The plugin's miharchy-core unit changed. Press Enter to install it again.")
       if (running) return is("done", "miharchy-core is enabled and running.")
       return is("todo", "Press Enter to install the miharchy-core user service and start it. It creates core.json on its first start.")
+    case "nativePages":
+      // A probe without the plugin's folder (no core.json path) knows nothing of native/.
+      if (!p.nativeSource) return is("waiting", "Setup has not checked the plugin's native/ folder.")
+      var tools = p.nativeMissing
+      if (tools.length) return is("waiting", "Pages draw with the QML page view. Building the native page view needs " + andList(tools) + ". Install them with: sudo pacman -S --needed " + tools.join(" ") + ". Then press Enter to check again.")
+      if (p.nativeInstalled && p.nativeInstalled === p.nativeSource) return is("done", "Pages draw with the native page view, built in ~/" + NATIVE_DIR + ".")
+      if (p.nativeInstalled) return is("outdated", "The plugin's native/ or Qt changed since the last build. Press Enter to build it again. On another Qt the QML page view draws the pages until then.")
+      return is("todo", "Pages draw with the QML page view. Press Enter to build the native page view into ~/" + NATIVE_DIR + ": it turns and scrolls pages with fewer dropped frames. If the build fails, the QML page view keeps drawing.")
+    case "webview":
+      if (!p.webviewSource) return is("waiting", "Setup has not checked the plugin's native/ folder.")
+      var buildTools = p.nativeMissing.filter(function(t) { return ["cmake", "make", "gcc", "pkgconf"].indexOf(t) !== -1 })
+      if (buildTools.length) return is("waiting", "Building the WebView login helper needs " + andList(buildTools) + ". Install them with: sudo pacman -S --needed " + buildTools.join(" ") + ". Then press Enter to check again.")
+      if (!p.webengine) {
+        return { state: "todo", command: WEBENGINE_INSTALL, prompt: "Install qt6-webengine in a terminal?",
+          detail: s.results.webview && s.results.webview.code === 0 ? "Installing in the terminal. Setup checks again every 5 s; Enter opens the terminal again."
+            : "Open in WebView (W on a source in Browse) logs in to a source or passes its Cloudflare check by hand. It needs qt6-webengine: press Enter to install it through Omarchy in a terminal, then build the helper here." }
+      }
+      if (p.webviewInstalled && p.webviewInstalled === p.webviewSource) return is("done", "Open in WebView works: W on a source in Browse. The helper is in ~/" + WEBVIEW_HELPER + ".")
+      if (p.webviewInstalled) return is("outdated", "The plugin's native/webview or Qt changed since the last build. Press Enter to build it again.")
+      return is("todo", "Press Enter to build the WebView login helper into ~/" + NATIVE_DIR + ". Then W on a source in Browse opens it, to log in or pass a Cloudflare check by hand.")
     case "move":
       if (!p.config) return { state: "unavailable", label: "nothing to move", detail: "No Suwayomi install to move: there is no server.json." }
       if (status(s, "coreService").state !== "done") return is("waiting", "Needs miharchy-core running first.")
@@ -559,7 +674,10 @@ function status(s, id) {
       if (p.config && status(s, "move").state !== "done") return is("waiting", "Needs the move first.")
       return is("todo", "Press Enter to stop and disable Suwayomi's miharchy-server service. miharchy-core replaces it; the package and the data stay, so you can start it again by hand.")
     case "flaresolverr":
-      return { state: "unavailable", label: "not on core", detail: "miharchy-core does not use FlareSolverr yet (#361)." }
+      if (!p.docker) return is("unavailable", "Docker is not installed. Cloudflare sources say \"This source sits behind Cloudflare\".")
+      if (status(s, "coreService").state !== "done" || !s.flare) return is("waiting", "Needs miharchy-core running first.")
+      if (p.container && s.flare.flareSolverrEnabled === true) return is("done", "The " + CONTAINER + " container runs on 127.0.0.1:8191 and miharchy-core uses it.")
+      return is("todo", "Press Enter to start the " + CONTAINER + " container on 127.0.0.1:8191 and turn FlareSolverr on in miharchy-core. Cloudflare sources need it.")
     case "syncFolder":
       if (status(s, serverStep(s)).state !== "done" || !s.server) return is("waiting", "Needs the server running first.")
       if (s.server.syncFolder) return is("done", s.server.syncFolder)
@@ -651,10 +769,11 @@ function incomplete(s) {
 }
 
 // The optional steps that are due, one key each: "launcher:todo". Empty until the probe and the server reply
-// are both in, since some steps depend on the server, and until the phone
-// check is in once a sync folder is set.
+// are both in, since some steps depend on the server, until the phone
+// check is in once a sync folder is set, and until core's settings are in
+// when Docker is there (the FlareSolverr step reads them).
 function offers(s) {
-  if (!s.probe || !s.server || (s.server.syncFolder && !s.phones)) return []
+  if (!s.probe || !s.server || (s.server.syncFolder && !s.phones) || (s.probe.docker && !s.flare)) return []
   var keys = []
   steps(s).forEach(function(st) {
     if (st.required) return
@@ -692,18 +811,27 @@ function next(s) {
   return 0
 }
 
-// The server write a successful run calls for, or null.
+// The server write a successful run calls for, or null. FlareSolverr goes
+// through the Settings row, so its whenOn fallback rides along.
 function savePayload(id, result, folder) {
   if (result.code !== 0) return null
+  if (id === "flaresolverr") {
+    var p = Settings.savePayload(Settings.ROWS.filter(function(r) { return r.key === "flareSolverrEnabled" })[0], true)
+    p.body.settings.flareSolverrUrl = FLARE_URL
+    return p
+  }
   return id === "syncFolder" ? Settings.savePayload({ key: "syncFolder", store: "meta" }, folder) : null
 }
 
 if (typeof module !== "undefined") {
   module.exports = {
     FLARE_URL: FLARE_URL,
+    FLARE_SETTINGS: FLARE_SETTINGS,
     CONTAINER: CONTAINER,
     STEPS: STEPS,
     CORE_DIR: CORE_DIR,
+    NATIVE_DIR: NATIVE_DIR,
+    WEBVIEW_HELPER: WEBVIEW_HELPER,
     steps: steps,
     serverPayload: serverPayload,
     MOVE_STATUS: MOVE_STATUS,

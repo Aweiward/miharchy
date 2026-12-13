@@ -162,6 +162,11 @@ test("skipped manga name the skip filters that are on", () => {
   const filtered = listed({ excludeUnreadChapters: true, excludeNotStarted: false, excludeCompleted: false });
   assert.deepEqual(U.reduce(filtered, live({ skippedMangasCount: 4 })).skipReasons, ["unread chapters"], "a live result keeps the reasons and time the list brought");
   assert.equal(U.reduce(filtered, live({ skippedMangasCount: 4 })).checkedAt, filtered.checkedAt);
+  assert.equal(U.progress(listed({ excludeUnreadChapters: false, excludeNotStarted: false, excludeCompleted: false, excludeOutsideReleasePeriod: true }), now),
+    "Last checked Today 09:05, 4 skipped: outside release period (change in Settings)", "#440");
+  const fromCore = (metas) => U.fromCore({ mangas: [] }, { chapters: [] }, {}, { metas }, now).settings.excludeOutsideReleasePeriod;
+  assert.equal(fromCore([]), true, "on with no meta, as core reads it");
+  assert.equal(fromCore([{ key: "miharchy.excludeOutsideReleasePeriod", value: "false" }]), false);
 });
 
 test("a failed check ends and keeps the last known status", () => {
@@ -308,4 +313,70 @@ test("the filter panel cycles a filter and a category, and a change filters the 
   assert.deepEqual(ids(again), [1, 2]);
   const none = U.reduce(u, { type: "filter", config, now, prefs: prefs({ updatesFilterBookmarked: "include" }) });
   assert.deepEqual(U.notice(none, ""), { title: "No updates match the filters", detail: "Press F to change the filters." });
+});
+
+// What core sends for the Updates view, through Updates.load: the rows the user sees.
+test("the view loads core's update list into rows: newest fetched first, a header on each day's first row", () => {
+  const mangaOf = (id, joined) => ({ id, title: "Manga " + id, thumbnailUrl: "/api/cover/" + id, inLibraryAt: Number(sec(joined)), categories: [], meta: [] });
+  const core = (id, mangaId, fetched, o) => ({ id, mangaId, name: "Ch." + id, uploadDate: at(2026, 9, 30, 8), fetchedAt: Number(sec(fetched)), sourceOrder: id, isRead: false, isBookmarked: false, lastPageRead: 0, isDownloaded: false, scanlator: null, ...o });
+  const replies = {
+    "update.list": {
+      mangas: [mangaOf(7, at(2026, 9, 1, 12)), mangaOf(8, at(2026, 10, 4, 9))],
+      chapters: [
+        core(1, 7, at(2026, 10, 2, 10)),
+        core(2, 8, at(2026, 10, 4, 14)),
+        core(5, 7, at(2026, 10, 4, 11)),
+        core(6, 7, at(2026, 10, 4, 11)),
+        core(7, 7, at(2026, 10, 3, 11), { isRead: true }),
+        core(9, 7, at(2026, 8, 1, 11))
+      ]
+    },
+    "update.status": { isRunning: false, finishedJobs: 0, totalJobs: 0, skippedMangasCount: 0, lastUpdateTimestamp: 0, failed: [] },
+    "meta.get": { metas: [] }
+  };
+  const sent = [];
+  const send = (payload, done) => { sent.push(payload); done(ok(replies[payload.route])); };
+  let reply;
+  U.load(send, now, (r) => { reply = r; });
+  assert.equal(sent[0].body.since, U.since(now), "core is asked for the last 3 months");
+  const u = U.reduce(U.initial(), { type: "list", reply, config, now });
+  assert.equal(u.state, "ok");
+  assert.deepEqual(u.rows.map((r) => [r.id, r.mangaId, r.title, r.cover, r.header]), [
+    [2, 8, "Manga 8", "http://127.0.0.1:4591/api/cover/8", "Today"],
+    [6, 7, "Manga 7", "http://127.0.0.1:4591/api/cover/7", ""],
+    [5, 7, "Manga 7", "http://127.0.0.1:4591/api/cover/7", ""],
+    [1, 7, "Manga 7", "http://127.0.0.1:4591/api/cover/7", u.rows[3].header]
+  ]);
+  assert.notEqual(u.rows[3].header, "Today");
+  assert.equal(u.found, 5, "the filters start from every update: read ones too, fetched after the manga joined");
+});
+
+
+test("the last run's failures show first, with the source and core's message, and Enter opens the manga", () => {
+  const failed = [{ mangaId: 7, title: "Maid to Skate", source: "MangaDex (EN)", kind: "network", message: "The site answered HTTP 500." },
+    { mangaId: 9, title: "Gone", source: "2499283573021220255", kind: "source", message: "Source not installed." }];
+  const u = loaded([chapter(1, manga, at(2026, 10, 3, 20))], status({ failed }));
+  assert.deepEqual(u.rows.map((r) => [r.id, r.failed === true, r.title, r.chapter, r.header]), [
+    [-7, true, "Maid to Skate", "MangaDex (EN): The site answered HTTP 500.", "Failed to update"],
+    [-9, true, "Gone", "2499283573021220255: Source not installed.", ""],
+    [1, false, "Maid to Skate", "Ch.1", "Yesterday"]
+  ]);
+  assert.deepEqual(U.enter(u.rows[0]), { manga: 7 }, "Enter on a failure opens its manga");
+  assert.deepEqual(U.enter(u.rows[2]), { mangaId: 7, chapterId: 1 }, "Enter on an update reads it");
+  assert.equal(U.enter(undefined), null);
+  assert.deepEqual(U.chosen(u.rows, [], 0), [], "no chapter action applies to a failure");
+  assert.deepEqual(U.selectable(u.rows).map((r) => r.id), [1]);
+  assert.deepEqual(U.invert([], u.rows), [1]);
+  assert.equal(U.notice(loaded([], status({ failed })), "/s.json"), null, "failures alone still show the list");
+  assert.deepEqual(loaded([], status()).rows, [], "no failures, no rows");
+});
+
+test("update rows follow each manga's chapter display mode over the global default", () => {
+  const m = (id, mode) => ({ id, title: "M" + id, thumbnailUrl: "", inLibraryAt: 0, categories: [], meta: mode ? [{ key: "miharchy.chapterDisplay", value: mode }] : [] });
+  const c = (id, mangaId, n) => ({ id, mangaId, name: "Ch." + id, chapterNumber: n, uploadDate: at(2026, 10, 4, 8), fetchedAt: Number(sec(at(2026, 10, 4, 10))), sourceOrder: id, isRead: false });
+  const list = { mangas: [m(1, "number"), m(2, "title"), m(3)], chapters: [c(1, 1, 3), c(2, 2, 4), c(3, 3, 5.5), c(4, 1, -1)] };
+  const st = { isRunning: false, finishedJobs: 0, totalJobs: 0, skippedMangasCount: 0, lastUpdateTimestamp: 0, failed: [] };
+  const chapters = (metas) => U.rows(U.fromCore(list, list, st, { metas }, now), config, now).map((r) => r.chapter).sort();
+  assert.deepEqual(chapters([]), ["Ch.2", "Ch.3", "Ch.4", "Chapter 3"]);
+  assert.deepEqual(chapters([{ key: "miharchy.chapterDisplay", value: "number" }]), ["Ch.2", "Ch.4", "Chapter 3", "Chapter 5.5"]);
 });

@@ -1,5 +1,6 @@
 .pragma library
 .import "Model.js" as Model
+.import "Chapters.js" as Chapters
 
 // The History view: the chapters the user opened, one entry per manga (its
 // most recent chapter, as in Mihon), newest first. Pure, so
@@ -14,6 +15,7 @@
 
 var HIDDEN_KEY = "miharchy.historyHiddenAt"
 var CLEARED_KEY = "miharchy.historyClearedAt"
+var DISPLAY_KEY = "miharchy.chapterDisplay"
 
 // ponytail: one page of the newest chapters; a manga whose last open lies
 // past it does not show. Page with `offset` if that bites.
@@ -21,7 +23,7 @@ var CLEARED_KEY = "miharchy.historyClearedAt"
 // (ADR 0010) takes the cleared cutoff from meta.get, then history.list's
 // newest 500.
 function load(send, done) {
-  send({ route: "meta.get", body: { scope: "global", keys: [CLEARED_KEY] } }, function(meta) {
+  send({ route: "meta.get", body: { scope: "global", keys: [CLEARED_KEY, DISPLAY_KEY] } }, function(meta) {
     if (meta.state !== "ok") return done(meta)
     send({ route: "history.list", body: { limit: 500 } }, function(list) {
       if (list.state !== "ok") return done(list)
@@ -50,7 +52,9 @@ function metaValue(meta, key) {
 }
 
 function entries(data, config) {
-  var cleared = Number(((data.metas && data.metas.nodes) || []).map(function(m) { return m.value })[0]) || 0
+  var globals = (data.metas && data.metas.nodes) || []
+  var cleared = metaValue(globals, CLEARED_KEY)
+  var display = Chapters.displayOf(globals, "title")
   var seen = {}
   var out = []
   ;((data.chapters && data.chapters.nodes) || []).forEach(function(c) {
@@ -62,7 +66,7 @@ function entries(data, config) {
       title: String(c.manga.title || ""),
       cover: Model.coverUrl(config, c.manga.thumbnailUrl),
       chapterId: c.id,
-      chapter: String(c.name || ""),
+      chapter: Chapters.label(String(c.name || ""), c.chapterNumber, Chapters.displayOf(c.manga.meta, display)),
       page: c.lastPageRead || 0,
       pages: c.pageCount,
       read: c.isRead === true,

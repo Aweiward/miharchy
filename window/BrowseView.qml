@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import Quickshell.Io
 import "Commands.js" as Commands
 import "Model.js" as Model
 import "Session.js" as Session
@@ -11,7 +12,7 @@ import "Widgets.js" as Widgets
 // The Browse view past its extensions: the source list, a source's manga
 // and a search across every source, and a source's filters or settings
 // over them. It talks to the server itself; Browse.js, GlobalSearch.js and
-// Widgets.js decide. shell.qml forwards every "browse.", "sources.",
+// Widgets.js decide. Main.qml forwards every "browse.", "sources.",
 // "source.", "global." and "panel." command to run(), reads scope,
 // shows ExtensionsView while screen is "extensions", and opens a manga's
 // detail on openManga.
@@ -67,14 +68,20 @@ Item {
   // The global search's requests by group index, to abort.
   property var globalXhrs: []
 
+  // Open in WebView (#98): the source miharchy-webview has open, and what
+  // the last one did, shown before the hint.
+  property var webviewSource: null
+  property string webviewNote: ""
+  readonly property var shownSource: screen === "source" && listing ? listing.source : screen === "sources" ? sourceRows[sourceCursor] : null
+  readonly property string webviewHint: shownSource && shownSource.baseUrl && !webviewSource ? "W webview   " : ""
   readonly property string settingsHint: {
     var s = screen === "source" && listing ? listing.source : sourceRows[sourceCursor]
     return s && s.configurable ? "S settings   " : ""
   }
-  readonly property var hint: ({
-    sources: "j k move   enter open   / search all   " + (sourceRows[sourceCursor] && sourceRows[sourceCursor].pinned ? "p unpin   " : "p pin   ") + "l languages   " + settingsHint + "r refresh   tab extensions   ",
+  readonly property var hint: (webviewNote ? webviewNote + "   " : "") + ({
+    sources: "j k move   enter open   / search all   " + (sourceRows[sourceCursor] && sourceRows[sourceCursor].pinned ? "p unpin   " : "p pin   ") + "l languages   " + settingsHint + webviewHint + "r refresh   tab extensions   ",
     extensions: "r refresh   tab sources   ",
-    source: "hjkl move   enter open   p popular   n latest   / search   F filter   " + settingsHint + "r retry   esc back   ",
+    source: "hjkl move   enter open   p popular   n latest   / search   F filter   " + settingsHint + webviewHint + "r retry   esc back   ",
     global: "hjkl move   enter open   / search   " + (globalPinnedOnly ? "p every source   " : "p pinned only   ") + (globalOnlyResults ? "F every result   " : "F only results   ") + "r retry   esc back   ",
     "source-filters": "j k move   enter change   a apply   x reset   esc close   ",
     "source-settings": "j k move   enter change   esc close   ",
@@ -85,6 +92,8 @@ Item {
   signal editEnded()
   signal openManga(int mangaId)
 
+  // A note from Open in WebView belongs to the screen it ran on.
+  onScreenChanged: if (!webviewSource) webviewNote = ""
   onActiveChanged: if (active && screen === "sources" && src.state === "idle") loadSources()
   onConfigChanged: {
     if (editing) closeSearch()
@@ -97,6 +106,8 @@ Item {
     global = null
     panel = null
     filterPanels = {}
+    webviewSource = null
+    webviewNote = ""
     src = config ? { state: "idle", message: "", sources: [] } : { state: "no-config", message: "", sources: [] }
     if (active && config) loadSources()
   }
@@ -126,6 +137,32 @@ Item {
       view.src = Browse.sources(reply, cfg, view.showNsfw, true)
       view.sourceCursor = Math.min(view.sourceCursor, Math.max(0, view.sourceRows.length - 1))
       if (then) then()
+    })
+  }
+
+  // The user closed miharchy-webview: hand its cookies and user agent to
+  // core, then load the source's listing again if it had failed.
+  function webviewDone(text) {
+    var source = webviewSource
+    webviewSource = null
+    // The config changed while the helper ran: its cookies belong to the other core.
+    if (!source) return
+    var r = Browse.webviewResult(text)
+    if (!r.result) {
+      webviewNote = r.message
+      return
+    }
+    webviewNote = "Saving the WebView's cookies…"
+    send(Browse.setCookiesPayload(source, r.result), function(reply) {
+      if (reply.state !== "ok") {
+        view.webviewNote = "miharchy-core did not save the cookies: " + reply.message
+        return
+      }
+      view.webviewNote = "Saved " + reply.data.stored + " cookies for " + source.name + "."
+      if (view.screen === "source" && view.listing && view.listing.source.id === source.id) {
+        view.listing = Browse.reduceListing(view.listing, { type: "retry" })
+        view.moreManga()
+      }
     })
   }
 
@@ -347,6 +384,18 @@ Item {
       case "source.filters":
         openPanel("filters", listing.source)
         break
+      case "source.webview":
+        var ws = shownSource
+        if (webviewProc.running || !ws) break
+        if (!ws.baseUrl) {
+          webviewNote = ws.name + " has no website to open."
+          break
+        }
+        webviewSource = ws
+        webviewNote = "Log in or pass the check in the WebView, then close it to save its cookies."
+        webviewProc.command = Browse.webviewCommand(ws.baseUrl)
+        webviewProc.running = true
+        break
       case "source.settings":
         var ss = screen === "source" ? listing.source : sourceRows[sourceCursor]
         if (ss && ss.configurable) openPanel("preferences", ss)
@@ -460,6 +509,14 @@ Item {
     onConfigChanged: load()
   }
 
+  // miharchy-webview runs until the user closes its window.
+  Process {
+    id: webviewProc
+    stdout: StdioCollector {
+      onStreamFinished: view.webviewDone(text)
+    }
+  }
+
   Item {
     anchors.fill: parent
     visible: view.screen === "sources"
@@ -563,8 +620,10 @@ Item {
     Text {
       textFormat: Text.PlainText
       anchors.centerIn: sourceList
-      visible: view.sourceRows.length === 0 && Model.problem(view.src, view.configPath) === null
-      text: view.src.state !== "ok" ? "Loading sources" : view.src.sources.length ? "No source in the languages shown. Press l to pick them." : "No source yet. Press tab, then install an extension."
+      // The local source is always listed (#374), so a new install still needs the way to extensions.
+      readonly property bool noExtension: !view.src.sources.some(function(s) { return s.id !== Browse.LOCAL_SOURCE })
+      visible: (view.sourceRows.length === 0 || noExtension) && Model.problem(view.src, view.configPath) === null
+      text: view.src.state !== "ok" ? "Loading sources" : noExtension ? "No source yet. Press tab, then install an extension." : "No source in the languages shown. Press l to pick them."
       color: view.theme.muted
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSize

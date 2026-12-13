@@ -139,6 +139,9 @@ fun installCryptoProviders() {
 class Host {
     private val sources = ConcurrentHashMap<String, Source>()
 
+    /** miharchy-core: the loaded sources, for the enhanced trackers (Komga, Kavita), which call the source's own server. */
+    val loaded: Collection<Source> get() = sources.values
+
     suspend fun handle(req: JsonObject): JsonElement {
         fun str(k: String) = req[k]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing '$k'")
         fun source() = sources[str("source")] ?: throw IllegalArgumentException("unknown source ${str("source")}")

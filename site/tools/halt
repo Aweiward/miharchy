@@ -1,3 +1,0 @@
-#!/usr/bin/env bash
-# halt: stop the verify run's scratch core and keep its data, so the next start-at reuses it.
-exec "$(cd "$(dirname "$0")" && pwd)/../../.claude/skills/verify-miharchy/scripts/core.sh" stop

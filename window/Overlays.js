@@ -2,7 +2,7 @@
 
 // The overlay stack (GLOSSARY.md): which overlay is on top, and so which
 // command scope, editing prefix and hint the window uses. Pure, so
-// tests/overlays.test.js pins it; shell.qml passes its items as s, keyed by
+// tests/overlays.test.js pins it; Main.qml passes its items as s, keyed by
 // their ids, and plain objects of the same shape stand in for them in tests.
 //
 // A new overlay is one row in ROWS. A row is open(s) and scope(s); hint(s,
@@ -15,13 +15,15 @@ function own(text) {
   return function(s, edit) { return edit || text(s) + SUFFIX }
 }
 
-// Top first, in the order shell.qml draws them.
+// Top first, in the order Main.qml draws them.
 var ROWS = [
   { open: function(s) { return !!s.trackAsk },
     scope: function() { return "track-ask" },
     hint: function() { return "y update   n keep" } },
   { open: function(s) { return s.readingCard.open },
     scope: function() { return "reading-card" } },
+  { open: function(s) { return s.stats.open },
+    scope: function() { return "stats" } },
   { open: function(s) { return s.restoreView.open },
     scope: function(s) { return "restore-" + s.restoreView.restore.step },
     hint: function() { return "" } },
@@ -68,7 +70,8 @@ function viewHint(s) {
     settings: "j k move   enter change   ",
     browse: b.panel || b.screen !== "extensions" ? b.hint : s.extensionsView.hint + (s.extensionsView.details ? "" : b.hint),
     setup: "j k move   enter act   ",
-    check: s.checkView.hint
+    check: s.checkView.hint,
+    upcoming: s.upcomingView.hint
   })[s.view] || ""
   return text + ": commands   " + (s.view === "browse" ? "" : "r reload   ") + "q quit"
 }

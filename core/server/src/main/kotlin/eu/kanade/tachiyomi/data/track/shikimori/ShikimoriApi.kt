@@ -3,7 +3,7 @@
 // app/src/main/graphql/mihon/graphql/shikimori/*.graphql. Licensed under Apache-2.0.
 // Changes: plain GraphQL requests over OkHttp instead of Apollo; okhttp3.HttpUrl instead of Android's Uri; no rate
 // limiter (ponytail: Shikimori allows 5 requests a second and 90 a minute, and core sends a few per user action);
-// Suwayomi's registered client, secret and redirect (Suwayomi-Server's ShikimoriApi), whose redirect leaves the callback in the address bar.
+// Miharchy's own registered client, secret and redirect (a GitHub Pages callback page); the token calls send the User-Agent too.
 
 package eu.kanade.tachiyomi.data.track.shikimori
 
@@ -28,6 +28,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import okhttp3.FormBody
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -157,6 +158,7 @@ class ShikimoriApi(
 
     private fun accessTokenRequest(code: String) = POST(
         OAUTH_URL,
+        headers = headersOf("User-Agent", USER_AGENT),
         body = FormBody.Builder()
             .add("grant_type", "authorization_code")
             .add("client_id", CLIENT_ID)
@@ -172,21 +174,24 @@ class ShikimoriApi(
         private const val OAUTH_URL = "$BASE_URL/oauth/token"
         private const val LOGIN_URL = "$BASE_URL/oauth/authorize"
 
-        // Suwayomi's registered client (Suwayomi-Server's ShikimoriApi), whose redirect leaves the callback in the address bar.
-        private const val REDIRECT_URL = "https://suwayomi.org/tracker-oauth"
+        // Miharchy's own registered client. Shikimori checks that the User-Agent is the registered app name.
+        private const val REDIRECT_URL = "https://aweiward.github.io/miharchy/oauth-callback.html"
+        private const val USER_AGENT = "Miharchy"
 
-        private const val CLIENT_ID = "qTrMBF5HtM_33Pv2Vm2fFmEaBUI_c3LvohyJ0beQ9pA"
-        private const val CLIENT_SECRET = "MN_XHQK_aeSqduW_rB64cARi2fFoLGl-AgZ0iMD9zq0"
+        private const val CLIENT_ID = "e57c038ff6257171812759522efc9cc76bd77572c763595151b37ed342d12363"
+        private const val CLIENT_SECRET = "cd9c2a2d00a93d6c00a2cd4f2e218098d3913e39fe39918fcf6c95f64bc2976d"
 
         fun authUrl(): String = LOGIN_URL.toHttpUrl().newBuilder()
             .addQueryParameter("client_id", CLIENT_ID)
             .addQueryParameter("redirect_uri", REDIRECT_URL)
             .addQueryParameter("response_type", "code")
+            .addQueryParameter("scope", "user_rates")
             .build()
             .toString()
 
         fun refreshTokenRequest(token: String) = POST(
             OAUTH_URL,
+            headers = headersOf("User-Agent", USER_AGENT),
             body = FormBody.Builder()
                 .add("grant_type", "refresh_token")
                 .add("client_id", CLIENT_ID)
