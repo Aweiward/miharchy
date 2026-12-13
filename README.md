@@ -10,7 +10,7 @@ A manga reader that feels native on [Omarchy](https://omarchy.org). It runs Keiy
 
 Miharchy is not affiliated with Mihon, Suwayomi or Omarchy. It provides no extensions or extension repos and hosts no content. Extension repos are third-party: add only ones you trust.
 
-Status: the latest release is [v1.2.0](https://github.com/Aweiward/miharchy/releases/tag/v1.2.0). `omarchy plugin add` and `omarchy plugin update` install releases only, from the `stable` branch. This README follows `main`: the features under [Since v1.2.0](#since-v120) ship in the next release. See `GLOSSARY.md` and `docs/adr/`.
+Status: the latest release is [v1.3.0](https://github.com/Aweiward/miharchy/releases/tag/v1.3.0). `omarchy plugin add` and `omarchy plugin update` install releases only, from the `stable` branch. This README follows `main`: the features under [New in v1.3.0](#new-in-v130) are in that release. See `GLOSSARY.md` and `docs/adr/`.
 
 ## Install
 
@@ -130,9 +130,9 @@ Settings → Phone sync shows the age of the last phone backup, whether the phon
 
 A Mihon restore only adds: it cannot remove a manga from the library, take it out of every category, mark a chapter unread, remove a bookmark or lower the last page read. After a sync the window lists those changes. Repeat them on the phone.
 
-## Since v1.2.0
+## New in v1.3.0
 
-These features are on `main` and ship in the next release.
+These features are new since v1.2.0.
 
 - Library: grid styles (Comfortable, Compact, Cover only) and three cover sizes in the `F` panel. More sorts: total chapters, latest chapter, chapter fetch date, tracker mean score and Random. A filter row for each logged-in tracker. "Sort per category" gives each category tab its own sort. The palette's "Open a random manga" opens one manga from the shown tab.
 - Upcoming: `c` on Updates lists the library manga whose next chapter is expected today or later, grouped by day. Enter opens the manga.
@@ -147,6 +147,7 @@ These features are on `main` and ship in the next release.
 - Native page view: the optional Setup step "Native page view" builds a page view that turns and scrolls pages with fewer dropped frames.
 - Open in WebView: `W` on a source opens it in a WebView to log in, after the Setup step "WebView login".
 - Rebindable keys: `~/.config/miharchy/keys.json` maps a command id from `window/Commands.js` to a key or a list of keys, for example `{"library.search": "%"}`. The window reads it at start. The hint bar and the palette show the new keys, and a bad entry is named in the hint bar and ignored.
+- Settings: the tab groups its rows into sections (General, Sources, Reader, Reader display, Library & updates, Notifications, Downloads & folders, Sync & backups, Trackers).
 - Data maintenance: Settings has "Clear the database" (deletes manga outside the library that hold nothing of yours), "Reset per-manga reader settings" and "Refresh library covers". The first two ask for a second Enter.
 - Notifications: the bar mark also notifies about extension updates, a failed automatic backup and a library update that failed for some manga. A Settings row turns each one off. "Hide notification content" leaves the titles out.
 
