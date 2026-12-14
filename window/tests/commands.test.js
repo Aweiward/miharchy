@@ -784,3 +784,7 @@ test("on a manga, s moves onto the Related row, where h/l move, Enter opens and 
 test("x shifts the reader's two-page pairs", () => {
   assert.equal(C.dispatch({ view: "reader" }, C.keyEvent(0x58, "x", 0)), "reader.shiftPairs");
 });
+
+test("p pauses the reader's auto-scroll while held", () => {
+  assert.equal(C.dispatch({ view: "reader" }, C.keyEvent(0x50, "p", 0)), "reader.pause");
+});

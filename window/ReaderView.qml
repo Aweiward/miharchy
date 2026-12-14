@@ -74,6 +74,9 @@ Rectangle {
   property real zoom: 1
   // The auto-scroll speed while a runs it, 0 while it is off.
   property real autoSpeed: 0
+  // p held: auto-scroll waits at its speed. Off whenever auto-scroll is.
+  property bool paused: false
+  onAutoSpeedChanged: if (autoSpeed === 0) paused = false
   readonly property var autoPlan: open ? Reader.autoPlan(reader.mode, autoSpeed || 1, height) : null
   // Each page's image size by URL, once its slot decodes it: what spreads
   // and split pages need to know (Reader.spreadAt).
@@ -670,6 +673,10 @@ Rectangle {
       if (layout.dual) go({ type: "shift", layout: layout })
       return
     }
+    if (id === "reader.pause") {
+      paused = autoSpeed > 0
+      return
+    }
     if (autoSpeed > 0 && (id === "reader.zoomIn" || id === "reader.zoomOut")) {
       autoSpeed = Reader.autoSpeedStep(autoSpeed, id === "reader.zoomIn" ? 1 : -1)
       speedSave.speed = autoSpeed
@@ -823,7 +830,7 @@ Rectangle {
   Timer {
     id: autoTimer
     repeat: true
-    running: view.autoSpeed > 0 && view.open && !view.editing && !view.panelOpen
+    running: view.autoSpeed > 0 && !view.paused && view.open && !view.editing && !view.panelOpen
     interval: view.autoPlan ? view.autoPlan.interval : 1000
     onTriggered: view.autoTick()
   }
@@ -1395,7 +1402,7 @@ Rectangle {
     anchors.right: parent.right
     anchors.bottom: parent.bottom
     anchors.margins: view.theme.fontSize
-    text: view.reader ? Reader.indicator(view.reader, view.pageFit, view.webtoonWidth, view.zoom, view.autoSpeed) : ""
+    text: view.reader ? Reader.indicator(view.reader, view.pageFit, view.webtoonWidth, view.zoom, view.autoSpeed, view.paused) : ""
     color: view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSmall

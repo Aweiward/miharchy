@@ -550,6 +550,14 @@ Scope {
     return id !== null
   }
 
+  // Letting go of the pause key resumes auto-scroll. A repeat's release is
+  // not the real one.
+  function handleRelease(event) {
+    if (event.isAutoRepeat || !reader.open) return
+    var id = Commands.dispatch({ palette: paletteOpen, view: overlay.scope, editing: overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers))
+    if (id === "reader.pause") reader.paused = false
+  }
+
   // A sync or a restore changed the library, and the source names in meta.
   function reloadAfterImport() {
     fetchLibrary()
@@ -836,6 +844,8 @@ Scope {
         root.handleKey(event)
         event.accepted = true
       }
+
+      Keys.onReleased: function(event) { root.handleRelease(event) }
 
       Row {
         id: tabs

@@ -331,6 +331,8 @@ var commands = [
   { id: "reader.settings", title: "Reader settings", keys: ["s"], view: "reader", hidden: true },
   // x moves the two-page pairs by one page for the chapter; x again undoes it.
   { id: "reader.shiftPairs", title: "Shift the two-page pairs by one page", keys: ["x"], view: "reader", hidden: true },
+  // Held: p pauses auto-scroll, and letting go resumes it (Main.qml reads the release).
+  { id: "reader.pause", title: "Hold to pause auto-scroll", keys: ["p"], view: "reader", hidden: true },
   { id: "reader.autoScroll", title: "Auto-scroll on or off", keys: ["a"], view: "reader", hidden: true },
   { id: "reader.original", title: "Original pages on or off", keys: ["O"], view: "reader", hidden: true },
   // Only on the Catch-up stop (Reader.caughtUp); elsewhere they do nothing.

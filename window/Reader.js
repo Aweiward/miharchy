@@ -831,11 +831,12 @@ function canQuit(s) {
 }
 
 // fit, width: the pageFit and webtoonWidth settings; zoom: the page's,
-// named only when it is on. auto: the auto-scroll speed, 0 while it is off.
-function indicator(r, fit, width, zoom, auto) {
+// named only when it is on. auto: the auto-scroll speed, 0 while it is off;
+// paused: p is held.
+function indicator(r, fit, width, zoom, auto, paused) {
   if (r.state !== "ok") return ""
   var shape = strip(r.mode) ? width + "%" : FIT_LABELS[fit] + (zoom > 1 ? "   zoom " + Math.round(zoom * 100) + "%" : "")
-  return (r.page + 1) + " / " + r.pages.length + "   " + MODE_LABELS[r.mode] + (shape ? "   " + shape : "") + (auto ? "   auto " + auto + "x" : "") + (r.shifted && !strip(r.mode) ? "   pairs shifted" : "")
+  return (r.page + 1) + " / " + r.pages.length + "   " + MODE_LABELS[r.mode] + (shape ? "   " + shape : "") + (auto ? "   auto " + auto + "x" + (paused ? " paused" : "") : "") + (r.shifted && !strip(r.mode) ? "   pairs shifted" : "")
 }
 
 if (typeof module !== "undefined") {

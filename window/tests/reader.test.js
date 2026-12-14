@@ -1142,3 +1142,10 @@ test("the shift lasts for the chapter and resets when the chapter changes", () =
   assert.equal(r.shifted, false, "the chapter before");
   assert.equal(R.indicator(shiftIn(loaded(12, 8), true), "screen", "60"), "1 / 8   right to left   fit screen   pairs shifted");
 });
+
+test("the indicator names a paused auto-scroll, and only while it runs", () => {
+  const r = loaded(12, 8);
+  assert.equal(R.indicator(r, "screen", "60", 1, 1.5, true), "1 / 8   right to left   fit screen   auto 1.5x paused");
+  assert.equal(R.indicator(r, "screen", "60", 1, 1.5, false), "1 / 8   right to left   fit screen   auto 1.5x");
+  assert.equal(R.indicator(r, "screen", "60", 1, 0, true), "1 / 8   right to left   fit screen");
+});
