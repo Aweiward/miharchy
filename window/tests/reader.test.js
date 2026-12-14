@@ -1149,3 +1149,10 @@ test("the indicator names a paused auto-scroll, and only while it runs", () => {
   assert.equal(R.indicator(r, "screen", "60", 1, 1.5, false), "1 / 8   right to left   fit screen   auto 1.5x");
   assert.equal(R.indicator(r, "screen", "60", 1, 0, true), "1 / 8   right to left   fit screen");
 });
+
+test("back from a page that is the second of its pair (a chapter opened on its last page) steps to the spread before the pair", () => {
+  const r0 = loaded(12, 7);
+  const layout = { dual: true, split: false, shift: false, sizes: sized(r0, []) };
+  const last = R.reduce(r0, { type: "goto", page: 6 });
+  assert.deepEqual(R.turnTo(last, -1, layout), { page: 3, half: 0 }, "0 | 1 2 | 3 4 | 5 6: not 5 6 again");
+});

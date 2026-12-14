@@ -340,7 +340,7 @@ function partOf(r, layout) {
 function turnTo(r, delta, layout) {
   var cur = partOf(r, layout)
   if (delta > 0 ? cur < partsAt(r, r.page, layout) - 1 : cur > 0) return { page: r.page, half: cur + (delta > 0 ? 1 : -1) }
-  var p = delta > 0 ? r.page + spreadAt(r, r.page, layout) : r.page > 0 ? startOf(r, r.page - 1, layout) : -1
+  var p = delta > 0 ? r.page + spreadAt(r, r.page, layout) : startOf(r, r.page, layout) > 0 ? startOf(r, startOf(r, r.page, layout) - 1, layout) : -1
   if (p < 0 || p > last(r)) return null
   return { page: p, half: delta > 0 ? 0 : sizeOf(r, p, layout).width > 0 ? partsAt(r, p, layout) - 1 : LAST }
 }
