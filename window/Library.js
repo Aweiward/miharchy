@@ -340,8 +340,61 @@ function words(query) {
   return String(query || "").toLowerCase().split(/\s+/).filter(function(w) { return w })
 }
 
-function searchable(m) {
-  return [m.title, m.author, m.artist].concat(m.genre).join("\n").toLowerCase()
+var SEARCH_FIELDS = ["title", "author", "artist", "genre"]
+
+// The search box's query -> terms { field, text, not }, text lower case; all
+// must hold. A word matches a part of any field; field (title, author,
+// artist, genre) limits it to that field, and genre: matches a whole tag.
+// -term excludes, "a phrase" matches as written, after a prefix too. A
+// quote left open or a phrase that is empty or followed by more text makes
+// the whole query plain words; an unknown prefix or a bare - or title: makes
+// that word plain text.
+function parseSearch(query) {
+  var q = String(query || "")
+  var plain = function() { return words(q).map(function(w) { return { field: "", text: w, not: false } }) }
+  var space = /\s/
+  var terms = []
+  var i = 0
+  while (i < q.length) {
+    if (space.test(q[i])) { i++; continue }
+    var start = i
+    var not = false
+    var field = ""
+    if (q[i] === "-" && i + 1 < q.length && !space.test(q[i + 1])) { not = true; i++ }
+    var prefix = /^([A-Za-z]+):/.exec(q.slice(i))
+    if (prefix && SEARCH_FIELDS.indexOf(prefix[1].toLowerCase()) !== -1) { field = prefix[1].toLowerCase(); i += prefix[0].length }
+    var text
+    if (q[i] === '"') {
+      var end = q.indexOf('"', i + 1)
+      if (end === -1) return plain()
+      text = q.slice(i + 1, end)
+      i = end + 1
+      if (!text.trim() || (i < q.length && !space.test(q[i]))) return plain()
+    } else {
+      var stop = i
+      while (stop < q.length && !space.test(q[stop])) stop++
+      text = q.slice(i, stop)
+      i = stop
+      if (!text) { text = q.slice(start, stop); not = false; field = "" }
+    }
+    terms.push({ field: field, text: text.toLowerCase(), not: not })
+  }
+  return terms
+}
+
+// Whether a manga holds every term of parseSearch().
+function searchTest(terms) {
+  return function(m) {
+    var low = function(s) { return s == null ? "" : String(s).toLowerCase() }
+    var fields = { title: [low(m.title)], author: [low(m.author)], artist: [low(m.artist)], genre: [].concat(m.genre == null ? [] : m.genre).map(low) }
+    return terms.every(function(t) {
+      var names = t.field ? [t.field] : SEARCH_FIELDS
+      var found = names.some(function(n) {
+        return fields[n].some(function(v) { return n === "genre" && t.field ? v.trim() === t.text.trim() : v.indexOf(t.text) !== -1 })
+      })
+      return found !== t.not
+    })
+  }
 }
 
 function byTitle(a, b) {
@@ -370,12 +423,10 @@ function comparator(prefs) {
 
 // The manga that match the search and every active filter, sorted.
 function apply(manga, prefs, query) {
-  var w = words(query)
+  var matches = searchTest(parseSearch(query))
   var tracked = trackerTest(prefs)
   return manga.filter(function(m) {
-    var text = w.length ? searchable(m) : ""
-    for (var i = 0; i < w.length; i++) if (text.indexOf(w[i]) === -1) return false
-    return tracked(m) && FILTERS.every(function(f) {
+    return matches(m) && tracked(m) && FILTERS.every(function(f) {
       var state = prefs[filterKey(f)]
       return state === "off" || f.test(m) === (state === "include")
     })
@@ -603,6 +654,8 @@ if (typeof module !== "undefined") {
   module.exports = {
     chapterNodes: chapterNodes,
     PREFS: PREFS,
+    parseSearch: parseSearch,
+    searchTest: searchTest,
     initial: initial,
     reduce: reduce,
     acts: acts,
