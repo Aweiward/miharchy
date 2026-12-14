@@ -68,11 +68,11 @@ function createdId(data) {
   return data.category.id
 }
 
-// Each category as { id, name, download, update, keep, count } with its
-// number of library manga.
-function rows(categories, manga) {
+// Each category as { id, name, download, update, keep, hidden, count } with
+// its number of library manga. hiddenIds: Library.hiddenIds().
+function rows(categories, manga, hiddenIds) {
   return categories.map(function(c) {
-    return { id: c.id, name: c.name, download: c.download || "UNSET", update: c.update || "UNSET", keep: c.keep === true, count: manga.filter(function(m) { return m.categories.indexOf(c.id) !== -1 }).length }
+    return { id: c.id, name: c.name, download: c.download || "UNSET", update: c.update || "UNSET", keep: c.keep === true, hidden: (hiddenIds || []).indexOf(c.id) !== -1, count: manga.filter(function(m) { return m.categories.indexOf(c.id) !== -1 }).length }
   })
 }
 

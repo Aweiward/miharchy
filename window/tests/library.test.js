@@ -26,7 +26,7 @@ test("the defaults sort by title ascending with every filter off", () => {
     libraryFilterBookmarked: "off", libraryFilterCompleted: "off", libraryFilterTracked: "off",
     libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off",
     libraryPerCategorySort: "off", libraryAllSort: "", libraryAllSortDirection: "",
-    libraryRandomSeed: "0", libraryFilterTrackers: "{}"
+    libraryRandomSeed: "0", libraryFilterTrackers: "{}", libraryHiddenCategories: "[]"
   });
   assert.deepEqual(ids(L.apply(shelf, prefs(), "")), [2, 1, 3, 4], "title ignores case");
 });

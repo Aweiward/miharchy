@@ -65,7 +65,14 @@ Item {
   property var trackers: []
   onConfigChanged: loadTrackers()
   // Model.switcher(); one entry means no categories, so it hides.
-  readonly property var switcher: Model.switcher({ manga: Library.apply(connection.manga, prefs, query), categories: connection.categories })
+  // The hidden categories (Library.hiddenIds()) leave the tabs, and manga
+  // only in them leave every tab, until showHidden brings them back for
+  // this session.
+  property bool showHidden: false
+  readonly property var hiddenIds: Library.hiddenIds(prefs)
+  readonly property var staleHidden: connection.state === "ok" ? Library.pruneHidden(prefs, connection.categories) : null
+  onStaleHiddenChanged: if (staleHidden) store.set([staleHidden])
+  readonly property var switcher: Model.switcher(Library.unhidden(Object.assign({}, connection, { manga: Library.apply(connection.manga, prefs, query) }), prefs, showHidden))
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
   readonly property var shown: switcher[switcherIndex]
   readonly property int shownId: shown ? shown.id : Model.ALL
@@ -98,7 +105,7 @@ Item {
   readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
-  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1 })
+  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden })
 
   signal key(var event)
   signal editEnded()
@@ -240,6 +247,11 @@ Item {
     })
   }
 
+  // The categories screen's h: the category hides or shows in the Library.
+  function toggleHidden(id) {
+    store.set([Library.toggleHidden(prefs, id)])
+  }
+
   function reload() {
     store.load()
     loadTrackers()
@@ -368,6 +380,10 @@ Item {
       case "library.optionsUp":
       case "library.optionsDown":
         reduce({ type: "optionsMove", by: id === "library.optionsUp" ? -1 : 1, count: optionRows.length })
+        break
+      case "library.showHidden":
+        showHidden = !showHidden
+        reduce({ type: "note", text: showHidden ? "Showing the hidden categories." : "Hiding the hidden categories." })
         break
       case "library.display":
         store.set([Library.toggleDisplay(prefs)])

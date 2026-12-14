@@ -353,6 +353,7 @@ var commands = [
   { id: "library.options", title: "Sort and filter", keys: ["F"], view: "library", hidden: true },
   // Space, as a manga's Read the next unread chapter.
   { id: "library.continue", title: "Read the next unread chapter", keys: ["Space"], view: "library", hidden: true },
+  { id: "library.showHidden", title: "Show or hide the hidden categories until the window closes", keys: ["H"], view: "library", hidden: true },
   { id: "library.display", title: "Switch between the cover grid and the list", keys: ["L"], view: "library", hidden: true },
   { id: "library.optionsUp", title: "Previous row", keys: ["k", "Up"], view: "library-options", hidden: true },
   { id: "library.optionsDown", title: "Next row", keys: ["j", "Down"], view: "library-options", hidden: true },
@@ -395,6 +396,7 @@ var commands = [
   { id: "upcoming.open", title: "Open manga", keys: ["Enter"], view: "upcoming", hidden: true },
   { id: "categories.autoDownload", title: "Include in or exclude from auto-download", keys: ["d"], view: "categories", hidden: true },
   { id: "categories.update", title: "Include in or exclude from updates", keys: ["u"], view: "categories", hidden: true },
+  { id: "categories.hide", title: "Hide or show the category in the library", keys: ["h"], view: "categories", hidden: true },
   { id: "categories.keepDownloads", title: "Keep or delete read downloads", keys: ["p"], view: "categories", hidden: true },
   { id: "setup.up", title: "Previous step", keys: ["k", "Up"], view: "setup", hidden: true },
   { id: "setup.down", title: "Next step", keys: ["j", "Down"], view: "setup", hidden: true },

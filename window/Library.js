@@ -149,7 +149,7 @@ function hint(l, ctx) {
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
   return (l.error ? l.error + "   " : "") + (l.selected.length
     ? l.selected.length + " selected   v select   A all   I invert   R read   U unread   d download   X delete downloads   C categories   x remove   esc clear   "
-    : "enter open   space read   v select   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "u update   c categories   D queue   s sync   ")
+    : "enter open   space read   v select   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   D queue   s sync   ")
 }
 
 // A manga is the shape Model.fromResponse() builds.
@@ -181,6 +181,9 @@ var SORTS = [
 
 var RANDOM_SEED = "libraryRandomSeed"
 var TRACKER_FILTERS = "libraryFilterTrackers"
+// The hidden categories' ids, a JSON list in global meta. Core's database
+// and the backup know nothing of it (ADR 0004).
+var HIDDEN_CATEGORIES = "libraryHiddenCategories"
 
 // The mean of a manga's scores (Mihon's 10 points) from the logged-in
 // trackers, or -1 with none, as Mihon: an untracked manga sorts first
@@ -328,9 +331,51 @@ var PREFS = [
   { key: "libraryGridStyle", default: "comfortable", options: GRID_STYLES.map(function(s) { return s.id }) },
   { key: "libraryCoverSize", default: "medium", options: COVER_SIZES.map(function(s) { return s.id }) },
   { key: RANDOM_SEED, default: "0" },
-  { key: TRACKER_FILTERS, default: "{}" }
+  { key: TRACKER_FILTERS, default: "{}" },
+  { key: HIDDEN_CATEGORIES, default: "[]" }
 ].concat(FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: STATES } }))
   .concat(TOGGLES.map(function(t) { return { key: t.key, default: "off", options: ["off", "on"] } }))
+
+// The ids stored as hidden; a value that is no list reads as none.
+function hiddenIds(prefs) {
+  var ids
+  try { ids = JSON.parse(prefs[HIDDEN_CATEGORIES]) } catch (e) { return [] }
+  return Array.isArray(ids) ? ids.filter(function(id) { return Number.isInteger(id) }) : []
+}
+
+function hiddenChange(ids) {
+  return { key: HIDDEN_CATEGORIES, value: JSON.stringify(ids.sort(function(a, b) { return a - b })) }
+}
+
+// The save that hides the category, or shows it again if hidden.
+function toggleHidden(prefs, id) {
+  var ids = hiddenIds(prefs)
+  return hiddenChange(ids.indexOf(id) === -1 ? ids.concat([id]) : ids.filter(function(h) { return h !== id }))
+}
+
+// The save that drops ids of deleted categories, or null with none. A new
+// category must not be born hidden by an id core reuses.
+function pruneHidden(prefs, categories) {
+  var ids = hiddenIds(prefs)
+  var live = ids.filter(function(id) { return categories.some(function(c) { return c.id === id }) })
+  return live.length === ids.length ? null : hiddenChange(live)
+}
+
+// connection ({ manga, categories }) without the hidden categories, and
+// without manga that sit only in them; with show, all of it, the hidden
+// tabs marked. Default (no category) and All are never hidden.
+function unhidden(connection, prefs, show) {
+  var hidden = hiddenIds(prefs)
+  if (!hidden.length) return connection
+  var isHidden = function(id) { return hidden.indexOf(id) !== -1 }
+  if (show) {
+    return { manga: connection.manga, categories: connection.categories.map(function(c) { return isHidden(c.id) ? Object.assign({}, c, { name: c.name + " (hidden)" }) : c }) }
+  }
+  return {
+    manga: connection.manga.filter(function(m) { return !m.categories.length || !m.categories.every(isHidden) }),
+    categories: connection.categories.filter(function(c) { return !isHidden(c.id) })
+  }
+}
 
 function sortOf(prefs) {
   return SORTS.filter(function(s) { return s.id === prefs.librarySort })[0] || SORTS[0]
@@ -655,6 +700,10 @@ if (typeof module !== "undefined") {
     chapterNodes: chapterNodes,
     PREFS: PREFS,
     parseSearch: parseSearch,
+    hiddenIds: hiddenIds,
+    toggleHidden: toggleHidden,
+    pruneHidden: pruneHidden,
+    unhidden: unhidden,
     searchTest: searchTest,
     initial: initial,
     reduce: reduce,

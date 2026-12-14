@@ -913,10 +913,12 @@ Scope {
           config: root.config
           categories: root.connection.categories
           manga: root.connection.manga
+          hiddenIds: libraryView.hiddenIds
           loading: root.connection.state === "loading"
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
           onEdited: if (config) root.fetchLibrary()
+          onHide: function(id) { libraryView.toggleHidden(id) }
         }
 
         SettingsView {

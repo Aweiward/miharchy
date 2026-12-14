@@ -19,6 +19,8 @@ Item {
   // Set by Main.qml: config and categories are miharchy-core's.
   property var categories: []
   property var manga: []
+  // Set by Main.qml: the ids the Library hides (Library.hiddenIds()).
+  property var hiddenIds: []
   property bool loading: false
 
   // "" | "add" | "rename": the name field that is open.
@@ -30,13 +32,15 @@ Item {
   property int armed: -1
   property bool pending: false
 
-  readonly property var rows: Categories.rows(categories, manga)
+  readonly property var rows: Categories.rows(categories, manga, hiddenIds)
   readonly property int cursor: Math.max(0, rows.findIndex(function(r) { return r.id === view.cursorId }))
-  readonly property string hint: "j k move   J K reorder   a add   enter rename   d auto-download   u updates   p keep downloads   x delete   esc back   "
+  readonly property string hint: "j k move   J K reorder   a add   enter rename   d auto-download   u updates   p keep downloads   h hide   x delete   esc back   "
 
   signal key(var event)
   signal editEnded()
   signal edited()
+  // The Library toggles the category's hiding and saves it.
+  signal hide(int id)
 
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function point(id, twice) {
@@ -106,6 +110,9 @@ Item {
         break
       case "categories.autoDownload":
         if (row) mutate(Categories.includePayload(categories, row.id, "download"))
+        break
+      case "categories.hide":
+        if (row) hide(row.id)
         break
       case "categories.keepDownloads":
         if (row) mutate(Categories.keepPayload(categories, row.id))
@@ -239,7 +246,7 @@ Item {
         anchors.right: parent.right
         anchors.rightMargin: view.theme.fontSize * 0.75
         anchors.verticalCenter: parent.verticalCenter
-        text: view.armed === entry.modelData.id ? "x again to delete" : ({ INCLUDE: "in updates   ", EXCLUDE: "excluded from updates   " }[entry.modelData.update] || "") + ({ INCLUDE: "auto-download   ", EXCLUDE: "no auto-download   " }[entry.modelData.download] || "") + (entry.modelData.keep ? "keeps downloads   " : "") + entry.modelData.count + " manga"
+        text: view.armed === entry.modelData.id ? "x again to delete" : ({ INCLUDE: "in updates   ", EXCLUDE: "excluded from updates   " }[entry.modelData.update] || "") + ({ INCLUDE: "auto-download   ", EXCLUDE: "no auto-download   " }[entry.modelData.download] || "") + (entry.modelData.keep ? "keeps downloads   " : "") + (entry.modelData.hidden ? "hidden   " : "") + entry.modelData.count + " manga"
         color: view.armed === entry.modelData.id ? view.theme.urgent : view.theme.muted
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSmall
