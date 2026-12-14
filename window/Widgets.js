@@ -218,7 +218,12 @@ function savedFilters(widgets) {
   function walk(list, path) {
     list.forEach(function(w) {
       if (w.kind === "group") walk(w.children, path.concat([w.label]))
-      else if (w.kind !== "header" && w.kind !== "separator" && changed(w)) out.push({ path: path.concat([w.label]), kind: w.kind, value: JSON.parse(JSON.stringify(w.value)) })
+      else if (w.kind !== "header" && w.kind !== "separator" && changed(w)) {
+        var saved = { path: path.concat([w.label]), kind: w.kind, value: JSON.parse(JSON.stringify(w.value)) }
+        // A select keeps the chosen label too: the source may reorder its options.
+        if (w.kind === "choice" && w.options[w.value] !== undefined) saved.label = w.options[w.value]
+        out.push(saved)
+      }
     })
   }
   walk(widgets, [])
@@ -258,7 +263,9 @@ function restoreFilters(widgets, saved) {
   var missing = 0
   saved.forEach(function(s) {
     var path = s && Array.isArray(s.path) && s.path.length ? locate(next, s.path, s.kind) : null
-    if (path && fits(at(next, path), s.value)) next = update(next, path, s.value)
+    var value = s && s.value
+    if (path && s.kind === "choice" && typeof s.label === "string") value = at(next, path).options.indexOf(s.label)
+    if (path && (s.kind === "choice" && typeof s.label === "string" ? value !== -1 : true) && fits(at(next, path), value)) next = update(next, path, value)
     else missing++
   })
   return { widgets: next, missing: missing }

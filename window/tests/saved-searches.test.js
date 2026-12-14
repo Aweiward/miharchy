@@ -126,3 +126,22 @@ test("saving or deleting keeps stored items it cannot read, and a missing query 
   prefs = apply(prefs, B.deleteSearch(prefs, B.savedFor(prefs, "b")[0]));
   assert.deepEqual(JSON.parse(prefs.savedSearches), [junk]);
 });
+
+test("a select restores by its option's label when the source reorders options", () => {
+  const saved = W.savedFilters(edited()).find((f) => f.kind === "choice");
+  assert.equal(saved.label, "Done");
+  const reordered = nodes().map((n) => n.name === "Status" ? { ...n, values: ["Done", "Any", "Ongoing"] } : n);
+  const back = W.restoreFilters(widgets(reordered), [saved]);
+  assert.equal(back.missing, 0);
+  assert.equal(back.widgets[1].value, 0, "Done moved to index 0");
+});
+
+test("a select whose option was removed is skipped and counted; an entry saved by index only still restores", () => {
+  const saved = W.savedFilters(edited()).find((f) => f.kind === "choice");
+  const gone = nodes().map((n) => n.name === "Status" ? { ...n, values: ["Any", "Ongoing", "Finished"] } : n);
+  const back = W.restoreFilters(widgets(gone), [saved]);
+  assert.equal(back.missing, 1);
+  assert.equal(W.changedCount(back.widgets), 0);
+  const old = { path: ["Status"], kind: "choice", value: 2 };
+  assert.equal(W.restoreFilters(widgets(), [old]).widgets[1].value, 2);
+});
