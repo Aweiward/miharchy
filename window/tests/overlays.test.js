@@ -61,6 +61,8 @@ test("the top open overlay gives the scope, in stack order", () => {
     [[track, manga], "manga-track"],
     [[track, set("trackPanel.picking", true)], "manga-track-pick"],
     [[manga], "manga"],
+    [[manga, set("mangaDetail.relatedFocus", true)], "manga-related"],
+    [[manga, set("mangaDetail.selecting", true), set("mangaDetail.relatedFocus", true)], "manga-select"],
     [[manga, set("mangaDetail.dupesOpen", true), set("mangaDetail.picking", true)], "manga-duplicates"],
     [[manga, set("mangaDetail.picking", true), set("mangaDetail.optionsOpen", true)], "manga-categories"],
     [[manga, set("mangaDetail.optionsOpen", true), set("mangaDetail.downloadsOpen", true)], "manga-options"],
@@ -145,7 +147,7 @@ test("every overlay or screen scope in Commands.js is one the stack returns", ()
   const states = [
     [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
     [track], [track, set("trackPanel.picking", true)],
-    ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
+    ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting", "relatedFocus"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
     ...views.map((v) => [set("view", v)]),
     ...browse.map((b) => [set("view", "browse"), set("browseView.scope", b)]),
     [set("view", "browse"), set("browseView.scope", "extensions"), set("extensionsView.details", true)],

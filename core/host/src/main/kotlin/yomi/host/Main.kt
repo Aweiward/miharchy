@@ -185,6 +185,23 @@ class Host {
                     JsonPrimitive(runCatching { src?.getChapterUrl(chapterFrom(c.jsonObject)) }.getOrNull())
                 }))
             }
+            // miharchy-core: the source's own suggestions for a manga, or supported false when it has none to give.
+            // An extension that leaves the call a TODO(), or was built against another API, has none either.
+            "related" -> {
+                val src = source() as? CatalogueSource
+                val manga = mangaFrom(req["manga"]!!.jsonObject)
+                val found = try {
+                    if (src == null || !src.supportsRelatedMangas || src.disableRelatedMangas) null else src.fetchRelatedMangaList(manga)
+                } catch (e: NotImplementedError) {
+                    null
+                } catch (e: LinkageError) {
+                    null
+                }
+                buildJsonObject {
+                    put("supported", found != null)
+                    found?.let { put("mangas", JsonArray(it.map { m -> m.toJson() })) }
+                }
+            }
             "pages" -> JsonArray(source().getPageList(chapterFrom(req["chapter"]!!.jsonObject)).map { it.toJson() })
             // Downloads through the source's client so its interceptors (decryption, auth) run, then replies with the file path.
             "download" -> {

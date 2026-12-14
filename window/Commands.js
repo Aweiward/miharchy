@@ -121,6 +121,12 @@ var commands = [
   { id: "manga.duplicateOpen", title: "Open the manga in the library", keys: ["Enter"], view: "manga-duplicates", hidden: true },
   { id: "manga.duplicateMigrate", title: "Migrate the manga in the library to this one", keys: ["M"], view: "manga-duplicates", hidden: true },
   { id: "manga.addAnyway", title: "Add anyway", keys: ["a"], view: "manga-duplicates", hidden: true },
+  // The Related row: s moves the cursor onto it, as F opens the filter panel.
+  { id: "manga.related", title: "Related titles", keys: ["s"], view: "manga", hidden: true },
+  { id: "manga.relatedClose", title: "Back to the chapters", keys: ["Esc", "Backspace", "s"], view: "manga-related", hidden: true },
+  { id: "manga.relatedLeft", title: "Previous title", keys: ["h", "Left"], view: "manga-related", hidden: true },
+  { id: "manga.relatedRight", title: "Next title", keys: ["l", "Right"], view: "manga-related", hidden: true },
+  { id: "manga.relatedOpen", title: "Open the title", keys: ["Enter"], view: "manga-related", hidden: true },
   { id: "downloads.close", title: "Close the download queue", keys: ["Esc", "D"], view: "downloads", hidden: true },
   { id: "downloads.retry", title: "Download the failed chapters again", keys: ["r"], view: "downloads", hidden: true },
   { id: "reader.close", title: "Close the reader", keys: ["Esc", "q"], view: "reader", hidden: true },

@@ -502,3 +502,55 @@ test("the detail shows the release period only with the setting on, and the inte
   assert.deepEqual(B.intervalPayload(d, "0").payload.body.fetchInterval, 0);
   for (const bad of ["29", "-1", "", "two", "1.5"]) assert.ok(B.intervalPayload(d, bad).error, bad);
 });
+
+test("related titles are asked only once the detail has loaded, and only once", () => {
+  let d = B.detail(5, true);
+  let r = B.related(5);
+  assert.equal(B.relatedPayload(r, d), null, "nothing before the detail");
+  d = B.reduceDetail(d, { type: "reply", reply: ok({ manga: mangaNode() }), config });
+  assert.equal(d.step, "fetch");
+  assert.equal(B.relatedPayload(r, d), null, "nothing while the source fetch is due");
+  d = B.reduceDetail(d, { type: "reply", reply: ok({ manga: mangaNode(), chapters: mangaNode().chapters }), config });
+  assert.deepEqual(B.relatedPayload(r, d), { route: "manga.related", body: { id: 5 } });
+  r = B.reduceRelated(r, { type: "request" });
+  assert.equal(B.relatedPayload(r, d), null, "asked once");
+  assert.equal(B.relatedPayload(B.related(6), d), null, "never for another manga");
+  const failed = B.reduceDetail(B.detail(5), { type: "reply", reply: fail("down"), config });
+  assert.equal(B.relatedPayload(B.related(5), failed), null, "nothing for a detail that failed");
+});
+
+test("the Related row hides for an unsupported source and an empty reply", () => {
+  const asked = B.reduceRelated(B.related(5), { type: "request" });
+  for (const data of [{ supported: false }, { supported: true, mangas: [] }]) {
+    const r = B.reduceRelated(asked, { type: "reply", reply: ok(data), config });
+    assert.equal(r.state, "hidden", JSON.stringify(data));
+    assert.deepEqual(r.items, []);
+    assert.equal(B.relatedLine(r), "");
+  }
+  assert.equal(B.relatedLine(asked), "", "no line while loading");
+});
+
+test("the Related row shows the titles as a listing's, opening by id", () => {
+  const asked = B.reduceRelated(B.related(5), { type: "request" });
+  const r = B.reduceRelated(asked, { type: "reply", reply: ok({ supported: true, mangas: [
+    { id: 8, title: "Vagabond", thumbnailUrl: "/api/cover/8", inLibrary: true },
+    { id: 9, title: "Kingdom", thumbnailUrl: null, inLibrary: false }
+  ] }), config });
+  assert.equal(r.state, "ok");
+  assert.deepEqual(r.items, [
+    { id: 8, title: "Vagabond", cover: "http://127.0.0.1:4591/api/cover/8", inLibrary: true },
+    { id: 9, title: "Kingdom", cover: "", inLibrary: false }
+  ]);
+  assert.equal(B.relatedLine(r), "");
+});
+
+test("a failed Related request leaves one short line, and r asks again", () => {
+  const asked = B.reduceRelated(B.related(5), { type: "request" });
+  const r = B.reduceRelated(asked, { type: "reply", reply: cloudflare, config });
+  assert.equal(r.state, "error");
+  assert.deepEqual(r.items, []);
+  assert.equal(B.relatedLine(r), "Related titles did not load (cloudflare).");
+  assert.equal(B.reduceRelated(r, { type: "retry" }).state, "idle");
+  const shown = B.reduceRelated(asked, { type: "reply", reply: ok({ supported: true, mangas: [{ id: 8, title: "V" }] }), config });
+  assert.equal(B.reduceRelated(shown, { type: "retry" }), shown, "a shown row stays");
+});

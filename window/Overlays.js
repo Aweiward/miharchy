@@ -46,7 +46,7 @@ var ROWS = [
   { open: function(s) { return s.mangaDetail.open },
     scope: function(s) {
       var m = s.mangaDetail
-      return m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : "manga"
+      return m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
     },
     hint: own(function(s) { return s.mangaDetail.hint }) }
 ]

@@ -766,3 +766,17 @@ test("on a manga, e sets the cover, E resets it, S saves it and C copies it (#43
   assert.equal(C.dispatch(field, key(C.KEY.Return)), "manga.commit", "Enter sets the typed path");
   assert.equal(C.dispatch(field, text("e")), null, "letters type into the path");
 });
+
+test("on a manga, s moves onto the Related row, where h/l move, Enter opens and Esc goes back", () => {
+  const manga = screen("manga");
+  const related = screen("manga-related");
+  assert.equal(C.dispatch(manga, text("s")), "manga.related");
+  assert.equal(C.dispatch(related, text("h")), "manga.relatedLeft");
+  assert.equal(C.dispatch(related, key(C.KEY.Left)), "manga.relatedLeft");
+  assert.equal(C.dispatch(related, text("l")), "manga.relatedRight");
+  assert.equal(C.dispatch(related, key(C.KEY.Right)), "manga.relatedRight");
+  assert.equal(C.dispatch(related, key(C.KEY.Return)), "manga.relatedOpen");
+  assert.equal(C.dispatch(related, key(C.KEY.Escape)), "manga.relatedClose");
+  assert.equal(C.dispatch(related, text("s")), "manga.relatedClose");
+  assert.equal(C.dispatch(related, text("j")), null, "the chapters wait");
+});

@@ -118,6 +118,7 @@ class Browse(
         "source.setCookies" to { input -> setCookies(input) },
         "manga.get" to { input -> buildJsonObject { put("manga", detail(input.id("id"))) } },
         "manga.refresh" to { input -> refresh(input.id("id"), manual = true) },
+        "manga.related" to { input -> related(input.id("id")) },
         "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
         "manga.resetCover" to { input -> resetCover(input.id("id")) },
         "covers.refresh" to { _ -> refreshCovers() },
@@ -278,6 +279,24 @@ class Browse(
                 if (realUrl == null) ch else JsonObject(ch + ("realUrl" to realUrl))
             }))
         }
+    }
+
+    /**
+     * The source's own suggestions for manga [id]: `{supported: false}` when the source gives none (the local source, a source
+     * not installed, one without related titles), else `{supported: true, mangas}`, each stored and shaped as a listing's.
+     */
+    private suspend fun related(id: Long): JsonObject {
+        val row = db.run { c -> row(c, id) }
+        val source = row.source.toString()
+        val unsupported = buildJsonObject { put("supported", false) }
+        if (source == LOCAL_SOURCE || extensions.sources().none { it["id"]!!.jsonPrimitive.content == source }) return unsupported
+        val reply = host.call(buildJsonObject { put("op", "related"); put("source", source); put("manga", hostManga(row)) }, seconds = 30).jsonObject
+        if ((reply["supported"] as? JsonPrimitive)?.booleanOrNull != true) return unsupported
+        // Sites list the manga itself, or one title twice: both go before anything is stored.
+        val found = (reply["mangas"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { !it.s("url").isNullOrBlank() && it.s("url") != row.fields.s("url") }.distinctBy { it.s("url") }
+        val mangas = if (found.isEmpty()) emptyList() else db.run { c -> c.transaction { found.map { upsertListed(c, row.source, it) } } }
+        return buildJsonObject { put("supported", true); put("mangas", JsonArray(mangas)) }
     }
 
     private fun chapters(c: Connection, mangaId: Long) = chapterRows(c, "ch.manga_id = ?", mangaId)

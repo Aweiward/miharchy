@@ -70,6 +70,12 @@ Rectangle {
   readonly property bool editing: counting || writing || coverEditing || intervalEditing
   // What the last o, y, Y or a cover command did, until the next manga command.
   property string note: ""
+  // The source's suggestions (Browse.related), asked once the detail has
+  // loaded. relatedFocus: s put the cursor on the Related row.
+  property var related: Browse.related(0)
+  property bool relatedFocus: false
+  property int relatedCursor: 0
+  readonly property bool relatedShown: related.state === "ok"
 
   readonly property bool open: detail !== null
   readonly property var manga: detail ? detail.manga : null
@@ -90,8 +96,9 @@ Rectangle {
     : picking ? "j k move   space in or out   esc close   "
     : optionsOpen ? "j k move   enter change   esc close   "
     : downloadsOpen ? "j k move   enter download   esc close   "
+    : relatedFocus ? "h l move   enter open   esc chapters   "
     : selecting ? "j k extend   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
-    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
+    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
 
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
@@ -112,6 +119,8 @@ Rectangle {
   color: theme.background
 
   onCursorChanged: chapters.positionViewAtIndex(cursor, ListView.Contain)
+  onRelatedCursorChanged: relatedList.positionViewAtIndex(relatedCursor, ListView.Contain)
+  onRelatedShownChanged: if (!relatedShown) relatedFocus = false
   onConfigChanged: close()
   // A mark or a filter change can take rows away under the cursor.
   onShownChanged: cursor = Math.max(0, Math.min(shown.length - 1, cursor))
@@ -145,6 +154,9 @@ Rectangle {
   function openManga(mangaId, fromSource) {
     dupes = []
     detail = Browse.detail(mangaId, fromSource)
+    related = Browse.related(mangaId)
+    relatedFocus = false
+    relatedCursor = 0
     chapterPrefs.open(mangaId)
     scanlatorPrefs.open(mangaId)
     menuPrefs.load()
@@ -165,6 +177,7 @@ Rectangle {
     anchor = -1
     detailSeq++
     detail = null
+    related = Browse.related(0)
   }
 
   // After the reader: show what it marked read, on the chapter it left.
@@ -184,13 +197,29 @@ Rectangle {
 
   function advance() {
     var payload = Browse.detailPayload(detail)
-    if (!payload) return
+    if (!payload) {
+      askRelated()
+      return
+    }
     var seq = detailSeq
     var cfg = config
     send(payload, function(reply) {
       if (seq !== view.detailSeq) return
       view.detail = Browse.reduceDetail(view.detail, { type: "reply", reply: reply, config: cfg, now: Date.now() })
       view.advance()
+    })
+  }
+
+  // Never before the detail has loaded, so it never slows the detail down.
+  function askRelated() {
+    var payload = Browse.relatedPayload(related, detail)
+    if (!payload) return
+    var mangaId = detail.mangaId
+    var cfg = config
+    related = Browse.reduceRelated(related, { type: "request" })
+    send(payload, function(reply) {
+      if (view.related.mangaId !== mangaId || view.related.state !== "loading" || view.config !== cfg) return
+      view.related = Browse.reduceRelated(view.related, { type: "reply", reply: reply, config: cfg })
     })
   }
 
@@ -591,7 +620,23 @@ Rectangle {
       case "manga.markPrevious":
         sendMark(Chapters.previous(shown, cursor, prefs), "read")
         break
+      case "manga.related":
+        if (relatedShown) relatedFocus = true
+        break
+      case "manga.relatedClose":
+        relatedFocus = false
+        break
+      case "manga.relatedLeft":
+      case "manga.relatedRight":
+        relatedCursor = Math.max(0, Math.min(related.items.length - 1, relatedCursor + (id === "manga.relatedLeft" ? -1 : 1)))
+        break
+      case "manga.relatedOpen":
+        // As Browse opens a result: from a source, so it refreshes once.
+        var chosen = related.items[relatedCursor]
+        if (chosen) openManga(chosen.id, true)
+        break
       case "manga.refresh":
+        related = Browse.reduceRelated(related, { type: "retry" })
         detailSeq++
         detail = Browse.reduceDetail(detail, { type: "refresh" })
         advance()
@@ -753,9 +798,104 @@ Rectangle {
     }
   }
 
+  // The source's suggestions, under the details. No row for a source
+  // without them or an empty reply; one line for an error.
+  Column {
+    id: relatedBox
+    anchors.top: (info.height > coverBox.height ? info : coverBox).bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: view.theme.fontSize * 2
+    anchors.rightMargin: view.theme.fontSize * 2
+    anchors.topMargin: visible ? view.theme.fontSize * 2 : 0
+    height: visible ? implicitHeight : 0
+    visible: view.relatedShown || relatedError.text !== ""
+    spacing: view.theme.fontSize * 0.5
+
+    Text {
+      id: relatedError
+      textFormat: Text.PlainText
+      width: parent.width
+      elide: Text.ElideRight
+      visible: text !== ""
+      text: Browse.relatedLine(view.related)
+      color: view.theme.urgent
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSmall
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      visible: view.relatedShown
+      text: "Related"
+      color: view.theme.accent
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSmall
+    }
+
+    ListView {
+      id: relatedList
+      width: parent.width
+      height: view.theme.fontSize * 11
+      visible: view.relatedShown
+      orientation: ListView.Horizontal
+      spacing: view.theme.fontSize
+      clip: true
+      model: view.related.items
+
+      delegate: Item {
+        id: suggestion
+        required property var modelData
+        required property int index
+        readonly property bool current: view.relatedFocus && index === view.relatedCursor
+        width: view.theme.fontSize * 6
+        height: relatedList.height
+
+        Column {
+          id: suggestionColumn
+          width: parent.width
+          spacing: view.theme.fontSize * 0.25
+
+          Cover {
+            width: parent.width
+            height: width * 1.5
+            theme: view.theme
+            config: view.config
+            source: suggestion.modelData.cover
+            title: suggestion.modelData.title
+            current: suggestion.current
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            elide: Text.ElideRight
+            text: suggestion.modelData.title
+            color: suggestion.current ? view.theme.accent : suggestion.modelData.inLibrary ? view.theme.muted : view.theme.foreground
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.fontSmall
+          }
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          onClicked: {
+            view.relatedFocus = true
+            view.relatedCursor = suggestion.index
+          }
+          onDoubleClicked: {
+            view.relatedFocus = true
+            view.relatedCursor = suggestion.index
+            view.key(Commands.enter())
+          }
+        }
+      }
+    }
+  }
+
   ListView {
     id: chapters
-    anchors.top: (info.height > coverBox.height ? info : coverBox).bottom
+    anchors.top: relatedBox.bottom
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right

@@ -439,6 +439,42 @@ function reduceDetail(d, event) {
   return d
 }
 
+// The source's own suggestions for a manga (core's manga.related), asked
+// once its detail has loaded. related.state: "idle" (not asked), "loading",
+// "ok" with items as a listing's, "hidden" (unsupported or empty), "error".
+function related(mangaId) {
+  return { mangaId: mangaId, state: "idle", items: [], message: "" }
+}
+
+// The request, or null until the detail has loaded, or once asked.
+function relatedPayload(r, d) {
+  if (!d || r.state !== "idle" || r.mangaId !== d.mangaId || d.state !== "ok" || d.step !== null || !d.manga || d.manga.missing) return null
+  return { route: "manga.related", body: { id: d.mangaId } }
+}
+
+// event.type: "request" | "reply" { reply, config } | "retry"
+function reduceRelated(r, event) {
+  switch (event.type) {
+    case "request":
+      return copy(r, { state: "loading" })
+    case "retry":
+      return r.state === "error" ? related(r.mangaId) : r
+    case "reply":
+      if (event.reply.state !== "ok") return copy(r, { state: "error", items: [], message: event.reply.kind || event.reply.state })
+      var data = event.reply.data || {}
+      var items = data.supported === true ? (data.mangas || []).map(function(m) {
+        return { id: m.id, title: String(m.title || ""), cover: Model.coverUrl(event.config, m.thumbnailUrl), inLibrary: m.inLibrary === true }
+      }) : []
+      return copy(r, { state: items.length ? "ok" : "hidden", items: items })
+  }
+  return r
+}
+
+// The one line an error leaves on the page, else "".
+function relatedLine(r) {
+  return r.state === "error" ? "Related titles did not load (" + r.message + ")." : ""
+}
+
 // Puts the manga in the category or takes it out, or null unless it is in
 // the library and no toggle is in flight. It shares "library-request".
 function categoryPayload(d, categoryId) {
@@ -600,6 +636,10 @@ if (typeof module !== "undefined") {
     releaseLabel: releaseLabel,
     releaseOn: releaseOn,
     RELEASE_META: RELEASE_META,
-    intervalPayload: intervalPayload
+    intervalPayload: intervalPayload,
+    related: related,
+    relatedPayload: relatedPayload,
+    reduceRelated: reduceRelated,
+    relatedLine: relatedLine
   }
 }
