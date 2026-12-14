@@ -66,7 +66,7 @@ function delta(readingMode, side) {
 // transition: the transition page shown past either end, or null (see
 // transition()). retried, failedAt: see Model.failure().
 function at(r, index, toEnd) {
-  return copy(r, { index: index, toEnd: toEnd, state: "loading", message: "", kind: "", pages: [], page: 0, half: 0, read: false, wasRead: false, saved: null, edge: "", transition: null, retried: "", failedAt: 0 })
+  return copy(r, { index: index, toEnd: toEnd, state: "loading", message: "", kind: "", pages: [], page: 0, half: 0, read: false, wasRead: false, saved: null, edge: "", transition: null, retried: "", failedAt: 0, shifted: false })
 }
 
 // Mihon's calculateChapterGap: how many whole chapter numbers lie between
@@ -266,14 +266,41 @@ function wide(r, page, layout) {
   return !!s && s.width > s.height
 }
 
-// How many pages the spread from page holds. The first page, the cover,
-// shows alone, so the pairs after it face as in the book; a wide page (a
-// double page already) shows alone too. A page not loaded yet counts as
-// narrow until it loads.
-// ponytail: a wide page shifts the pairs after it going on, not going
-// back; a chapter read backwards across one may pair differently.
+// Whether a spread opens on page i: pages before the first pair (the
+// cover, and one more while shifted) show alone, so do a wide page and the
+// page before one, and the last page. A page not loaded yet counts as
+// narrow until it loads. count: the pages in the chapter; isWide(i): whether
+// page i is wide; shift: the pairs start one page later. Pure: the spread
+// forward (spreadAt) and the spread back (spreadStart) both ask this.
+function pairsAt(i, count, isWide, shift) {
+  return i >= (shift ? 2 : 1) && i + 1 < count && !isWide(i) && !isWide(i + 1)
+}
+
+// The first page of the spread that holds page, walking the chapter from
+// its first page as paging forward does, so back lands on the pairs
+// forward showed.
+function spreadStart(page, count, isWide, shift) {
+  for (var i = 0; ; ) {
+    var n = pairsAt(i, count, isWide, shift) ? 2 : 1
+    if (page < i + n) return i
+    i += n
+  }
+}
+
+function wideOf(r, layout) {
+  return function(i) { return wide(r, i, layout) }
+}
+
+// How many pages the spread from page holds. layout.shift: the pairs are
+// shifted by one page (the reader's shifted, as ReaderView builds it).
 function spreadAt(r, page, layout) {
-  return layout && layout.dual && page > 0 && page + 1 < r.pages.length && !wide(r, page, layout) && !wide(r, page + 1, layout) ? 2 : 1
+  return layout && layout.dual && pairsAt(page, r.pages.length, wideOf(r, layout), layout.shift === true) ? 2 : 1
+}
+
+// The page a spread holding page opens on: page itself unless it is the
+// second of a pair.
+function startOf(r, page, layout) {
+  return layout && layout.dual ? spreadStart(page, r.pages.length, wideOf(r, layout), layout.shift === true) : page
 }
 
 // Mihon's split tall images (#447): a page more than TALL times as tall as
@@ -313,8 +340,7 @@ function partOf(r, layout) {
 function turnTo(r, delta, layout) {
   var cur = partOf(r, layout)
   if (delta > 0 ? cur < partsAt(r, r.page, layout) - 1 : cur > 0) return { page: r.page, half: cur + (delta > 0 ? 1 : -1) }
-  var p = delta > 0 ? r.page + spreadAt(r, r.page, layout) : r.page - 1
-  if (delta < 0 && p > 1 && spreadAt(r, p - 1, layout) === 2) p--
+  var p = delta > 0 ? r.page + spreadAt(r, r.page, layout) : r.page > 0 ? startOf(r, r.page - 1, layout) : -1
   if (p < 0 || p > last(r)) return null
   return { page: p, half: delta > 0 ? 0 : sizeOf(r, p, layout).width > 0 ? partsAt(r, p, layout) - 1 : LAST }
 }
@@ -479,6 +505,12 @@ function reduce(r, event) {
       var i = r.index + event.delta
       if (i < 0) return copy(r, { edge: "first" })
       return i < r.chapters.length ? at(r, i, false) : copy(r, { edge: "last" })
+    // The shift-pairs key: the pairs move by one page for this chapter, in
+    // two-page view only. The page shown snaps to the spread that holds it.
+    case "shift":
+      if (r.state !== "ok" || !event.layout || !event.layout.dual) return r
+      var flipped = !r.shifted
+      return copy(r, { shifted: flipped, page: startOf(r, r.page, copy(event.layout, { shift: flipped })), half: 0, transition: null })
     case "goto":
       if (r.state !== "ok" || isNaN(event.page)) return r
       var g = Math.max(0, Math.min(last(r), event.page))
@@ -852,6 +884,8 @@ if (typeof module !== "undefined") {
     gap: gap,
     dual: dual,
     spreadAt: spreadAt,
+    pairsAt: pairsAt,
+    spreadStart: spreadStart,
     splits: splits,
     partsAt: partsAt,
     LAST: LAST,

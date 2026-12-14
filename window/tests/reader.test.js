@@ -1067,3 +1067,42 @@ test("a tall last page reads the chapter only on its last part", () => {
   assert.deepEqual(read, [[3, 0, false], [3, 1, false], [3, 2, false], [3, 3, false], [3, 4, true]]);
   assert.deepEqual(R.savePayload(r).body, { ids: [12], lastPageRead: 3, isRead: true });
 });
+
+// The pages each spread opens on, paging forward from the first and back from the last.
+const starts = (n, wideAt, shift) => {
+  const r0 = loaded(12, n);
+  const layout = { dual: true, split: false, shift, sizes: sized(r0, wideAt) };
+  const fwd = [r0.page];
+  let r = r0;
+  for (;;) { const t = R.turnTo(r, 1, layout); if (!t) break; r = R.reduce(r, { type: "turn", delta: 1, layout }); fwd.push(r.page); }
+  const back = [r.page];
+  for (;;) { const t = R.turnTo(r, -1, layout); if (!t) break; r = R.reduce(r, { type: "turn", delta: -1, layout }); back.push(r.page); }
+  return { fwd, back: back.reverse() };
+};
+
+test("paging back gives the pairs paging forward gave, around wide pages, for odd and even counts, shifted or not", () => {
+  const cases = [[], [1], [2], [4], [5], [6], [1, 2], [3, 4], [7, 8], [3], [9], [10], [1, 6, 11]];
+  for (const n of [1, 2, 3, 6, 7, 8, 11, 12]) {
+    for (const wideAt of cases) {
+      for (const shift of [false, true]) {
+        const w = wideAt.filter((i) => i < n);
+        const { fwd, back } = starts(n, w, shift);
+        assert.deepEqual(back, fwd, `${n} pages, wide ${JSON.stringify(w)}, shift ${shift}`);
+      }
+    }
+  }
+});
+
+test("a wide page in the middle shows alone, and the page before it too: 0 | 1 2 | 3 | 4 | 5 6", () => {
+  assert.deepEqual(starts(7, [4], false).fwd, [0, 1, 3, 4, 5]);
+  assert.deepEqual(starts(7, [4], false).back, [0, 1, 3, 4, 5], "back did not pair 2 with 3");
+  assert.deepEqual(starts(7, [1], false).fwd, [0, 1, 2, 4, 6], "a wide first page after the cover");
+  assert.deepEqual(starts(7, [6], false).fwd, [0, 1, 3, 5, 6], "a wide last page");
+});
+
+test("spreadStart is the first page of the spread holding a page", () => {
+  const never = () => false;
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((p) => R.spreadStart(p, 6, never, false)), [0, 1, 1, 3, 3, 5]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((p) => R.spreadStart(p, 6, never, true)), [0, 1, 2, 2, 4, 4]);
+  assert.equal(R.pairsAt(1, 6, never, true), false, "shifted: the page after the cover shows alone");
+});
