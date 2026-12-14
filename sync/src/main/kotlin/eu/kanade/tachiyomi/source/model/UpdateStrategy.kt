@@ -1,4 +1,4 @@
-// Copied from mihonapp/mihon@7aacaa349019ff42b8b05403d8beebe94c8f6dfc
+// Copied from mihonapp/mihon@2cf5477dd03632af1ba30b5a1a5da0dfaedb8637
 // source-api/src/main/kotlin/eu/kanade/tachiyomi/source/model/UpdateStrategy.kt
 // Licensed under Apache-2.0. Doc comments removed; the entries and their order are unchanged.
 

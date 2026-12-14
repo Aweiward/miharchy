@@ -35,10 +35,10 @@ test("a sync reports what came from the phone, the file for Mihon and what Mihon
   assert.deepEqual(S.report(s), [
     "Merged the phone backup app.mihon_2026-10-04_09-06.tachibk:",
     "  imported 1 manga", "  created 1 categories", "  marked 2 chapters read", "  bound 1 tracks",
-    "Wrote miharchy-2026-10-04_07-06-05.tachibk. Restore it in Mihon to bring the desktop's changes to the phone.",
-    "A restore in Mihon cannot apply these. Repeat them on the phone:"
+    "Wrote miharchy-2026-10-04_07-06-05.tachibk. Restore it in Mihon, TachiyomiSY or Komikku to bring the desktop's changes to the phone.",
+    "A restore cannot apply these. Repeat them on the phone:"
   ]);
-  assert.equal(S.oneLine(s), "Synced. Restore the newest miharchy backup in Mihon. 3 changes to repeat on the phone; s in the window lists them.");
+  assert.equal(S.oneLine(s), "Synced. Restore the newest miharchy backup on the phone. 3 changes to repeat on the phone; s in the window lists them.");
 });
 
 test("notes from the phone count, and notes a Mihon restore keeps are listed", () => {
@@ -53,8 +53,8 @@ test("notes from the phone count, and notes a Mihon restore keeps are listed", (
 
 test("with no phone backup yet the sync still writes one for Mihon", () => {
   const s = finish({ ...summary, backup: null, changes: [], unreachable: [] });
-  assert.deepEqual(S.report(s), ["No phone backup in the sync folder yet.", "Wrote miharchy-2026-10-04_07-06-05.tachibk. Restore it in Mihon to bring the desktop's changes to the phone."]);
-  assert.equal(S.oneLine(s), "Synced. Restore the newest miharchy backup in Mihon.");
+  assert.deepEqual(S.report(s), ["No phone backup in the sync folder yet.", "Wrote miharchy-2026-10-04_07-06-05.tachibk. Restore it in Mihon, TachiyomiSY or Komikku to bring the desktop's changes to the phone."]);
+  assert.equal(S.oneLine(s), "Synced. Restore the newest miharchy backup on the phone.");
 });
 
 const removals = Array.from({ length: 6 }, (_, i) => ({ type: "removeFromLibrary", manga: { source: "1", url: "/m" + i }, title: "M" + i }));

@@ -1,4 +1,4 @@
-// Copied from mihonapp/mihon@7aacaa349019ff42b8b05403d8beebe94c8f6dfc
+// Copied from mihonapp/mihon@2cf5477dd03632af1ba30b5a1a5da0dfaedb8637
 // app/src/main/java/eu/kanade/tachiyomi/data/backup/models/Backup.kt
 // Licensed under Apache-2.0. Mappers to Mihon domain types are removed; the schema is unchanged.
 

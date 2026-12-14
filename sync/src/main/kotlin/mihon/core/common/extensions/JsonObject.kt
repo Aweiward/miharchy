@@ -1,4 +1,4 @@
-// Copied from mihonapp/mihon@7aacaa349019ff42b8b05403d8beebe94c8f6dfc
+// Copied from mihonapp/mihon@2cf5477dd03632af1ba30b5a1a5da0dfaedb8637
 // core/common/src/main/kotlin/mihon/core/common/extensions/JsonObject.kt
 // Licensed under Apache-2.0. Only the constant the backup models use is kept.
 

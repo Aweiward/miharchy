@@ -49,7 +49,7 @@ function basename(path) {
 // changed anything, because the changes look like a lost phone backup.
 // done: changes (count lines), backup (the phone backup's file name, or ""),
 // export (the file name written for the phone) and unreachable (rows of
-// { manga, chapter, change } the user repeats in Mihon; chapter holds the
+// { manga, chapter, change } the user repeats on the phone; chapter holds the
 // tracker's name for a track).
 // failed: message.
 function initial() {
@@ -121,8 +121,8 @@ function report(s) {
     .concat(s.changes.map(function(l) { return "  " + l }), ["y applies it. Esc keeps the library as it is."])
   var lines = [s.backup ? "Merged the phone backup " + s.backup + ":" : "No phone backup in the sync folder yet."]
   if (s.backup) lines = lines.concat((s.changes.length ? s.changes : ["no changes"]).map(function(l) { return "  " + l }))
-  lines.push("Wrote " + s.export + ". Restore it in Mihon to bring the desktop's changes to the phone.")
-  if (s.unreachable.length) lines.push("A restore in Mihon cannot apply these. Repeat them on the phone:")
+  lines.push("Wrote " + s.export + ". Restore it in Mihon, TachiyomiSY or Komikku to bring the desktop's changes to the phone.")
+  if (s.unreachable.length) lines.push("A restore cannot apply these. Repeat them on the phone:")
   return lines
 }
 
@@ -160,8 +160,8 @@ var QUIET_DAYS = 3
 function healthPopupLine(h, now) {
   if (!h.phoneBackup) return ""
   var quiet = now - Date.parse(h.phoneBackupAt)
-  if (quiet > QUIET_DAYS * DAY) return "No phone backup for " + Math.floor(quiet / DAY) + " days. Check Mihon's automatic backups and the folder share."
-  return h.behind ? "Phone is behind: restore the newest miharchy backup in Mihon." : ""
+  if (quiet > QUIET_DAYS * DAY) return "No phone backup for " + Math.floor(quiet / DAY) + " days. Check the phone app's automatic backups and the folder share."
+  return h.behind ? "Phone is behind: restore the newest miharchy backup on the phone." : ""
 }
 
 // What Enter on the sync health row shows: each list under what to do about it.
@@ -172,10 +172,10 @@ function healthLines(h) {
       return { text: "  " + u.manga + (detail ? ", " + detail : "") + ": " + (CHANGE_TEXT[u.change] || u.change), urgent: urgent }
     })
   }
-  var lines = h.markerMissing ? [{ text: "Mihon's backups leave out app settings, so Miharchy cannot see restores. Turn on App settings in Mihon's backup options.", urgent: false }] : []
+  var lines = h.markerMissing ? [{ text: "The phone's backups leave out app settings, so Miharchy cannot see restores. Turn on App settings in the phone app's backup options.", urgent: false }] : []
   var intro = lines.length
-  if (h.restorable.length) lines = lines.concat([{ text: "In Mihon, restore " + basename(h.desktopBackup) + ". It brings:", urgent: false }], rows(h.restorable, false))
-  if (h.byHand.length) lines = lines.concat([{ text: "A restore cannot apply these. Repeat them in Mihon:", urgent: false }], rows(h.byHand, true))
+  if (h.restorable.length) lines = lines.concat([{ text: "On the phone, restore " + basename(h.desktopBackup) + ". It brings:", urgent: false }], rows(h.restorable, false))
+  if (h.byHand.length) lines = lines.concat([{ text: "A restore cannot apply these. Repeat them on the phone:", urgent: false }], rows(h.byHand, true))
   return lines.length > intro ? lines : lines.concat([{ text: "Nothing to do on the phone.", urgent: false }])
 }
 
@@ -187,7 +187,7 @@ function oneLine(s) {
     case "failed": return s.message
     case "done":
       var u = s.unreachable.length
-      return "Synced. Restore the newest miharchy backup in Mihon." + (u ? " " + u + " change" + (u === 1 ? "" : "s") + " to repeat on the phone; s in the window lists them." : "")
+      return "Synced. Restore the newest miharchy backup on the phone." + (u ? " " + u + " change" + (u === 1 ? "" : "s") + " to repeat on the phone; s in the window lists them." : "")
   }
   return ""
 }

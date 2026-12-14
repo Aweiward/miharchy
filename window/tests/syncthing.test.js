@@ -149,7 +149,7 @@ const facts = (f) => finish(waiting, "syncthing", [
   f.installed === false ? "" : "installed", f.answering === false ? "" : "answering", "myID " + DESKTOP, f.shared ? "shared" : "", f.knows ? "knowsPhone" : "",
   "pendingDevices " + JSON.stringify(f.devices || []), "pendingFolders " + JSON.stringify(f.folders || []), f.noQr ? "" : "qr /run/user/1000/miharchy/syncthing-id.png"
 ].join("\n") + "\n\n0\n");
-const MIHON = "In Mihon, turn on automatic backups (More → Settings → Data and storage), then tap Create backup, or wait for the automatic one.";
+const MIHON = "In Mihon or a Mihon-compatible app (TachiyomiSY, Komikku), turn on automatic backups (More → Settings → Data and storage), then tap Create backup, or wait for the automatic one.";
 
 test("the step says how to get Syncthing going, and skips pairing when the folder is already shared", () => {
   assert.deepEqual(S.status(facts({ installed: false }), "phoneBackups"), { state: "todo",
@@ -172,24 +172,24 @@ test("the step says how to get Syncthing going, and skips pairing when the folde
 
 test("with nothing pending, the step shows the desktop ID as a QR code to scan on the phone", () => {
   assert.deepEqual(S.status(facts({}), "phoneBackups"), { state: "todo", qr: "/run/user/1000/miharchy/syncthing-id.png",
-    detail: "In Syncthing-Fork on your phone, add this desktop: scan the code, or enter " + DESKTOP + ". Then share Mihon's autobackup folder with it. Setup checks again on its own." });
+    detail: "In Syncthing-Fork on your phone, add this desktop: scan the code, or enter " + DESKTOP + ". Then share the autobackup folder of Mihon, TachiyomiSY or Komikku with it. Setup checks again on its own." });
 });
 
 test("without qrencode the step gives the ID as text and the command that shows it as a code", () => {
   assert.deepEqual(S.status(facts({ noQr: true }), "phoneBackups"), { state: "todo",
-    detail: "In Syncthing-Fork on your phone, add this desktop: enter " + DESKTOP + ". Then share Mihon's autobackup folder with it. To show the ID as a QR code, install qrencode: sudo pacman -S qrencode. Setup checks again on its own." });
+    detail: "In Syncthing-Fork on your phone, add this desktop: enter " + DESKTOP + ". Then share the autobackup folder of Mihon, TachiyomiSY or Komikku with it. To show the ID as a QR code, install qrencode: sudo pacman -S qrencode. Setup checks again on its own." });
 });
 
 test("once Syncthing knows the phone, the step asks for the folder share, not the QR code again", () => {
   assert.deepEqual(S.status(facts({ knows: true }), "phoneBackups"), { state: "todo",
-    detail: "Syncthing knows your phone. In Syncthing-Fork, share Mihon's autobackup folder with this desktop. Setup checks again on its own." });
+    detail: "Syncthing knows your phone. In Syncthing-Fork, share the autobackup folder of Mihon, TachiyomiSY or Komikku with this desktop. Setup checks again on its own." });
   assert.equal(S.action(facts({ knows: true }), "phoneBackups"), "check");
 });
 
 test("a phone waiting to connect, or one folder it offers, is accepted with y", () => {
   const device = facts({ devices: [{ id: PHONE, name: "Pixel" }] });
   assert.deepEqual(S.status(device, "phoneBackups"), { state: "todo", prompt: "Accept Pixel in Syncthing?",
-    detail: "Your phone Pixel wants to connect through Syncthing. Press Enter, then y, to accept it. Then, in Syncthing-Fork, share Mihon's autobackup folder with this desktop." });
+    detail: "Your phone Pixel wants to connect through Syncthing. Press Enter, then y, to accept it. Then, in Syncthing-Fork, share the autobackup folder of Mihon, TachiyomiSY or Komikku with this desktop." });
   assert.equal(S.action(device, "phoneBackups"), "confirm");
 
   const one = facts({ folders: [{ id: "abcd-1234", label: "Mihon backups", device: PHONE }] });
@@ -204,7 +204,7 @@ test("a phone waiting to connect, or one folder it offers, is accepted with y", 
 test("several folders and none named autobackup: the step lists them and points to Syncthing's page", () => {
   const several = facts({ folders: [{ id: "camera", label: "Camera", device: PHONE }, { id: "docs", label: "Documents", device: PHONE }] });
   assert.deepEqual(S.status(several, "phoneBackups"), { state: "todo",
-    detail: "Your phone offers several folders: Camera, Documents. Accept Mihon's autobackup folder at http://127.0.0.1:8384, with " + F + " as its folder path. Setup checks again on its own." });
+    detail: "Your phone offers several folders: Camera, Documents. Accept the autobackup folder of Mihon, TachiyomiSY or Komikku at http://127.0.0.1:8384, with " + F + " as its folder path. Setup checks again on its own." });
   assert.equal(S.action(several, "phoneBackups"), "check");
 });
 

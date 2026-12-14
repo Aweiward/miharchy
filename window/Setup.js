@@ -741,22 +741,22 @@ var START_SYNCTHING = "systemctl --user enable --now syncthing"
 function phoneTodo(s, folder) {
   var st = s.syncthing
   var none = "No phone backup in " + folder + " yet. "
-  if (!st) return { state: "todo", detail: none + "In Mihon, turn on automatic backups (More → Settings → Data and storage) and share its autobackup folder with this folder. Then tap Create backup in Mihon, or wait for the automatic one." + AGAIN }
+  if (!st) return { state: "todo", detail: none + "In Mihon or a Mihon-compatible app (TachiyomiSY, Komikku), turn on automatic backups (More → Settings → Data and storage) and share its autobackup folder with this folder. Then tap Create backup in the app, or wait for the automatic one." + AGAIN }
   // Both in Omarchy's terminal, after y, like the packages (ADR 0007).
   if (!st.installed) return { state: "todo", command: "omarchy-pkg-add syncthing && " + START_SYNCTHING, prompt: "Install and start Syncthing in a terminal?",
     detail: launchedTerminal(s) ? "Installing Syncthing in the terminal. Setup checks again on its own; Enter opens the terminal again."
       : none + "To share it with your phone through Syncthing, press Enter to install and start it in a terminal; you type your password there. Any other way to share the folder works too." + AGAIN }
   if (!st.answering) return { state: "todo", command: START_SYNCTHING, prompt: "Start Syncthing in a terminal?",
     detail: none + "Syncthing does not answer: press Enter to start it in a terminal." + AGAIN }
-  if (st.shared) return { state: "todo", detail: none + "Syncthing shares this folder with your phone. In Mihon, turn on automatic backups (More → Settings → Data and storage), then tap Create backup, or wait for the automatic one." + AGAIN }
+  if (st.shared) return { state: "todo", detail: none + "Syncthing shares this folder with your phone. In Mihon or a Mihon-compatible app (TachiyomiSY, Komikku), turn on automatic backups (More → Settings → Data and storage), then tap Create backup, or wait for the automatic one." + AGAIN }
   var pair = pairing(s)
-  if (pair.device) return { state: "todo", prompt: "Accept " + pair.device.name + " in Syncthing?", detail: "Your phone " + pair.device.name + " wants to connect through Syncthing. Press Enter, then y, to accept it. Then, in Syncthing-Fork, share Mihon's autobackup folder with this desktop." }
+  if (pair.device) return { state: "todo", prompt: "Accept " + pair.device.name + " in Syncthing?", detail: "Your phone " + pair.device.name + " wants to connect through Syncthing. Press Enter, then y, to accept it. Then, in Syncthing-Fork, share the autobackup folder of Mihon, TachiyomiSY or Komikku with this desktop." }
   if (pair.folder) return { state: "todo", prompt: "Accept the folder \"" + pair.folder.label + "\" into " + folder + "?", detail: "Your phone offers the folder \"" + pair.folder.label + "\". Press Enter, then y, to receive it in " + folder + "." }
-  if (st.pendingFolders.length) return { state: "todo", detail: "Your phone offers several folders: " + st.pendingFolders.map(function(f) { return f.label }).join(", ") + ". Accept Mihon's autobackup folder at http://127.0.0.1:8384, with " + folder + " as its folder path." + AGAIN }
+  if (st.pendingFolders.length) return { state: "todo", detail: "Your phone offers several folders: " + st.pendingFolders.map(function(f) { return f.label }).join(", ") + ". Accept the autobackup folder of Mihon, TachiyomiSY or Komikku at http://127.0.0.1:8384, with " + folder + " as its folder path." + AGAIN }
   // Accepted, but its folder share has not arrived yet: no new QR code.
-  if (st.knowsPhone) return { state: "todo", detail: "Syncthing knows your phone. In Syncthing-Fork, share Mihon's autobackup folder with this desktop." + AGAIN }
-  if (!st.qr) return { state: "todo", detail: "In Syncthing-Fork on your phone, add this desktop: enter " + st.myId + ". Then share Mihon's autobackup folder with it. To show the ID as a QR code, install qrencode: sudo pacman -S qrencode." + AGAIN }
-  return { state: "todo", qr: st.qr, detail: "In Syncthing-Fork on your phone, add this desktop: scan the code, or enter " + st.myId + ". Then share Mihon's autobackup folder with it." + AGAIN }
+  if (st.knowsPhone) return { state: "todo", detail: "Syncthing knows your phone. In Syncthing-Fork, share the autobackup folder of Mihon, TachiyomiSY or Komikku with this desktop." + AGAIN }
+  if (!st.qr) return { state: "todo", detail: "In Syncthing-Fork on your phone, add this desktop: enter " + st.myId + ". Then share the autobackup folder of Mihon, TachiyomiSY or Komikku with it. To show the ID as a QR code, install qrencode: sudo pacman -S qrencode." + AGAIN }
+  return { state: "todo", qr: st.qr, detail: "In Syncthing-Fork on your phone, add this desktop: scan the code, or enter " + st.myId + ". Then share the autobackup folder of Mihon, TachiyomiSY or Komikku with it." + AGAIN }
 }
 
 // What y accepts in Syncthing: the phone's pending device, or the folder it

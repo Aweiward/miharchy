@@ -365,7 +365,7 @@ test("the phone backups step waits for the sync folder, then is done once a phon
   assert.deepEqual(S.status(landed, "phoneBackups"), { state: "done", detail: "2 phone backups in the sync folder, the newest app.mihon_2026-10-09_05-31.tachibk." });
 
   const none = finish(named, "phones", "phones 0\nnewest \n\n0\n");
-  assert.deepEqual(S.status(none, "phoneBackups"), { state: "todo", detail: "No phone backup in /home/u/Sync/mihon-backups yet. In Mihon, turn on automatic backups (More → Settings → Data and storage) and share its autobackup folder with this folder. Then tap Create backup in Mihon, or wait for the automatic one. Setup checks again on its own." });
+  assert.deepEqual(S.status(none, "phoneBackups"), { state: "todo", detail: "No phone backup in /home/u/Sync/mihon-backups yet. In Mihon or a Mihon-compatible app (TachiyomiSY, Komikku), turn on automatic backups (More → Settings → Data and storage) and share its autobackup folder with this folder. Then tap Create backup in the app, or wait for the automatic one. Setup checks again on its own." });
 
   const storage = finish(named, "phones", "phones 0\nnewest \nautobackup\n\n0\n");
   assert.deepEqual(S.status(storage, "phoneBackups"), { state: "todo", detail: "/home/u/Sync/mihon-backups looks like Mihon's storage folder: its phone backups are in the autobackup folder below. Set the sync folder to /home/u/Sync/mihon-backups/autobackup, or share only that folder. Setup checks again on its own." });
