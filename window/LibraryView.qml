@@ -395,6 +395,7 @@ Item {
         break
       case "library.group":
         store.set([Library.cycleGroup(prefs)])
+        reduce({ type: "tab", id: Model.ALL })
         break
       // The rows change with the trackers, so the cursor may be past them.
       case "library.optionsChoose":

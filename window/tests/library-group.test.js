@@ -92,6 +92,21 @@ test("titles only in hidden categories stay out of the source and status tabs, u
   assert.deepEqual(by(t, "MangaDex"), [1, 3, 6], "a title in a hidden and a shown category stays");
 });
 
+test("odd names and statuses neither vanish nor make bogus tabs, and ids hold across H and mode changes", () => {
+  const odd = [m(1, "A", "__proto__", "toString", []), m(2, "B", "constructor", "constructor", []), m(3, "C", "X", "ONGOING", [4])];
+  const vis = { manga: odd, categories: [] };
+  const src = L.tabs(vis, odd, "source");
+  assert.deepEqual(src.map((t) => t.name), ["All", "X", "__proto__", "constructor"].sort((a, b) => a === "All" ? -1 : b === "All" ? 1 : a.localeCompare(b)));
+  assert.ok(src.slice(1).every((t) => t.manga.length === 1));
+  const st = L.tabs(vis, odd, "status");
+  assert.deepEqual(st.map((t) => t.name), ["All", "Ongoing", "Unknown"]);
+  assert.deepEqual(by(st, "Unknown"), [1, 2]);
+  const hid = prefs({ libraryHiddenCategories: "[4]", [KEY]: "source" });
+  const idOf = (t, n) => t.find((x) => x.name === n).id;
+  assert.equal(idOf(tabsFor(hid, "", true), "MangaDex"), idOf(tabsFor(hid), "MangaDex"), "H does not renumber");
+  assert.notEqual(idOf(tabsFor({ ...hid, [KEY]: "source" }), "Comick"), idOf(tabsFor({ ...hid, [KEY]: "status" }, "", true), "Completed"));
+});
+
 test("the mode survives a reload of prefs, and a bad stored value falls back", () => {
   const stored = (v) => ({ metas: [{ scope: "global", key: "miharchy." + KEY, value: v }] });
   assert.equal(P.read(L.PREFS, stored("status"), P.defaults(L.PREFS))[KEY], "status");

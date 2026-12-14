@@ -214,7 +214,7 @@ var STATUS_NAMES = { ONGOING: "Ongoing", COMPLETED: "Completed", LICENSED: "Lice
 // list does not know, or none, is "Unknown". A source no longer installed
 // keeps the name Model.sourceLabel() gives it.
 function groupName(m, mode) {
-  return mode === "status" ? STATUS_NAMES[m.status] || "Unknown" : m.source || "Unknown"
+  return mode === "status" ? (Object.prototype.hasOwnProperty.call(STATUS_NAMES, m.status) ? STATUS_NAMES[m.status] : "Unknown") : String(m.source || "Unknown")
 }
 
 // The Library's tabs for a mode: Model.switcher()'s entries, { id, name,
@@ -222,20 +222,31 @@ function groupName(m, mode) {
 // hidden categories (unhidden()); found, the manga the search and filters
 // leave (apply()), is shown inside every tab. By source or by status the
 // tabs are All and one per name, sorted by name, each manga in one tab;
-// their ids count down from -2 in that order over all of connection's
-// manga, so a search that empties a tab does not renumber the others.
+// their ids are below -1 and come from the mode and the name, so neither a
+// search, H nor g moves a tab's id onto another tab.
+function tabId(mode, name, taken) {
+  var h = 7
+  var key = mode + ":" + name
+  for (var i = 0; i < key.length; i++) h = (Math.imul(h, 31) + key.charCodeAt(i)) | 0
+  var id = -2 - (Math.abs(h) % 1000000000)
+  while (taken[id]) id--
+  taken[id] = true
+  return id
+}
+
 function tabs(connection, found, mode) {
   if (mode !== "source" && mode !== "status") {
     return Model.switcher({ manga: found, categories: connection.categories })
   }
-  var names = {}
+  var names = Object.create(null)
   connection.manga.forEach(function(m) { names[groupName(m, mode)] = true })
   var order = Object.keys(names).sort(function(a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0 })
-  var visible = {}
+  var visible = Object.create(null)
   connection.manga.forEach(function(m) { visible[m.id] = true })
   var mine = found.filter(function(m) { return visible[m.id] === true })
-  return [{ id: Model.ALL, name: "All", manga: mine }].concat(order.map(function(name, i) {
-    return { id: -2 - i, name: name, manga: mine.filter(function(m) { return groupName(m, mode) === name }) }
+  var taken = Object.create(null)
+  return [{ id: Model.ALL, name: "All", manga: mine }].concat(order.map(function(name) {
+    return { id: tabId(mode, name, taken), name: name, manga: mine.filter(function(m) { return groupName(m, mode) === name }) }
   }))
 }
 
