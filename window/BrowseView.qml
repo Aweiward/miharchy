@@ -50,6 +50,14 @@ Item {
   readonly property var globalShown: global ? GlobalSearch.shown(global, globalOnlyResults) : null
   // A source's filters or settings (Widgets.panel) over the screen, or null.
   property var panel: null
+  // The saved searches list over a source, its cursor, a delete waiting
+  // for y, and a Save name being typed in the search field.
+  property bool savedOpen: false
+  property int savedCursor: 0
+  property bool savedConfirm: false
+  property bool saving: false
+  property string savedNote: ""
+  readonly property var savedList: Browse.savedFor(prefs, listing ? listing.source.id : "")
   // Each source's filter panel by source id, kept for the window's life
   // as Mihon keeps them for its browse screen; never stored.
   property var filterPanels: ({})
@@ -57,7 +65,7 @@ Item {
   property var panelEditPath: null
   readonly property var panelRows: panel ? Widgets.rows(panel.widgets, panel.open) : []
   // The command scope: the open panel, else the screen.
-  readonly property string scope: panel ? (panel.kind === "filters" ? "source-filters" : "source-settings") : languagesOpen ? "sources-languages" : screen
+  readonly property string scope: panel ? (panel.kind === "filters" ? "source-filters" : "source-settings") : languagesOpen ? "sources-languages" : savedOpen ? (savedConfirm ? "source-saved-confirm" : "source-saved") : screen
   // "" | "source" | "global" | "panel": a text field is open.
   property string editing: ""
   // Only the latest request of each kind may update its state.
@@ -78,11 +86,13 @@ Item {
     var s = screen === "source" && listing ? listing.source : sourceRows[sourceCursor]
     return s && s.configurable ? "S settings   " : ""
   }
-  readonly property var hint: (webviewNote ? webviewNote + "   " : "") + ({
+  readonly property var hint: (savedNote ? savedNote + "   " : "") + (webviewNote ? webviewNote + "   " : "") + ({
     sources: "j k move   enter open   / search all   " + (sourceRows[sourceCursor] && sourceRows[sourceCursor].pinned ? "p unpin   " : "p pin   ") + "l languages   " + settingsHint + webviewHint + "r refresh   tab extensions   ",
     extensions: "r refresh   tab sources   ",
-    source: "hjkl move   enter open   p popular   n latest   / search   F filter   " + settingsHint + webviewHint + "r retry   esc back   ",
+    source: "hjkl move   enter open   p popular   n latest   / search   F filter   s save   b saved   " + settingsHint + webviewHint + "r retry   esc back   ",
     global: "hjkl move   enter open   / search   " + (globalPinnedOnly ? "p every source   " : "p pinned only   ") + (globalOnlyResults ? "F every result   " : "F only results   ") + "r retry   esc back   ",
+    "source-saved": "j k move   enter run   x delete   esc close   ",
+    "source-saved-confirm": "delete " + (savedList[savedCursor] ? "\u201c" + savedList[savedCursor].name + "\u201d" : "it") + "?   y delete   n keep   ",
     "source-filters": "j k move   enter change   a apply   x reset   esc close   ",
     "source-settings": "j k move   enter change   esc close   ",
     "sources-languages": "j k move   enter show or hide   esc close   "
@@ -93,7 +103,11 @@ Item {
   signal openManga(int mangaId)
 
   // A note from Open in WebView belongs to the screen it ran on.
-  onScreenChanged: if (!webviewSource) webviewNote = ""
+  onScreenChanged: {
+    savedNote = ""
+    savedOpen = false
+    if (!webviewSource) webviewNote = ""
+  }
   onActiveChanged: if (active && screen === "sources" && src.state === "idle") loadSources()
   onConfigChanged: {
     if (editing) closeSearch()
@@ -251,6 +265,7 @@ Item {
   }
 
   function closeSearch() {
+    saving = false
     editing = ""
     editEnded()
   }
@@ -292,6 +307,28 @@ Item {
     panelSeq++
     panel = null
     if (stale) openListing(listing.mode, listing.query, listing.filters, listing.filterCount)
+  }
+
+  // Runs a saved search: the source's filters are read fresh, the saved
+  // values go back by name, and a filter the source dropped is skipped.
+  function runSaved(entry) {
+    var source = listing.source
+    var seq = ++panelSeq
+    var go = function(p) {
+      var back = Widgets.restoreFilters(p.widgets, entry.filters)
+      view.savedNote = back.missing ? Browse.skippedNote(back.missing) : ""
+      view.filterPanels[source.id] = Widgets.reducePanel(p, { type: "edit", widgets: back.widgets })
+      view.openListing("search", entry.query, Widgets.filterChanges(back.widgets), Widgets.changedCount(back.widgets))
+    }
+    var kept = filterPanels[source.id]
+    if (kept) return go(kept)
+    var fresh = Widgets.panel("filters", source)
+    send(Widgets.loadPayload(fresh), function(reply) {
+      if (seq !== view.panelSeq || !view.listing || view.listing.source.id !== source.id) return
+      fresh = Widgets.reducePanel(fresh, { type: "reply", reply: reply })
+      if (fresh.state === "ok") go(fresh)
+      else view.savedNote = "Could not read the source's filters."
+    })
   }
 
   function run(id) {
@@ -374,7 +411,63 @@ Item {
         grid.searchField.selectAll()
         grid.searchField.forceActiveFocus()
         break
+      case "source.save":
+        var fp = filterPanels[listing.source.id]
+        var saveQuery = listing.mode === "search" ? listing.query : ""
+        savedNote = ""
+        if (!saveQuery && !(listing.filterCount > 0 && fp)) {
+          savedNote = "Nothing to save: search or set filters first."
+          break
+        }
+        saving = true
+        editing = "source"
+        grid.searchField.text = Browse.savedName(saveQuery)
+        grid.searchField.selectAll()
+        grid.searchField.forceActiveFocus()
+        break
+      case "source.saved":
+        savedNote = ""
+        savedCursor = 0
+        savedConfirm = false
+        savedOpen = true
+        break
+      case "source.savedUp":
+      case "source.savedDown":
+        savedCursor = Commands.moveCursor(savedCursor, id === "source.savedUp" ? -1 : 1, savedList.length)
+        break
+      case "source.savedRun":
+        var entry = savedList[savedCursor]
+        if (!entry) break
+        savedOpen = false
+        runSaved(entry)
+        break
+      case "source.savedDelete":
+        if (savedList[savedCursor]) savedConfirm = true
+        break
+      case "source.savedYes":
+        store.set([Browse.deleteSearch(prefs, savedList[savedCursor])])
+        savedConfirm = false
+        savedCursor = Math.max(0, Math.min(savedCursor, savedList.length - 2))
+        break
+      case "source.savedNo":
+        savedConfirm = false
+        break
+      case "source.savedClose":
+        savedOpen = false
+        break
       case "source.commit":
+        if (saving) {
+          var name = grid.searchField.text.trim()
+          var sp = filterPanels[listing.source.id]
+          closeSearch()
+          store.set([Browse.saveSearch(prefs, {
+            source: listing.source.id,
+            name: name || Browse.savedName(listing.query),
+            query: listing.mode === "search" ? listing.query : "",
+            filters: listing.filterCount > 0 && sp ? Widgets.savedFilters(sp.widgets) : []
+          })])
+          break
+        }
         var q = grid.searchField.text.trim()
         closeSearch()
         // As Mihon: a search from a search keeps its filters; from
@@ -639,6 +732,7 @@ Item {
     listing: view.listing
     cursor: view.gridCursor
     editing: view.editing === "source"
+    prompt: view.saving ? "save as " : "search "
     notice: view.listing ? Browse.notice(view.listing, view.configPath, view.localFolder) : null
     onKey: function(event) { view.key(event) }
     onNearEnd: view.moreManga()
@@ -673,7 +767,23 @@ Item {
   // the panel.
   MouseArea {
     anchors.fill: parent
-    visible: view.panel !== null || view.languagesOpen
+    visible: view.panel !== null || view.languagesOpen || view.savedOpen
+  }
+
+  WidgetPanel {
+    anchors.top: parent.top
+    anchors.bottom: parent.bottom
+    anchors.right: parent.right
+    anchors.margins: view.theme.fontSize * 2
+    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 34)
+    visible: view.savedOpen
+    theme: view.theme
+    title: "Saved searches" + (view.listing ? " of " + view.listing.source.name : "")
+    rows: Browse.savedRows(view.savedList)
+    cursor: view.savedCursor
+    problem: view.savedList.length ? "" : "No saved search here. Press s on a search to save it."
+    onKey: function(event) { view.key(event) }
+    onPicked: function(index, twice) { view.point(function() { view.savedCursor = index }, twice) }
   }
 
   WidgetPanel {

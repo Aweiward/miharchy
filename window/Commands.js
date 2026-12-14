@@ -63,6 +63,14 @@ var commands = [
   { id: "extensions.refresh", title: "Refresh extensions", keys: ["r"], view: "extensions", hidden: true },
   { id: "sources.refresh", title: "Refresh sources", keys: ["r"], view: "sources", hidden: true },
   { id: "source.retry", title: "Load again", keys: ["r"], view: "source", hidden: true },
+  // The saved searches list and its delete confirm take Esc before window.quit.
+  { id: "source.savedUp", title: "Previous saved search", keys: ["k", "Up"], view: "source-saved", hidden: true },
+  { id: "source.savedDown", title: "Next saved search", keys: ["j", "Down"], view: "source-saved", hidden: true },
+  { id: "source.savedRun", title: "Run the saved search", keys: ["Enter"], view: "source-saved", hidden: true },
+  { id: "source.savedDelete", title: "Delete the saved search", keys: ["x"], view: "source-saved", hidden: true },
+  { id: "source.savedClose", title: "Close the saved searches", keys: ["Esc", "Backspace", "b"], view: "source-saved", hidden: true },
+  { id: "source.savedYes", title: "Delete it", keys: ["y"], view: "source-saved-confirm", hidden: true },
+  { id: "source.savedNo", title: "Keep it", keys: ["n", "Esc", "Backspace"], view: "source-saved-confirm", hidden: true },
   { id: "manga.refresh", title: "Refresh from the source", keys: ["r"], view: "manga", hidden: true },
   { id: "global.retry", title: "Search failed sources again", keys: ["r"], view: "global", hidden: true },
   { id: "migrate.retry", title: "Search failed again", keys: ["r"], view: ["migrate-search", "migrate-match"], hidden: true },
@@ -187,6 +195,9 @@ var commands = [
   { id: "source.open", title: "Open manga", keys: ["Enter"], view: "source", hidden: true },
   // F, as on the Library: f is fullscreen everywhere.
   { id: "source.filters", title: "Filter this source", keys: ["F"], view: "source", hidden: true },
+  // s saves the search showing; b opens the source's saved searches.
+  { id: "source.save", title: "Save this search", keys: ["s"], view: "source", hidden: true },
+  { id: "source.saved", title: "Saved searches", keys: ["b"], view: "source", hidden: true },
   { id: "source.settings", title: "Source settings", keys: ["S"], view: ["sources", "source"], hidden: true },
   // Logs in or passes a challenge by hand in miharchy-webview (#98).
   { id: "source.webview", title: "Open in WebView", keys: ["W"], view: ["sources", "source"], hidden: true },

@@ -65,7 +65,11 @@ var PREFS = [
   { key: "lastUsedSource", default: "" },
   { key: "enabledLanguages", default: "[\"all\",\"en\"]" },
   { key: "disabledSources", default: "[]" },
-  { key: "globalSearchHasResults", default: "off", options: ["off", "on"] }
+  { key: "globalSearchHasResults", default: "off", options: ["off", "on"] },
+  // Saved searches, a JSON list of { source, name, query, filters } for
+  // every source (filters: Widgets.savedFilters). Miharchy's own, never in
+  // the backup (ADR 0004); a Feed reads the same list.
+  { key: "savedSearches", default: "[]" }
 ]
 
 function idList(json) {
@@ -84,6 +88,61 @@ function pinned(prefs) {
 // The { key, value } that pins the source, or unpins a pinned one.
 function togglePin(prefs, id) {
   return { key: "pinnedSources", value: toggled(pinned(prefs), id) }
+}
+
+// Every stored item, valid or not, so a rewrite never drops one it cannot
+// read; [] when the stored text is not a JSON list.
+function savedRaw(prefs) {
+  try {
+    var list = JSON.parse(prefs.savedSearches || "[]")
+    return Array.isArray(list) ? list : []
+  } catch (err) {
+    return []
+  }
+}
+
+function savedValid(e) {
+  return !!e && typeof e.source === "string" && typeof e.name === "string" && typeof e.query === "string" && Array.isArray(e.filters)
+}
+
+function savedAll(prefs) {
+  return savedRaw(prefs).filter(savedValid)
+}
+
+function savedIs(e, entry) {
+  return savedValid(e) && e.source === entry.source && e.name === entry.name
+}
+
+function savedFor(prefs, sourceId) {
+  return savedAll(prefs).filter(function(e) { return e.source === sourceId })
+}
+
+// The name Save offers: the query text.
+function savedName(query) {
+  return query.trim() || "Filters"
+}
+
+// The { key, value } that saves the search; one with the same source and
+// name is replaced.
+function saveSearch(prefs, entry) {
+  var rest = savedRaw(prefs).filter(function(e) { return !savedIs(e, entry) })
+  return { key: "savedSearches", value: JSON.stringify(rest.concat([{ source: entry.source, name: entry.name, query: entry.query || "", filters: entry.filters || [] }])) }
+}
+
+function deleteSearch(prefs, entry) {
+  return { key: "savedSearches", value: JSON.stringify(savedRaw(prefs).filter(function(e) { return !savedIs(e, entry) })) }
+}
+
+// The list's rows, in WidgetPanel's shape.
+function savedRows(entries) {
+  return entries.map(function(e, i) {
+    var n = e.filters.length
+    return { path: [i], option: -1, depth: 0, kind: "text", label: e.name, mark: "", detail: (e.query ? "\u201c" + e.query + "\u201d" : "") + (e.query && n ? " + " : "") + (n ? n + (n === 1 ? " filter" : " filters") : ""), summary: "", enabled: true, key: String(i) }
+  })
+}
+
+function skippedNote(n) {
+  return n + (n === 1 ? " saved filter is" : " saved filters are") + " no longer in this source, skipped."
 }
 
 function languageName(lang) {
@@ -637,6 +696,12 @@ if (typeof module !== "undefined") {
     releaseOn: releaseOn,
     RELEASE_META: RELEASE_META,
     intervalPayload: intervalPayload,
+    savedFor: savedFor,
+    savedName: savedName,
+    saveSearch: saveSearch,
+    deleteSearch: deleteSearch,
+    savedRows: savedRows,
+    skippedNote: skippedNote,
     related: related,
     relatedPayload: relatedPayload,
     reduceRelated: reduceRelated,

@@ -14,6 +14,7 @@ Item {
   property var listing: null
   property int cursor: 0
   property bool editing: false
+  property string prompt: "search "
   property var notice: null
 
   readonly property alias searchField: field
@@ -104,7 +105,7 @@ Item {
       anchors.leftMargin: view.theme.fontSize * 2
       anchors.verticalCenter: parent.verticalCenter
       visible: view.editing
-      text: "search "
+      text: view.prompt
       color: view.theme.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSize
