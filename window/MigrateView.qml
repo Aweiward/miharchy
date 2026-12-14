@@ -57,6 +57,8 @@ Rectangle {
   // The searches' requests by group index, to abort.
   property var searchXhrs: []
   property var batchXhrs: []
+  // The compare panel's reads by key (Migrate.compare()); a new batch starts over.
+  property var cmp: ({})
 
   readonly property bool open: step !== ""
   readonly property var job: jobs.length ? jobs[0] : null
@@ -79,6 +81,9 @@ Rectangle {
     if (step === "done") return jobs.map(function(j) { return { left: j.old.title + "   to   " + j.target.title, right: j.result } })
     return []
   }
+
+  // The panel under the match list: the cursor's manga beside its chosen match.
+  readonly property var compared: step === "match" && batch ? Migrate.compare(cmp, batch, cursor) : null
 
   readonly property string heading: {
     if (step === "search" && old) return "Migrate " + old.title + " from " + old.source + ": pick its match"
@@ -106,7 +111,29 @@ Rectangle {
     searchXhrs = []
     batchXhrs = []
   }
-  onCursorChanged: list.positionViewAtIndex(cursor, ListView.Contain)
+  onCursorChanged: {
+    list.positionViewAtIndex(cursor, ListView.Contain)
+    loadCompare()
+  }
+  onBatchChanged: loadCompare()
+
+  // Reads what the compare panel shows for the cursor's row, once each.
+  // Display only: nothing here touches the batch.
+  function loadCompare() {
+    if (step !== "match" || !batch) return
+    var s = seq
+    Migrate.compareReads(cmp, batch, cursor).forEach(function(r) {
+      var started = Object.assign({}, view.cmp)
+      started[r.key] = null
+      view.cmp = started
+      send(r.payload, function(reply) {
+        if (s !== view.seq) return
+        var done = Object.assign({}, view.cmp)
+        done[r.key] = Migrate.compareFacts(reply, r.source)
+        view.cmp = done
+      })
+    })
+  }
 
   function send(payload, done) {
     return Session.send(config, payload, done)
@@ -235,6 +262,7 @@ Rectangle {
 
   function match(each) {
     seq++
+    cmp = ({})
     batch = Migrate.batch(each)
     cursor = 0
     step = "match"
@@ -531,7 +559,7 @@ Rectangle {
   ListView {
     id: list
     anchors.top: head.bottom
-    anchors.bottom: parent.bottom
+    anchors.bottom: compare.visible ? compare.top : parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
@@ -581,6 +609,77 @@ Rectangle {
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSmall
       }
+    }
+  }
+
+  // The cursor's manga next to its chosen match, and a flag when the match
+  // has fewer chapters.
+  Column {
+    id: compare
+    anchors.bottom: parent.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.margins: view.theme.fontSize * 2
+    spacing: view.theme.fontSize * 0.3
+    visible: view.compared !== null
+
+    Text {
+      textFormat: Text.PlainText
+      width: parent.width
+      elide: Text.ElideRight
+      text: !view.compared ? "" : view.compared.state === "loading" ? "Reading the match to compare" : view.compared.state === "failed" ? "The comparison could not be read. Choosing and skipping still work." : "Current entry   against   chosen match"
+      color: view.theme.muted
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSmall
+    }
+
+    Repeater {
+      model: view.compared ? view.compared.rows : []
+
+      Row {
+        id: line
+        required property var modelData
+        width: compare.width
+        spacing: view.theme.fontSize
+
+        Text {
+          textFormat: Text.PlainText
+          width: view.theme.fontSize * 12
+          text: line.modelData.label
+          color: view.theme.muted
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSize
+        }
+        Text {
+          textFormat: Text.PlainText
+          width: (line.width - view.theme.fontSize * 14) / 2
+          elide: Text.ElideRight
+          text: line.modelData.cur
+          color: view.theme.foreground
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSize
+        }
+        Text {
+          textFormat: Text.PlainText
+          width: (line.width - view.theme.fontSize * 14) / 2
+          elide: Text.ElideRight
+          text: line.modelData.next
+          color: view.theme.foreground
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSize
+        }
+      }
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      visible: !!view.compared && view.compared.state === "ok" && (view.compared.downgrade || view.compared.unknown)
+      width: parent.width
+      wrapMode: Text.Wrap
+      text: !view.compared ? "" : view.compared.downgrade ? "Fewer chapters than the current entry: " + view.compared.drop + " fewer." : "A chapter count is unknown, so the two cannot be compared."
+      color: !view.compared || !view.compared.downgrade ? view.theme.muted : view.theme.urgent
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSize
     }
   }
 

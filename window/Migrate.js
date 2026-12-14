@@ -2,6 +2,7 @@
 .import "Model.js" as Model
 .import "Browse.js" as Browse
 .import "GlobalSearch.js" as GlobalSearch
+.import "Library.js" as Library
 
 // Migrate: move a library manga to another source, as Mihon's
 // MigrateMangaUseCase does. The old manga is read from the server's
@@ -323,6 +324,68 @@ function matchStatus(b, index, configPath) {
   return GlobalSearch.status(g, configPath) + where
 }
 
+// A manga and its chapters (manga.get's or manga.refresh's reply) -> what
+// the compare panel shows. count and latest are null while unknown.
+function facts(manga, chapters, source) {
+  var count = Array.isArray(chapters) ? chapters.length : null
+  var top = count === null ? -1 : newest(chapters)
+  return { title: String(manga.title || ""), source: String(source || "") || "?", count: count, latest: top < 0 ? null : top, status: Library.groupName({ status: manga.status }, "status") }
+}
+
+// A match with fewer chapters than the current entry. An unknown count
+// never flags: the panel says it is unknown instead.
+function downgrade(cur, next) {
+  return typeof cur.count === "number" && typeof next.count === "number" && next.count < cur.count
+}
+
+// The compare panel's rows for batch row index. cmp holds the facts read so
+// far, by "get:<id>" (the current entry, from core's database) and
+// "refresh:<id>" (the match, from its source); a missing key is still
+// loading, and false is a failed read. null when the row has no match.
+function compare(cmp, b, index) {
+  var t = chosen(b, index)
+  if (!t) return null
+  var cur = cmp["get:" + b.manga[index].id]
+  var next = cmp["refresh:" + t.id]
+  if (cur === false || next === false) return { state: "failed", rows: [], downgrade: false }
+  if (!cur || !next) return { state: "loading", rows: [], downgrade: false }
+  var show = function(v) { return v === null || v === undefined ? "?" : String(v) }
+  var down = downgrade(cur, next)
+  return {
+    state: "ok",
+    downgrade: down,
+    unknown: cur.count === null || next.count === null,
+    drop: down ? cur.count - next.count : 0,
+    rows: [
+      { label: "Title", cur: cur.title, next: next.title },
+      { label: "Source", cur: cur.source, next: next.source },
+      { label: "Chapters", cur: show(cur.count), next: show(next.count) },
+      { label: "Latest chapter", cur: show(cur.latest), next: show(next.latest) },
+      { label: "Status", cur: cur.status, next: next.status }
+    ]
+  }
+}
+
+// The reads the compare panel still needs for batch row index, as
+// [{ key, payload, source }]; none for a row without a match or once
+// every read is in cmp (even a failed one, which false marks).
+function compareReads(cmp, b, index) {
+  var t = chosen(b, index)
+  if (!t) return []
+  var out = []
+  var curKey = "get:" + b.manga[index].id
+  var nextKey = "refresh:" + t.id
+  if (!(curKey in cmp)) out.push({ key: curKey, payload: { route: "manga.get", body: { id: b.manga[index].id } }, source: b.manga[index].sourceName })
+  if (!(nextKey in cmp)) out.push({ key: nextKey, payload: { route: "manga.refresh", body: { id: t.id } }, source: b.search.groups[index].source.name })
+  return out
+}
+
+// A compare read's reply -> its facts, or false.
+function compareFacts(reply, source) {
+  if (reply.state !== "ok" || !reply.data || !reply.data.manga) return false
+  return facts(reply.data.manga, reply.data.chapters || reply.data.manga.chapters, source)
+}
+
 // plan: the plan for one migration; total: the target's chapter count.
 function planText(p, total) {
   return "Marks " + p.read.length + " of " + total + " chapters read and " + p.bookmark.length + " bookmarked."
@@ -498,6 +561,11 @@ if (typeof module !== "undefined") {
     retry: retry,
     matchStatus: matchStatus,
     planText: planText,
+    facts: facts,
+    downgrade: downgrade,
+    compare: compare,
+    compareReads: compareReads,
+    compareFacts: compareFacts,
     jobs: jobs
   }
 }
