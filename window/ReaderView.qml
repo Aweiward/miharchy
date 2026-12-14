@@ -92,7 +92,7 @@ Rectangle {
   property var scans: ({})
   // Spreads, split pages, crops and levels, as the turn and the pager take
   // them.
-  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
+  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), shift: open && reader.shifted === true, split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
   // What the pager shows: Reader.spread(), null in the strip or while the
   // pages load.
   readonly property var shown: open && reader.state === "ok" && !inStrip ? Reader.spread(reader, layout, pageFit, { width: width, height: height }, zoom) : null
@@ -663,6 +663,11 @@ Rectangle {
     note = ""
     if (id === "reader.autoScroll") {
       autoSpeed = autoSpeed > 0 ? 0 : Number(values.autoScrollSpeed) || 1
+      return
+    }
+    // x does nothing outside two-page view, and leaves auto-scroll running.
+    if (id === "reader.shiftPairs") {
+      if (layout.dual) go({ type: "shift", layout: layout })
       return
     }
     if (autoSpeed > 0 && (id === "reader.zoomIn" || id === "reader.zoomOut")) {

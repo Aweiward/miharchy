@@ -780,3 +780,7 @@ test("on a manga, s moves onto the Related row, where h/l move, Enter opens and 
   assert.equal(C.dispatch(related, text("s")), "manga.relatedClose");
   assert.equal(C.dispatch(related, text("j")), null, "the chapters wait");
 });
+
+test("x shifts the reader's two-page pairs", () => {
+  assert.equal(C.dispatch({ view: "reader" }, C.keyEvent(0x58, "x", 0)), "reader.shiftPairs");
+});

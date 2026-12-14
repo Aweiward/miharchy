@@ -1106,3 +1106,39 @@ test("spreadStart is the first page of the spread holding a page", () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5].map((p) => R.spreadStart(p, 6, never, true)), [0, 1, 2, 2, 4, 4]);
   assert.equal(R.pairsAt(1, 6, never, true), false, "shifted: the page after the cover shows alone");
 });
+
+const shiftIn = (r, dual) => R.reduce(r, { type: "shift", layout: { dual, split: false, sizes: sized(r, []) } });
+
+test("the shift key moves the pairs by one page, again undoes it, and the page shown snaps to its spread", () => {
+  let r = loaded(12, 8);
+  const layout = (shift) => ({ dual: true, split: false, shift, sizes: sized(r, []) });
+  assert.deepEqual([1, 3, 5].map((p) => R.spreadAt(r, p, layout(false))), [2, 2, 2]);
+  r = turnIn(turnIn(turnIn(r, 1, layout(false)), 1, layout(false)), 1, layout(false));
+  assert.equal(r.page, 5, "0 | 1 2 | 3 4 | 5 6");
+  r = shiftIn(r, true);
+  assert.equal(r.shifted, true);
+  assert.equal(r.page, 4, "shifted: 0 | 1 | 2 3 | 4 5 | 6 7, and 5 is the second of 4 5");
+  assert.deepEqual([1, 2, 4].map((p) => R.spreadAt(r, p, layout(true))), [1, 2, 2]);
+  r = shiftIn(r, true);
+  assert.equal(r.shifted, false, "again undoes it");
+  assert.equal(r.page, 3, "4 is the second of 3 4");
+});
+
+test("the shift key does nothing outside two-page view, and not before the pages load", () => {
+  const r = loaded(12, 8);
+  assert.equal(shiftIn(r, false), r);
+  assert.equal(R.reduce(r, { type: "shift" }), r, "no layout");
+  const loading = R.open(5, chapters, 12, "paged-rtl");
+  assert.equal(shiftIn(loading, true), loading);
+});
+
+test("the shift lasts for the chapter and resets when the chapter changes", () => {
+  let r = shiftIn(loaded(12, 8), true);
+  assert.equal(r.shifted, true);
+  assert.equal(R.reduce(r, { type: "retry" }).shifted, true, "same chapter");
+  r = R.reduce(r, { type: "chapter", delta: 1 });
+  assert.equal(r.shifted, false, "the chapter after");
+  r = R.reduce(shiftIn(loaded(12, 8), true), { type: "chapter", delta: -1 });
+  assert.equal(r.shifted, false, "the chapter before");
+  assert.equal(R.indicator(shiftIn(loaded(12, 8), true), "screen", "60"), "1 / 8   right to left   fit screen   pairs shifted");
+});

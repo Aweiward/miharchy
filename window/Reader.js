@@ -835,7 +835,7 @@ function canQuit(s) {
 function indicator(r, fit, width, zoom, auto) {
   if (r.state !== "ok") return ""
   var shape = strip(r.mode) ? width + "%" : FIT_LABELS[fit] + (zoom > 1 ? "   zoom " + Math.round(zoom * 100) + "%" : "")
-  return (r.page + 1) + " / " + r.pages.length + "   " + MODE_LABELS[r.mode] + (shape ? "   " + shape : "") + (auto ? "   auto " + auto + "x" : "")
+  return (r.page + 1) + " / " + r.pages.length + "   " + MODE_LABELS[r.mode] + (shape ? "   " + shape : "") + (auto ? "   auto " + auto + "x" : "") + (r.shifted && !strip(r.mode) ? "   pairs shifted" : "")
 }
 
 if (typeof module !== "undefined") {
