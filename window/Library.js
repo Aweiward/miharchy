@@ -149,7 +149,7 @@ function hint(l, ctx) {
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
   return (l.error ? l.error + "   " : "") + (l.selected.length
     ? l.selected.length + " selected   v select   A all   I invert   R read   U unread   d download   X delete downloads   C categories   x remove   esc clear   "
-    : "enter open   space read   v select   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   ")
+    : "enter open   space read   v select   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   ")
 }
 
 // A manga is the shape Model.fromResponse() builds.
@@ -184,6 +184,60 @@ var TRACKER_FILTERS = "libraryFilterTrackers"
 // The hidden categories' ids, a JSON list in global meta. Core's database
 // and the backup know nothing of it (ADR 0004).
 var HIDDEN_CATEGORIES = "libraryHiddenCategories"
+
+// How the tabs group the library (g cycles them), kept in global meta as
+// miharchy.libraryGroup: by category as Mihon does, by source, or by
+// publishing status. Core's database and the backup know nothing of it
+// (ADR 0004).
+var GROUP = "libraryGroup"
+var GROUPS = [
+  { id: "categories", label: "" },
+  { id: "source", label: "by source" },
+  { id: "status", label: "by status" }
+]
+
+// The grouping after the stored one, wrapping; an unknown value counts as
+// categories.
+function cycleGroup(prefs) {
+  var i = Math.max(0, GROUPS.map(function(g) { return g.id }).indexOf(prefs[GROUP]))
+  return { key: GROUP, value: GROUPS[(i + 1) % GROUPS.length].id }
+}
+
+// The mode's name for the note under the tabs, "" for categories.
+function groupLabel(prefs) {
+  return (GROUPS.filter(function(g) { return g.id === prefs[GROUP] })[0] || GROUPS[0]).label
+}
+
+var STATUS_NAMES = { ONGOING: "Ongoing", COMPLETED: "Completed", LICENSED: "Licensed", PUBLISHING_FINISHED: "Publishing finished", CANCELLED: "Cancelled", ON_HIATUS: "On hiatus" }
+
+// The tab a manga sits in when grouped by source or by status; a status the
+// list does not know, or none, is "Unknown". A source no longer installed
+// keeps the name Model.sourceLabel() gives it.
+function groupName(m, mode) {
+  return mode === "status" ? STATUS_NAMES[m.status] || "Unknown" : m.source || "Unknown"
+}
+
+// The Library's tabs for a mode: Model.switcher()'s entries, { id, name,
+// manga }. connection ({ manga, categories }) is already without the
+// hidden categories (unhidden()); found, the manga the search and filters
+// leave (apply()), is shown inside every tab. By source or by status the
+// tabs are All and one per name, sorted by name, each manga in one tab;
+// their ids count down from -2 in that order over all of connection's
+// manga, so a search that empties a tab does not renumber the others.
+function tabs(connection, found, mode) {
+  if (mode !== "source" && mode !== "status") {
+    return Model.switcher({ manga: found, categories: connection.categories })
+  }
+  var names = {}
+  connection.manga.forEach(function(m) { names[groupName(m, mode)] = true })
+  var order = Object.keys(names).sort(function(a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : a < b ? -1 : a > b ? 1 : 0 })
+  var visible = {}
+  connection.manga.forEach(function(m) { visible[m.id] = true })
+  var mine = found.filter(function(m) { return visible[m.id] === true })
+  return [{ id: Model.ALL, name: "All", manga: mine }].concat(order.map(function(name, i) {
+    return { id: -2 - i, name: name, manga: mine.filter(function(m) { return groupName(m, mode) === name }) }
+  }))
+}
 
 // The mean of a manga's scores (Mihon's 10 points) from the logged-in
 // trackers, or -1 with none, as Mihon: an untracked manga sorts first
@@ -332,7 +386,8 @@ var PREFS = [
   { key: "libraryCoverSize", default: "medium", options: COVER_SIZES.map(function(s) { return s.id }) },
   { key: RANDOM_SEED, default: "0" },
   { key: TRACKER_FILTERS, default: "{}" },
-  { key: HIDDEN_CATEGORIES, default: "[]" }
+  { key: HIDDEN_CATEGORIES, default: "[]" },
+  { key: GROUP, default: "categories", options: GROUPS.map(function(g) { return g.id }) }
 ].concat(FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: STATES } }))
   .concat(TOGGLES.map(function(t) { return { key: t.key, default: "off", options: ["off", "on"] } }))
 
@@ -683,6 +738,7 @@ function narrowed(prefs, query) {
 function summary(prefs, query) {
   var parts = []
   var q = String(query || "").trim()
+  if (groupLabel(prefs)) parts.push(groupLabel(prefs))
   if (q) parts.push("/ " + q)
   var on = FILTERS.filter(function(f) { return prefs[filterKey(f)] !== "off" }).map(function(f) {
     return (prefs[filterKey(f)] === "exclude" ? "not " : "") + f.label.toLowerCase()
@@ -700,6 +756,12 @@ if (typeof module !== "undefined") {
     chapterNodes: chapterNodes,
     PREFS: PREFS,
     parseSearch: parseSearch,
+    GROUP: GROUP,
+    GROUPS: GROUPS,
+    cycleGroup: cycleGroup,
+    groupLabel: groupLabel,
+    groupName: groupName,
+    tabs: tabs,
     hiddenIds: hiddenIds,
     toggleHidden: toggleHidden,
     pruneHidden: pruneHidden,

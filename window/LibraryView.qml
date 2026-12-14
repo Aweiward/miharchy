@@ -72,7 +72,7 @@ Item {
   readonly property var hiddenIds: Library.hiddenIds(prefs)
   readonly property var staleHidden: connection.state === "ok" ? Library.pruneHidden(prefs, connection.categories) : null
   onStaleHiddenChanged: if (staleHidden) store.set([staleHidden])
-  readonly property var switcher: Model.switcher(Library.unhidden(Object.assign({}, connection, { manga: Library.apply(connection.manga, prefs, query) }), prefs, showHidden))
+  readonly property var switcher: Library.tabs(Library.unhidden(connection, prefs, showHidden), Library.apply(Library.unhidden(connection, prefs, showHidden).manga, prefs, query), prefs.libraryGroup)
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
   readonly property var shown: switcher[switcherIndex]
   readonly property int shownId: shown ? shown.id : Model.ALL
@@ -81,7 +81,8 @@ Item {
   property var sortSaves: ({})
   onConnectionChanged: if (connection.state === "ok") sortSaves = Library.pendingSorts(sortSaves, connection.categoryMeta)
   // prefs with the shown tab's own sort while sorts are per category.
-  readonly property var tabbed: Library.tabPrefs(prefs, shownId, sortSaves[shownId] || connection.categoryMeta[shownId])
+  // Only a category has a sort of its own: by source or status, the library's.
+  readonly property var tabbed: shownId < Model.ALL ? prefs : Library.tabPrefs(prefs, shownId, sortSaves[shownId] || connection.categoryMeta[shownId])
   // switcher and switcherIndex update one after the other.
   readonly property var manga: shown ? Library.sorted(shown.manga, tabbed) : []
   // The selection, or the cursor's manga with none, as on Updates.
@@ -365,6 +366,10 @@ Item {
       // All is the whole library, which skips excluded categories.
       case "library.update":
         if (!config) break
+        if (shown.id < Model.ALL) {
+          reduce({ type: "note", text: "Update from All or a category: g changes the grouping." })
+          break
+        }
         var all = shown.id === Model.ALL, name = shown.name
         check(all ? null : [shown.id], function(started) {
           view.reduce({ type: "note", text: started ? "Checking " + (all ? "the library" : name) + " for new chapters. Updates shows the progress." : "A check for new chapters is already running." })
@@ -388,9 +393,12 @@ Item {
       case "library.display":
         store.set([Library.toggleDisplay(prefs)])
         break
+      case "library.group":
+        store.set([Library.cycleGroup(prefs)])
+        break
       // The rows change with the trackers, so the cursor may be past them.
       case "library.optionsChoose":
-        if (optionRows[optionsCursor]) saveOption(Library.save(tabbed, optionRows[optionsCursor], shownId))
+        if (optionRows[optionsCursor]) saveOption(Library.save(shownId < Model.ALL ? Object.assign({}, tabbed, { libraryPerCategorySort: "off" }) : tabbed, optionRows[optionsCursor], shownId))
         break
       // From the palette: a manga of the shown tab, as searched and filtered.
       case "library.random":

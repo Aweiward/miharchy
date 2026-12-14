@@ -371,6 +371,8 @@ var commands = [
   { id: "library.options", title: "Sort and filter", keys: ["F"], view: "library", hidden: true },
   // Space, as a manga's Read the next unread chapter.
   { id: "library.continue", title: "Read the next unread chapter", keys: ["Space"], view: "library", hidden: true },
+  // g cycles how the tabs group the library: categories, source, status.
+  { id: "library.group", title: "Group the library by category, source or status", keys: ["g"], view: "library", hidden: true },
   { id: "library.showHidden", title: "Show or hide the hidden categories until the window closes", keys: ["H"], view: "library", hidden: true },
   // e opens the Feed (Feed.js): one strip per source and saved search.
   { id: "feed.open", title: "Feed", keys: ["e"], view: "library", hidden: true },
