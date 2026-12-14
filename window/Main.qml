@@ -573,7 +573,13 @@ Scope {
       extensionsView.run(id)
       return
     }
-    if (/^(browse|sources|source|global|panel)\./.test(id)) {
+    if (id === "feed.open") {
+      closeOverlays()
+      view = "browse"
+      browseView.openFeed()
+      return
+    }
+    if (/^(browse|sources|source|global|panel|feed)\./.test(id)) {
       browseView.run(id)
       return
     }

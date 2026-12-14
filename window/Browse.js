@@ -69,7 +69,9 @@ var PREFS = [
   // Saved searches, a JSON list of { source, name, query, filters } for
   // every source (filters: Widgets.savedFilters). Miharchy's own, never in
   // the backup (ADR 0004); a Feed reads the same list.
-  { key: "savedSearches", default: "[]" }
+  { key: "savedSearches", default: "[]" },
+  // The Feed's rows, a JSON list of { source, savedSearch } (Feed.js).
+  { key: "feed", default: "[]" }
 ]
 
 function idList(json) {

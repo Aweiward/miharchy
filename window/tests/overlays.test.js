@@ -141,7 +141,7 @@ test("the hint names the field that takes the keys", () => {
 // steps and migration steps come from their views, so they are inputs here.
 test("every overlay or screen scope in Commands.js is one the stack returns", () => {
   const views = ["library", "updates", "history", "settings", "browse", "setup", "check", "upcoming"];
-  const browse = ["sources", "extensions", "source", "global", "source-filters", "source-settings", "sources-languages", "source-saved", "source-saved-confirm"];
+  const browse = ["sources", "extensions", "source", "global", "feed", "feed-confirm", "source-filters", "source-settings", "sources-languages", "source-saved", "source-saved-confirm"];
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];
   const states = [

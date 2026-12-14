@@ -85,7 +85,21 @@ var commands = [
   // Asked after a mark read, as Mihon's snackbar; only y, n and Esc answer.
   { id: "trackAsk.yes", title: "Update the trackers", keys: ["y"], view: "track-ask", hidden: true },
   { id: "trackAsk.no", title: "Keep the trackers as they are", keys: ["n", "Esc"], view: "track-ask", hidden: true },
-  { id: "browse.back", title: "Back", keys: ["Esc", "Backspace"], view: ["source", "global"], hidden: true },
+  { id: "browse.back", title: "Back", keys: ["Esc", "Backspace"], view: ["source", "global", "feed"], hidden: true },
+  // The Feed: a delete waits for y, as a saved search does. Before
+  // window.quit, as the confirm takes Esc.
+  { id: "feed.left", title: "Previous result", keys: ["h"], view: "feed", hidden: true },
+  { id: "feed.right", title: "Next result", keys: ["l"], view: "feed", hidden: true },
+  { id: "feed.up", title: "Previous row", keys: ["k", "Up"], view: "feed", hidden: true },
+  { id: "feed.down", title: "Next row", keys: ["j", "Down"], view: "feed", hidden: true },
+  { id: "feed.manga", title: "Open manga", keys: ["Enter"], view: "feed", hidden: true },
+  { id: "feed.reload", title: "Reload every row", keys: ["r"], view: "feed", hidden: true },
+  { id: "feed.remove", title: "Remove the row", keys: ["x"], view: "feed", hidden: true },
+  { id: "feed.removeYes", title: "Remove it", keys: ["y"], view: "feed-confirm", hidden: true },
+  { id: "feed.removeNo", title: "Keep it", keys: ["n", "Esc", "Backspace"], view: "feed-confirm", hidden: true },
+  // a adds the source (Latest) or the selected saved search to the Feed.
+  { id: "feed.add", title: "Add the source to the Feed", keys: ["a"], view: ["sources", "source"], hidden: true },
+  { id: "feed.addSaved", title: "Add the saved search to the Feed", keys: ["a"], view: "source-saved", hidden: true },
   { id: "extension.back", title: "Back", keys: ["Esc", "Backspace"], view: "extension", hidden: true },
   // F and S close the panel they open, as F does on the Library.
   { id: "panel.closeFilters", title: "Close filters", keys: ["Esc", "Backspace", "F"], view: "source-filters", hidden: true },
@@ -354,6 +368,8 @@ var commands = [
   // Space, as a manga's Read the next unread chapter.
   { id: "library.continue", title: "Read the next unread chapter", keys: ["Space"], view: "library", hidden: true },
   { id: "library.showHidden", title: "Show or hide the hidden categories until the window closes", keys: ["H"], view: "library", hidden: true },
+  // e opens the Feed (Feed.js): one strip per source and saved search.
+  { id: "feed.open", title: "Feed", keys: ["e"], view: "library", hidden: true },
   { id: "library.display", title: "Switch between the cover grid and the list", keys: ["L"], view: "library", hidden: true },
   { id: "library.optionsUp", title: "Previous row", keys: ["k", "Up"], view: "library-options", hidden: true },
   { id: "library.optionsDown", title: "Next row", keys: ["j", "Down"], view: "library-options", hidden: true },

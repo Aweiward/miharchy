@@ -18,6 +18,8 @@ Item {
   // an empty list (GlobalSearch.empty).
   property string filters: ""
   property string empty: ""
+  // The Feed: no query field, a row's label in place of its source's name.
+  property bool feed: false
 
   readonly property alias searchField: field
 
@@ -40,7 +42,7 @@ Item {
       id: prompt
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
-      text: "search every source "
+      text: view.feed ? "feed" : "search every source "
       color: view.editing ? view.theme.accent : view.theme.muted
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSize
@@ -65,7 +67,7 @@ Item {
       anchors.left: prompt.right
       anchors.verticalCenter: parent.verticalCenter
       visible: !view.editing
-      text: view.search ? view.search.query : ""
+      text: view.search && !view.feed ? view.search.query : ""
       color: view.theme.foreground
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSize
@@ -120,7 +122,7 @@ Item {
           textFormat: Text.PlainText
           x: view.theme.fontSize * 0.5
           anchors.verticalCenter: parent.verticalCenter
-          text: group.modelData.source.name
+          text: group.modelData.label || group.modelData.source.name
           color: group.current ? view.theme.selectedText : view.theme.foreground
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.fontSize

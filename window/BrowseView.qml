@@ -7,6 +7,7 @@ import "Model.js" as Model
 import "Session.js" as Session
 import "Browse.js" as Browse
 import "GlobalSearch.js" as GlobalSearch
+import "Feed.js" as Feed
 import "Widgets.js" as Widgets
 
 // The Browse view past its extensions: the source list, a source's manga
@@ -27,7 +28,7 @@ Item {
   // Where the local source reads, for its empty how-to.
   property string localFolder: ""
 
-  // "sources" | "extensions" | "source" | "global"
+  // "sources" | "extensions" | "source" | "global" | "feed"
   property string screen: "sources"
   property var src: ({ state: "idle", message: "", sources: [] })
   property int sourceCursor: 0
@@ -55,6 +56,8 @@ Item {
   property bool savedOpen: false
   property int savedCursor: 0
   property bool savedConfirm: false
+  // A row delete waiting for y on the Feed.
+  property bool feedConfirm: false
   property bool saving: false
   property string savedNote: ""
   readonly property var savedList: Browse.savedFor(prefs, listing ? listing.source.id : "")
@@ -65,7 +68,7 @@ Item {
   property var panelEditPath: null
   readonly property var panelRows: panel ? Widgets.rows(panel.widgets, panel.open) : []
   // The command scope: the open panel, else the screen.
-  readonly property string scope: panel ? (panel.kind === "filters" ? "source-filters" : "source-settings") : languagesOpen ? "sources-languages" : savedOpen ? (savedConfirm ? "source-saved-confirm" : "source-saved") : screen
+  readonly property string scope: panel ? (panel.kind === "filters" ? "source-filters" : "source-settings") : languagesOpen ? "sources-languages" : savedOpen ? (savedConfirm ? "source-saved-confirm" : "source-saved") : screen === "feed" && feedConfirm ? "feed-confirm" : screen
   // "" | "source" | "global" | "panel": a text field is open.
   property string editing: ""
   // Only the latest request of each kind may update its state.
@@ -87,11 +90,13 @@ Item {
     return s && s.configurable ? "S settings   " : ""
   }
   readonly property var hint: (savedNote ? savedNote + "   " : "") + (webviewNote ? webviewNote + "   " : "") + ({
-    sources: "j k move   enter open   / search all   " + (sourceRows[sourceCursor] && sourceRows[sourceCursor].pinned ? "p unpin   " : "p pin   ") + "l languages   " + settingsHint + webviewHint + "r refresh   tab extensions   ",
+    sources: "j k move   enter open   / search all   a add to feed   " + (sourceRows[sourceCursor] && sourceRows[sourceCursor].pinned ? "p unpin   " : "p pin   ") + "l languages   " + settingsHint + webviewHint + "r refresh   tab extensions   ",
     extensions: "r refresh   tab sources   ",
-    source: "hjkl move   enter open   p popular   n latest   / search   F filter   s save   b saved   " + settingsHint + webviewHint + "r retry   esc back   ",
+    source: "hjkl move   enter open   p popular   n latest   / search   F filter   s save   b saved   a add to feed   " + settingsHint + webviewHint + "r retry   esc back   ",
     global: "hjkl move   enter open   / search   " + (globalPinnedOnly ? "p every source   " : "p pinned only   ") + (globalOnlyResults ? "F every result   " : "F only results   ") + "r retry   esc back   ",
-    "source-saved": "j k move   enter run   x delete   esc close   ",
+    feed: "hjkl move   enter open   r reload   x remove   esc back   ",
+    "feed-confirm": "remove " + (global && global.groups[globalCursor.row] ? "\u201c" + global.groups[globalCursor.row].label + "\u201d" : "the row") + " from the feed?   y remove   n keep   ",
+    "source-saved": "j k move   enter run   a add to feed   x delete   esc close   ",
     "source-saved-confirm": "delete " + (savedList[savedCursor] ? "\u201c" + savedList[savedCursor].name + "\u201d" : "it") + "?   y delete   n keep   ",
     "source-filters": "j k move   enter change   a apply   x reset   esc close   ",
     "source-settings": "j k move   enter change   esc close   ",
@@ -104,6 +109,7 @@ Item {
 
   // A note from Open in WebView belongs to the screen it ran on.
   onScreenChanged: {
+    feedConfirm = false
     savedNote = ""
     savedOpen = false
     if (!webviewSource) webviewNote = ""
@@ -196,6 +202,33 @@ Item {
     else loadSources(function() { if (view.screen === "global") view.startGlobal(query) })
   }
 
+  // The Feed: every row starts at once, through the global search's
+  // fan-out. Sources may not be loaded yet.
+  function startFeed() {
+    globalSeq++
+    feedConfirm = false
+    global = Feed.build(prefs, src.sources, Browse.enabled(src.sources, prefs, true))
+    globalCursor = { row: Math.min(globalCursor.row, Math.max(0, global.groups.length - 1)), col: 0 }
+    pumpGlobal()
+  }
+
+  function openFeed() {
+    if (editing) closeSearch()
+    panelSeq++
+    panel = null
+    languagesOpen = false
+    if (screen !== "feed") globalCursor = { row: 0, col: 0 }
+    screen = "feed"
+    if (src.state === "ok") startFeed()
+    else loadSources(function() { if (view.screen === "feed" && view.src.state === "ok") view.startFeed() })
+  }
+
+  function addToFeed(row) {
+    var r = Feed.add(prefs, row)
+    if (r.set) store.set([r.set])
+    savedNote = r.set ? "Added to the feed." : r.note
+  }
+
   function openListing(mode, query, filters, filterCount) {
     // Drops a page still due for the old listing.
     listingSeq++
@@ -229,12 +262,12 @@ Item {
     var seq = globalSeq
     var cfg = config
     GlobalSearch.due(global).forEach(function(i) {
-      var payload = GlobalSearch.payload(view.global.groups[i])
-      view.global = GlobalSearch.reduce(view.global, i, { type: "request", now: Date.now() })
+      var payload = Feed.payload(view.global.groups[i])
+      view.global = Feed.reduce(view.global, i, { type: "request", now: Date.now() })
       var attempt = view.global.groups[i].attempt
       view.globalXhrs[i] = send(payload, function(reply) {
         if (seq !== view.globalSeq) return
-        view.global = GlobalSearch.reduce(view.global, i, { type: "reply", attempt: attempt, reply: reply, config: cfg })
+        view.global = Feed.reduce(view.global, i, { type: "reply", attempt: attempt, reply: reply, config: cfg })
         view.pumpGlobal()
       })
     })
@@ -338,7 +371,7 @@ Item {
         if (screen === "sources") loadSources()
         break
       case "browse.back":
-        if (screen === "global") {
+        if (screen === "global" || screen === "feed") {
           globalSeq++
           global = null
           screen = "sources"
@@ -548,6 +581,34 @@ Item {
         var m = listing && listing.items[gridCursor]
         if (m) openManga(m.id)
         break
+      case "feed.add":
+        if (shownSource) addToFeed(Feed.entry(shownSource.id, null))
+        break
+      case "feed.addSaved":
+        if (savedList[savedCursor]) addToFeed(Feed.entry(savedList[savedCursor].source, savedList[savedCursor].name))
+        break
+      case "feed.left":
+      case "feed.right":
+      case "feed.up":
+      case "feed.down":
+        if (global) globalCursor = GlobalSearch.move(global, globalCursor, id === "feed.up" ? -1 : id === "feed.down" ? 1 : 0, id === "feed.left" ? -1 : id === "feed.right" ? 1 : 0)
+        break
+      case "feed.manga":
+        if (global && GlobalSearch.current(global, globalCursor)) openManga(GlobalSearch.current(global, globalCursor).id)
+        break
+      case "feed.reload":
+        startFeed()
+        break
+      case "feed.remove":
+        if (global && global.groups[globalCursor.row]) feedConfirm = true
+        break
+      case "feed.removeYes":
+        if (global && global.groups[globalCursor.row]) store.set([Feed.remove(prefs, global.groups[globalCursor.row].entry)])
+        startFeed()
+        break
+      case "feed.removeNo":
+        feedConfirm = false
+        break
       case "global.search":
         screen = "global"
         editing = "global"
@@ -749,15 +810,16 @@ Item {
   GlobalSearchView {
     id: globalView
     anchors.fill: parent
-    visible: view.screen === "global"
+    visible: view.screen === "global" || view.screen === "feed"
+    feed: view.screen === "feed"
     theme: view.theme
     config: view.config
-    search: view.globalShown
+    search: view.screen === "feed" ? view.global : view.globalShown
     cursor: view.globalCursor
     editing: view.editing === "global"
     configPath: view.configPath
     filters: GlobalSearch.filterLabel(view.globalPinnedOnly, view.globalOnlyResults)
-    empty: view.global ? GlobalSearch.empty(view.global, view.globalShown, view.globalPinnedOnly) : ""
+    empty: view.screen === "feed" ? (view.global ? (view.global.groups.length ? "" : "The feed is empty. Press a on a source or a saved search to add a row.") : view.src.state === "ok" || view.src.state === "loading" ? "Loading" : view.src.message || view.src.state) : view.global ? GlobalSearch.empty(view.global, view.globalShown, view.globalPinnedOnly) : ""
     onKey: function(event) { view.key(event) }
     onPicked: function(row, col, twice) { view.point(function() { view.globalCursor = { row: row, col: Math.max(0, col) } }, twice) }
   }

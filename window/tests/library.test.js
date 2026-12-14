@@ -341,7 +341,7 @@ test("the scope: the categories screen, then a remove armed, the categories pane
 
 test("the hint follows the screen, the panels, the note, an arm, the error and the selection", () => {
   const ctx = (extra) => ({ categoriesHint: "CAT", targets: 2, prefs: prefs(), tabs: true, ...extra });
-  const tail = "u update   c categories   D queue   s sync   ";
+  const tail = "u update   c categories   e feed   D queue   s sync   ";
   const cases = [
     [state({ screen: "categories", pickIds: [1] }), ctx(), "CAT"],
     [state({ pickIds: [1], options: true }), ctx(), "j k move   enter in or out   esc close   "],
