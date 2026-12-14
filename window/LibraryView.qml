@@ -125,6 +125,8 @@ Item {
   // u: a check for new chapters of categories (null for all); Main.qml
   // calls done(started) with whether it began, a bool.
   signal check(var categories, var done)
+  // M: the batch migration opens on Library.migrationList().
+  signal migrate(var list)
   // Esc with no selection and no search.
   signal quit()
 
@@ -411,6 +413,14 @@ Item {
         break
       case "library.select":
         if (manga[cursor]) reduce({ type: "select", id: manga[cursor].id })
+        break
+      case "library.rangeSelect":
+        reduce({ type: "range", manga: manga, cursor: cursor })
+        break
+      case "library.migrate":
+        const list = config ? Library.migrationList(manga, selected) : []
+        if (list.length) migrate(list)
+        else reduce({ type: "note", text: "Nothing selected. v selects a manga, V a range, then M migrates them." })
         break
       case "library.selectAll":
         reduce({ type: "selectAll", manga: manga })

@@ -50,6 +50,7 @@ function copy(l, changes) {
 //   "key"          { id }: any key, even one no command takes, clears the
 //                  note; all but x and X also clear the arm and the error
 //   "select"       { id }: v on a manga; "selectAll" and "invert" { manga }
+//   "range"        { manga, cursor }: V extends the selection to the cursor
 //   "deselect"     an action ended the selection, as in Mihon
 //   "escape"       Esc: the selection goes first, then the search
 //                  (escapes() says whether either is there)
@@ -93,6 +94,8 @@ function reduce(l, event) {
       return l.armed === "" && l.error === "" && l.note === "" ? l : copy(l, { armed: "", error: "", note: "" })
     case "select":
       return copy(l, { selected: Updates.toggle(l.selected, event.id) })
+    case "range":
+      return copy(l, { selected: rangeSelect(l.selected, event.manga, event.cursor) })
     case "selectAll":
       return copy(l, { selected: event.manga.map(function(m) { return m.id }) })
     case "invert":
@@ -116,6 +119,31 @@ function reduce(l, event) {
       return copy(l, { pickIds: [], selected: [] })
   }
   return l
+}
+
+// V: the selection plus every manga from the last one selected to the
+// cursor, in manga (the shown tab as searched, filtered and sorted), the
+// cursor's last so a second V goes on from there. With nothing selected the
+// cursor's manga starts it.
+function rangeSelect(selected, manga, cursor) {
+  if (!manga[cursor]) return selected
+  var shown = function(id) { return manga.some(function(m) { return m.id === id }) }
+  // Only manga the tab shows stay: one it hides never rides along, and
+  // never serves as the anchor.
+  var kept = selected.filter(shown)
+  var from = kept.length ? manga.findIndex(function(m) { return m.id === kept[kept.length - 1] }) : cursor
+  var step = from <= cursor ? 1 : -1
+  var ids = []
+  for (var i = from; i !== cursor + step; i += step) ids.push(manga[i].id)
+  return kept.filter(function(id) { return ids.indexOf(id) === -1 }).concat(ids)
+}
+
+// M: the selected manga of manga (so never one the tab hides) as the batch
+// migration takes them, in tab order.
+function migrationList(manga, selected) {
+  return manga.filter(function(m) { return selected.indexOf(m.id) !== -1 }).map(function(m) {
+    return { id: m.id, title: m.title, sourceId: m.sourceId, sourceName: m.sourceName, stalled: false }
+  })
 }
 
 // Whether a second x or X acts: the arm is already that kind.
@@ -148,8 +176,8 @@ function hint(l, ctx) {
   if (l.armed === "remove") return "x again to remove " + count(ctx.targets) + " from the library   d also delete the downloads   esc keep   "
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
   return (l.error ? l.error + "   " : "") + (l.selected.length
-    ? l.selected.length + " selected   v select   A all   I invert   R read   U unread   d download   X delete downloads   C categories   x remove   esc clear   "
-    : "enter open   space read   v select   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   ")
+    ? l.selected.length + " selected   v select   V range   A all   I invert   R read   U unread   d download   X delete downloads   C categories   M migrate   x remove   esc clear   "
+    : "enter open   space read   v select   V range   M migrate   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   ")
 }
 
 // A manga is the shape Model.fromResponse() builds.
@@ -780,6 +808,8 @@ if (typeof module !== "undefined") {
     searchTest: searchTest,
     initial: initial,
     reduce: reduce,
+    rangeSelect: rangeSelect,
+    migrationList: migrationList,
     acts: acts,
     escapes: escapes,
     scope: scope,

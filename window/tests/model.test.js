@@ -72,10 +72,11 @@ test("a library manga carries what search, filters and sort read; LongString tim
     { id: 8, title: "Bare", sourceId: "9", source: null }
   ] }, metas: { nodes: [{ value: JSON.stringify({ 9: "Asura Scans" }) }] } } };
   const [full, bare] = M.reduce(M.initial(), respond(200, body)).manga;
-  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, coverFile: "", categories: [], source: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
+  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, coverFile: "", categories: [], source: "MangaDex (EN)", sourceId: "1", sourceName: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
     total: 10, read: 7, downloads: 2, bookmarks: 1, tracks: 2, trackers: [{ id: 2, score: 7.5 }], lastRead: 1700000500, latestUpload: 1690000000000, lastUpdate: 1700000100, added: 1700000000 });
   assert.deepEqual([bare.read, bare.lastRead, bare.added, bare.genre, bare.status, bare.trackers], [0, 0, 0, [], "", []]);
   assert.equal(bare.source, "Asura Scans (not installed)", "a missing source takes its name from the sync's meta");
+  assert.deepEqual([bare.sourceId, bare.sourceName], ["9", "Asura Scans"], "a batch migration searches by the source's own name");
 });
 
 test("sourceLabel names the installed source, a known missing one, or the id", () => {

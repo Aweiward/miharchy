@@ -356,6 +356,8 @@ var commands = [
   // checks for new chapters.
   { id: "library.remove", title: "Remove from library", keys: ["x"], view: ["library", "library-remove"], hidden: true },
   { id: "library.select", title: "Select or deselect the manga", keys: ["v"], view: "library", hidden: true },
+  { id: "library.rangeSelect", title: "Select from the last selected manga to the cursor", keys: ["V"], view: "library", hidden: true },
+  { id: "library.migrate", title: "Migrate the selected manga", keys: ["M"], view: "library", hidden: true },
   { id: "library.selectAll", title: "Select every manga in the category", keys: ["A"], view: "library", hidden: true },
   { id: "library.invert", title: "Invert the selection", keys: ["I"], view: "library", hidden: true },
   { id: "library.markRead", title: "Mark every chapter read", keys: ["R"], view: "library", hidden: true },

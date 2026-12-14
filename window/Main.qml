@@ -917,6 +917,7 @@ Scope {
           onRead: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloadMenu: function(set) { nextChapters.openFor(set) }
+          onMigrate: function(list) { migrateView.startList(list) }
           onCheck: function(categories, done) { done(updatesView.check(categories)) }
           onQuit: root.run("window.quit")
         }

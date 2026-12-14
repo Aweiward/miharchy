@@ -640,7 +640,8 @@ test("M on a manga migrates it; M on the sources screen or the palette migrates 
   assert.equal(C.dispatch(screen("manga"), text("m")), null);
   assert.equal(C.dispatch(screen("sources"), text("M")), "migrate.batch");
   assert.ok(C.paletteRows("migrate").some((c) => c.id === "migrate.batch"));
-  assert.equal(C.dispatch(screen("library"), text("M")), null);
+  assert.equal(C.dispatch(screen("library"), text("M")), "library.migrate");
+  assert.equal(C.dispatch(screen("library"), text("V")), "library.rangeSelect");
 });
 
 test("every migration step takes Esc as back, never quit, even while it runs", () => {
