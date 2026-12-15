@@ -70,14 +70,18 @@ Rectangle {
     function scan(url, file, bg) {
       if (queue.some(function(q) { return q.url === url })) return
       queue = queue.concat([{ url: url, file: file, bg: bg, at: Date.now() }])
-      if (available) loadImage(file)
+      if (available) start(queue[queue.length - 1])
     }
-    onAvailableChanged: if (available) queue.forEach(function(q) { probe.loadImage(q.file) })
+    function start(q) {
+      q.at = Date.now()
+      loadImage(q.file)
+    }
+    onAvailableChanged: if (available) queue.forEach(function(q) { probe.start(q) })
     onImageLoaded: done()
     // A file that never answers fails after 5 s, to the theme's accent.
     Timer {
       interval: 1000
-      running: probe.queue.length > 0
+      running: probe.available && probe.queue.length > 0
       repeat: true
       onTriggered: probe.done()
     }
@@ -94,7 +98,9 @@ Rectangle {
           color = ""
         }
         unloadImage(q.file)
-        view.accentIn(q.url, color)
+        // Read against an old background: the theme changed meanwhile, so read it again.
+        if (q.bg === view.themeBg) view.accentIn(q.url, color)
+        else Qt.callLater(view.accentWant)
         return false
       })
     }

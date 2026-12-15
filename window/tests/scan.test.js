@@ -234,3 +234,13 @@ test("the most vivid share wins over a bigger dull one, and a transparent cover 
   assert.equal(S.accent(clear, 40, 60, DARK_BG), "");
   assert.equal(pick(() => [220, 60, 60], "not a color"), "");
 });
+
+test("a mid-tone background takes the darker side, where contrast is reachable", () => {
+  const a = pick(() => [130, 30, 30], "#999999");
+  assert.ok(S.contrast(a, "#999999") >= 4.5, a);
+});
+
+test("a small vivid speck does not hide the cover's real color", () => {
+  const data = cover(100, 100, (x, y) => y < 4 ? [255, 0, 0] : x < 30 ? [140, 60, 60] : [128, 128, 128]);
+  assert.match(S.accent(data, 100, 100, DARK_BG), /^#[0-9a-f]{6}$/);
+});

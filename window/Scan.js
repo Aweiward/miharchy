@@ -273,11 +273,12 @@ function accent(data, width, height, background) {
     bin.w += w; bin.n++
     bin.r += data[i] * w; bin.g += data[i + 1] * w; bin.b += data[i + 2] * w
   }
-  var best = bins.reduce(function(a, b) { return b.w > a.w ? b : a })
-  if (!total || best.n < total * MIN_SHARE) return ""
+  // Only a hue with a real share competes, whatever a small vivid speck weighs.
+  var best = bins.reduce(function(a, b) { return b.n >= total * MIN_SHARE && (!a || b.w > a.w) ? b : a }, null)
+  if (!total || !best) return ""
   var mean = hsl(best.r / best.w, best.g / best.w, best.b / best.w)
-  // Toward the side the background is not on.
-  var step = relLuminance(bg) < 0.4 ? 0.02 : -0.02
+  // Toward the side the background is not on: 0.179 is where black and white contrast equally.
+  var step = relLuminance(bg) < 0.179 ? 0.02 : -0.02
   for (var d = 0; d <= MAX_SHIFT; d += 0.02) {
     var l = mean.l + Math.sign(step) * d
     if (l < 0.05 || l > 0.95) break
