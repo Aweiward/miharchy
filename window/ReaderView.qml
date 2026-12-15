@@ -263,6 +263,12 @@ Rectangle {
     if (scanner.available) scanner.loadImage(file, Qt.size(256, 256))
   }
 
+  function scanEdge(url, file) {
+    if (url in edges || scanQueue.some(function(q) { return q.url === url })) return
+    scanQueue = scanQueue.concat([{ url: url, file: file, at: Date.now(), edgeOnly: true }])
+    if (scanner.available) scanner.loadImage(file, Qt.size(256, 256))
+  }
+
   function scanned() {
     scanQueue = scanQueue.filter(function(q) {
       if (!scanner.isImageLoaded(q.file) && !scanner.isImageError(q.file) && Date.now() - q.at < 5000) return true
@@ -280,14 +286,24 @@ Rectangle {
     try {
       if (scanner.isImageLoaded(q.file)) {
         var small = scanner.getContext("2d").createImageData(q.file)
-        result = Scan.analyze(small.data, small.width, small.height)
+        result = q.edgeOnly ? { background: Scan.background(small.data, small.width, small.height) } : Scan.analyze(small.data, small.width, small.height)
       }
     } catch (e) {
       result = { failed: true }
     }
     scanner.unloadImage(q.file)
+    if (q.edgeOnly) {
+      edgeIn(q.url, result.background || "")
+      return
+    }
     result.ms = Date.now() - q.at
     scanIn(q.url, result)
+  }
+
+  function edgeIn(url, color) {
+    var add = {}
+    add[url] = color
+    edges = Object.assign({}, edges, add)
   }
 
   function scanIn(url, result) {
@@ -331,7 +347,10 @@ Rectangle {
   visible: open
   // Smart background: the shown page's edge color once it is analyzed, else
   // the theme's. The analysis is per page, so nothing runs per frame.
-  readonly property string pickedBackground: smarting && reader && reader.pages ? (scans[reader.pages[reader.page]] || {}).background || "" : ""
+  // The native surface's own scans carry no edge color, so while it draws,
+  // edgeProbe reads the shown page's into edges, by URL.
+  property var edges: ({})
+  readonly property string pickedBackground: smarting && reader && reader.pages ? (scans[reader.pages[reader.page]] || {}).background || edges[reader.pages[reader.page]] || "" : ""
   color: Reader.background(values.readerTheme, theme.background, pickedBackground)
 
   // The chapter ids belong to the old server, so nothing saves.
@@ -455,6 +474,20 @@ Rectangle {
       if (view.preloaded.id !== id || reply.state !== "ok") return
       view.preloaded = { id: id, reply: reply, config: cfg, page: Reader.preloadedPage(view.reader, reply, cfg) }
     })
+  }
+
+  // Smart background while the native surface draws: the shown page, once,
+  // for the edge color. Nothing loads when the setting is off or the QML
+  // images draw (they scan the page themselves).
+  ServerImage {
+    id: edgeProbe
+    visible: false
+    config: view.config
+    url: view.nativeChapter && view.smarting && view.reader && view.reader.pages ? view.reader.pages[view.reader.page] || "" : ""
+    hold: true
+    keepIdle: false
+    readonly property bool wants: fileUrl !== "" && !(loadedUrl in view.edges)
+    onWantsChanged: if (wants) view.scanEdge(loadedUrl, fileUrl)
   }
 
   ServerImage {
