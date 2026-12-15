@@ -102,15 +102,17 @@ function effect(l) {
 // gradient): the eight points must agree, or this gives "" and the reader
 // keeps the theme background. A transparent edge gives "" too.
 var EDGE_X = 0.0275
+// The thumbnail's shortest side: a webtoon page is about 20 px wide in it.
+var MIN_SIDE = 8
 var DARK = 40
 var CLOSE = 30
 var WHITE_SUM = 740
 
 // data: RGBA bytes of width x height. -> "#rrggbb", or "" for the theme.
 function background(data, width, height) {
-  if (width < 50 || height < 50) return ""
+  if (width < MIN_SIDE || height < MIN_SIDE) return ""
   var left = Math.floor(width * EDGE_X)
-  var right = width - left
+  var right = width - 1 - left
   var top = 1
   var bot = height - 2
   var midX = Math.floor(width / 2)

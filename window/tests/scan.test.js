@@ -163,6 +163,14 @@ test("smart background: edges that disagree, or a page too small to read, keep t
   assert.equal(S.background(rgb(100, 140, (x, y) => x < 3 && y > 100 ? [250, 250, 250] : [5, 5, 5]), 100, 140), "", "one light corner");
   const clear = new Uint8ClampedArray(100 * 140 * 4);
   assert.equal(S.background(clear, 100, 140), "", "a transparent edge");
-  assert.equal(S.background(rgb(40, 40, () => [0, 0, 0]), 40, 40), "");
+  assert.equal(S.background(rgb(4, 4, () => [0, 0, 0]), 4, 4), "");
   assert.equal(S.analyze(rgb(100, 140, () => [255, 255, 255]), 100, 140).background, "#ffffff", "analyze carries it, once per page");
+});
+
+test("smart background: a webtoon page, 20 px wide in the thumbnail, white margins and art between", () => {
+  const w = 20, h = 256;
+  const strip = rgb(w, h, (x, y) => x < 2 || x > 17 ? [255, 255, 255] : [30 + y % 90, 80, 200]);
+  assert.equal(S.background(strip, w, h), "#ffffff");
+  const dark = rgb(w, h, (x, y) => x < 2 || x > 17 ? [8, 8, 8] : [30 + y % 90, 80, 200]);
+  assert.equal(S.background(dark, w, h), "#080808");
 });
