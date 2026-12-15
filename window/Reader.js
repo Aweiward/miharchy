@@ -420,9 +420,10 @@ function pickOf(scan, edge, kind, failed) {
 
 // The color the reader draws: the new pick, or the last one while a page's is
 // pending (undefined), so a scroll or a chapter turn does not flash the
-// theme. fresh: the reader just opened or closed, which holds nothing.
+// theme. fresh: the reader just opened or closed: the last reader's color is
+// dropped, and a pick already known for the page shown is kept.
 function holdPick(held, raw, fresh) {
-  if (fresh) return ""
+  if (fresh) return raw === undefined ? "" : raw
   return raw === undefined ? held : raw
 }
 

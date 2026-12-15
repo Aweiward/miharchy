@@ -1192,6 +1192,8 @@ test("C: the held pick bridges pending pages and chapters, and a failed page or 
   assert.equal(R.holdPick("#ffffff", "#0c0c10", false), "#0c0c10", "a new pick replaces it");
   assert.equal(R.holdPick("#ffffff", "", false), "", "a known theme pick replaces it");
   assert.equal(R.holdPick("#ffffff", undefined, true), "", "the reader opened or closed: nothing is held");
+  assert.equal(R.holdPick("#ffffff", "#0c0c10", true), "#0c0c10", "opening on a page whose color is known: it shows at once, not the theme");
+  assert.equal(R.holdPick("#0c0c10", "#0c0c10", true), "#0c0c10", "reopening with an unchanged pick keeps it");
   assert.equal(R.pickOf(undefined, undefined, "background", true), "", "a page that failed to load shows the theme");
   assert.equal(R.pickOf(undefined, undefined, "background", false), undefined, "an unread page is pending");
 });
