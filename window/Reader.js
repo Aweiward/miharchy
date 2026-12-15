@@ -394,6 +394,38 @@ function scanDue(scans, url) {
   return !(url in scans) || scans[url].failed === true
 }
 
+// Smart background's edge probe (native surface), as pure steps. Queue the
+// page whose file just arrived: url and file come as a pair from the one
+// ServerImage load, so a color is stored under the page it was read from. A
+// page already queued or already known, or one with no file yet, adds nothing.
+function edgeQueued(queue, edges, url, file) {
+  if (!url || !file || url in edges || queue.some(function(q) { return q.url === url })) return queue
+  return queue.concat([{ url: url, file: file, at: Date.now(), edgeOnly: true }])
+}
+
+// The page URL the probe loads: none while the page has a color.
+function edgeLoad(edges, url) {
+  return url && !(url in edges) ? url : ""
+}
+
+// One page's pick for kind ("background" or "sideBackground"): a color, ""
+// for the theme, or undefined while it is not read. A page that failed to
+// load, or whose scan failed, has none: the theme shows. scan: the page's
+// scan, edge: the probe's answer, failed: the page failed to load.
+function pickOf(scan, edge, kind, failed) {
+  if (failed || (scan && scan.failed)) return ""
+  if (scan && scan[kind] !== undefined) return scan[kind]
+  return edge ? edge[kind] : undefined
+}
+
+// The color the reader draws: the new pick, or the last one while a page's is
+// pending (undefined), so a scroll or a chapter turn does not flash the
+// theme. fresh: the reader just opened or closed, which holds nothing.
+function holdPick(held, raw, fresh) {
+  if (fresh) return ""
+  return raw === undefined ? held : raw
+}
+
 function sizeOf(r, page, layout) {
   return (layout && layout.sizes && layout.sizes[r.pages[page]]) || { width: 0, height: 0 }
 }
@@ -906,6 +938,10 @@ if (typeof module !== "undefined") {
     place: place,
     alone: alone,
     scanDue: scanDue,
+    edgeQueued: edgeQueued,
+    edgeLoad: edgeLoad,
+    pickOf: pickOf,
+    holdPick: holdPick,
     background: background,
     settingRow: settingRow,
     panelRows: panelRows,

@@ -264,8 +264,9 @@ Rectangle {
   }
 
   function scanEdge(url, file) {
-    if (url in edges || scanQueue.some(function(q) { return q.url === url })) return
-    scanQueue = scanQueue.concat([{ url: url, file: file, at: Date.now(), edgeOnly: true }])
+    var queued = Reader.edgeQueued(scanQueue, edges, url, file)
+    if (queued === scanQueue) return
+    scanQueue = queued
     if (scanner.available) scanner.loadImage(file, Qt.size(256, 256))
   }
 
@@ -353,16 +354,17 @@ Rectangle {
   // A page's pick is undefined until read. The strip reads only the side
   // columns. pickedBackground keeps the last known pick through that wait, so
   // scrolling to the next page does not flash the theme.
-  function pickOf(url) {
-    var kind = inStrip ? "sideBackground" : "background"
-    var scan = scans[url]
-    if (scan && scan[kind] !== undefined) return scan[kind]
-    var edge = edges[url]
-    return edge ? edge[kind] : undefined
+  function pickOf(page) {
+    var url = reader.pages[page]
+    var image = nativeChapter ? null : shownImage()
+    var failed = nativeChapter ? page in nativeFailed : image !== null && image.failed
+    return Reader.pickOf(scans[url], edges[url], inStrip ? "sideBackground" : "background", failed)
   }
-  readonly property var rawPick: !smarting ? "" : reader && reader.pages ? pickOf(reader.pages[reader.page]) : undefined
+  readonly property var rawPick: !smarting ? "" : reader && reader.pages ? pickOf(reader.page) : undefined
   property string pickedBackground: ""
-  onRawPickChanged: if (rawPick !== undefined) pickedBackground = rawPick
+  onRawPickChanged: pickedBackground = Reader.holdPick(pickedBackground, rawPick, false)
+  // Opening or closing the reader holds nothing from the last one.
+  onOpenChanged: pickedBackground = Reader.holdPick("", rawPick, true)
   color: Reader.background(values.readerTheme, theme.background, pickedBackground)
 
   // The chapter ids belong to the old server, so nothing saves.
@@ -495,11 +497,13 @@ Rectangle {
     id: edgeProbe
     visible: false
     config: view.config
-    url: view.nativeChapter && view.smarting && view.reader && view.reader.pages ? view.reader.pages[view.reader.page] || "" : ""
+    url: view.nativeChapter && view.smarting && view.reader && view.reader.pages ? Reader.edgeLoad(view.edges, view.reader.pages[view.reader.page] || "") : ""
     hold: true
     keepIdle: false
-    readonly property bool wants: fileUrl !== "" && !(loadedUrl in view.edges)
-    onWantsChanged: if (wants) view.scanEdge(loadedUrl, fileUrl)
+    // ServerImage.load sets loadedUrl, then show() sets fileUrl: the two
+    // pair up when fileUrl arrives, whatever the scans before it are doing.
+    onFileUrlChanged: if (fileUrl !== "") view.scanEdge(loadedUrl, fileUrl)
+    onFailedChanged: if (failed && loadedUrl !== "") view.edgeIn(loadedUrl, { background: "", sideBackground: "" })
   }
 
   ServerImage {

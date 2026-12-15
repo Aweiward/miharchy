@@ -1167,3 +1167,38 @@ test("back from a page that is the second of its pair (a chapter opened on its l
   const last = R.reduce(r0, { type: "goto", page: 6 });
   assert.deepEqual(R.turnTo(last, -1, layout), { page: 3, half: 0 }, "0 | 1 2 | 3 4 | 5 6: not 5 6 again");
 });
+
+test("A: the edge probe queues each page as its file arrives, even while an earlier page's scan is pending", () => {
+  const file = (n) => "file:///img/" + n;
+  let queue = [];
+  // Page A's file arrives, then page B's, before A's scan has stored anything.
+  queue = R.edgeQueued(queue, {}, "u/a", file("a"));
+  queue = R.edgeQueued(queue, {}, "u/b", file("b"));
+  assert.deepEqual(queue.map((q) => [q.url, q.file]), [["u/a", file("a")], ["u/b", file("b")]], "each page keeps its own file");
+  assert.equal(R.edgeQueued(queue, {}, "u/b", file("b")).length, 2, "one page is queued once");
+  assert.equal(R.edgeQueued(queue, {}, "u/c", "").length, 2, "no file yet: nothing queued, so no color can land under the wrong page");
+  assert.equal(R.edgeQueued(queue, { "u/c": { background: "" } }, "u/c", file("c")).length, 2, "a page with a color is not queued again");
+});
+
+test("B: the edge probe loads no page that already has a color", () => {
+  assert.equal(R.edgeLoad({ "u/a": { background: "#fff" } }, "u/a"), "", "known page: no load");
+  assert.equal(R.edgeLoad({ "u/a": { background: "" } }, "u/a"), "", "a theme pick is known too");
+  assert.equal(R.edgeLoad({ "u/a": {} }, "u/b"), "u/b");
+  assert.equal(R.edgeLoad({}, ""), "");
+});
+
+test("C: the held pick bridges pending pages and chapters, and a failed page or an opening reader clears it", () => {
+  assert.equal(R.holdPick("#ffffff", undefined, false), "#ffffff", "pending: the last color stays");
+  assert.equal(R.holdPick("#ffffff", "#0c0c10", false), "#0c0c10", "a new pick replaces it");
+  assert.equal(R.holdPick("#ffffff", "", false), "", "a known theme pick replaces it");
+  assert.equal(R.holdPick("#ffffff", undefined, true), "", "the reader opened or closed: nothing is held");
+  assert.equal(R.pickOf(undefined, undefined, "background", true), "", "a page that failed to load shows the theme");
+  assert.equal(R.pickOf(undefined, undefined, "background", false), undefined, "an unread page is pending");
+});
+
+test("D: a failed scan gives no pick, so the theme shows", () => {
+  assert.equal(R.pickOf({ failed: true, ms: 5 }, undefined, "background", false), "");
+  assert.equal(R.pickOf({ failed: true }, { background: "#fff" }, "sideBackground", false), "", "failed wins over a stale edge");
+  assert.equal(R.pickOf({ background: "#fff", sideBackground: "" }, undefined, "sideBackground", false), "", "a scan's own answer");
+  assert.equal(R.pickOf({ width: 5 }, { background: "#abc", sideBackground: "#def" }, "sideBackground", false), "#def", "a native scan has no color: the edge reads");
+});
