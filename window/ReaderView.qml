@@ -91,7 +91,9 @@ Rectangle {
   readonly property bool cropping: open && !original && values[inStrip ? "cropBordersWebtoon" : "cropBordersPaged"] === true
   // Auto levels reads the same analysis, in every mode.
   readonly property bool leveling: open && !original && values.autoLevels === true
-  readonly property bool scanning: cropping || leveling
+  // Smart background reads the same analysis, in every mode.
+  readonly property bool smarting: open && values.smartBackground === true
+  readonly property bool scanning: cropping || leveling || smarting
   property var scans: ({})
   // Spreads, split pages, crops and levels, as the turn and the pager take
   // them.
@@ -327,7 +329,10 @@ Rectangle {
   signal nextManga()
 
   visible: open
-  color: Reader.background(values.readerTheme, theme.background)
+  // Smart background: the shown page's edge color once it is analyzed, else
+  // the theme's. The analysis is per page, so nothing runs per frame.
+  readonly property string pickedBackground: smarting && reader && reader.pages ? (scans[reader.pages[reader.page]] || {}).background || "" : ""
+  color: Reader.background(values.readerTheme, theme.background, pickedBackground)
 
   // The chapter ids belong to the old server, so nothing saves.
   onConfigChanged: {
@@ -937,12 +942,14 @@ Rectangle {
   // The pages, paged or the strip, native or not. Grayscale and Invert
   // colors (#441) draw them once more through MultiEffect, only while one is
   // on: its shader draws (v - 0.5) * (1 + contrast) + 0.5, so -2 inverts,
-  // and saturation -1 is gray. Off, the layer and its texture do not exist.
+  // and saturation -1 is gray. Vibrance is a plain saturation boost on the
+  // same layer. Off, the layer and its texture do not exist.
   Item {
+    id: pagesLayer
     anchors.fill: parent
-    layer.enabled: view.look.grayscale || view.look.invert
+    layer.enabled: view.look.grayscale || view.look.invert || view.look.vibrance > 0
     layer.effect: MultiEffect {
-      saturation: view.look.grayscale ? -1 : 0
+      saturation: view.look.grayscale ? -1 : view.look.vibrance
       contrast: view.look.invert ? -2 : 0
     }
 
@@ -1101,6 +1108,20 @@ Rectangle {
         smooth: true
       }
 
+    }
+  }
+
+  // Sharpen draws the pages above through sharpen.frag, only while its
+  // strength is above 0: the Loader holds nothing, and the pages draw
+  // themselves, until then. The pages stay interactive under it.
+  Loader {
+    anchors.fill: parent
+    active: view.look.sharpen > 0
+    sourceComponent: ShaderEffect {
+      property var source: ShaderEffectSource { sourceItem: pagesLayer; hideSource: true }
+      property size texel: Qt.size(1 / Math.max(1, width * Screen.devicePixelRatio), 1 / Math.max(1, height * Screen.devicePixelRatio))
+      property real amount: view.look.sharpen
+      fragmentShader: "sharpen.frag.qsb"
     }
   }
 

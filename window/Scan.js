@@ -94,6 +94,45 @@ function effect(l) {
   return { contrast: gain - 1, brightness: gain * (0.5 - l.black / 255) - 0.5 }
 }
 
+// Smart background: the color around a page, read from the pixels at its
+// edges as Mihon's ImageUtil.chooseBackground reads them: 2.75% in from the
+// sides, on the top and bottom rows, and the middle. Its single-color
+// outcomes only, and stricter where Mihon reads further (its streaks of
+// pixels, a dark background with one light corner, a black and white
+// gradient): the eight points must agree, or this gives "" and the reader
+// keeps the theme background. A transparent edge gives "" too.
+var EDGE_X = 0.0275
+var DARK = 40
+var CLOSE = 30
+var WHITE_SUM = 740
+
+// data: RGBA bytes of width x height. -> "#rrggbb", or "" for the theme.
+function background(data, width, height) {
+  if (width < 50 || height < 50) return ""
+  var left = Math.floor(width * EDGE_X)
+  var right = width - left
+  var top = 1
+  var bot = height - 2
+  var midX = Math.floor(width / 2)
+  var midY = Math.floor(height / 2)
+  var at = function(x, y) {
+    var i = (y * width + x) * 4
+    return [data[i], data[i + 1], data[i + 2], data[i + 3]]
+  }
+  var dark = function(c) { return c[0] < DARK && c[1] < DARK && c[2] < DARK && c[3] > 200 }
+  var white = function(c) { return c[0] + c[1] + c[2] > WHITE_SUM }
+  var close = function(a, b) { return Math.abs(a[0] - b[0]) < CLOSE && Math.abs(a[1] - b[1]) < CLOSE && Math.abs(a[2] - b[2]) < CLOSE }
+  var hex = function(c) { return "#" + [c[0], c[1], c[2]].map(function(v) { return (v < 16 ? "0" : "") + v.toString(16) }).join("") }
+  var tl = at(left, top), tr = at(right, top), bl = at(left, bot), br = at(right, bot)
+  var tm = at(midX, top), bm = at(midX, bot), ml = at(left, midY), mr = at(right, midY)
+  var edge = [tl, tm, tr, mr, br, bm, bl, ml]
+  if (edge.some(function(c) { return c[3] <= 200 })) return ""
+  if (edge.every(function(c) { return !white(c) && close(c, tl) })) return hex(tl)
+  var corners = [tl, tr, bl, br]
+  if (corners.filter(white).length > 2) return "#ffffff"
+  return corners.every(dark) ? hex(tl) : ""
+}
+
 // A rect in pixels -> { x, y, width, height } in fractions of the page.
 function share(c, w, h) {
   return c && { x: c.x0 / w, y: c.y0 / h, width: (c.x1 - c.x0) / w, height: (c.y1 - c.y0) / h }
@@ -124,10 +163,11 @@ function analyze(data, width, height) {
     page: page.box,
     strip: strip.box,
     halves: of("box"),
+    background: background(data, width, height),
     levels: { page: page.levels, strip: strip.levels, halves: of("levels") }
   }
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { analyze: analyze, luminance: luminance, effect: effect }
+  module.exports = { analyze: analyze, background: background, luminance: luminance, effect: effect }
 }

@@ -139,3 +139,30 @@ test("the effect stretches the black point to black and the white point to white
   assert.ok(Math.abs(shade(e, 125) - 127.5) < 1e-9, "the middle stays the middle");
   assert.equal(S.effect(null), null);
 });
+
+// Smart background: the edge color, or "" for the theme.
+const rgb = (w, h, f) => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [r, g, b] = f(x, y), i = (y * w + x) * 4;
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  }
+  return data;
+};
+
+test("smart background: a white edge is white, a dark edge is that dark, a plain color is itself", () => {
+  assert.equal(S.background(rgb(100, 140, () => [255, 255, 255]), 100, 140), "#ffffff");
+  assert.equal(S.background(rgb(100, 140, () => [10, 12, 14]), 100, 140), "#0a0c0e");
+  assert.equal(S.background(rgb(100, 140, () => [200, 180, 120]), 100, 140), "#c8b478", "six edge points that agree and are not white");
+});
+
+test("smart background: edges that disagree, or a page too small to read, keep the theme", () => {
+  assert.equal(S.background(rgb(100, 140, (x, y) => y < 70 ? [255, 255, 255] : [5, 5, 5]), 100, 140), "", "white top, dark bottom");
+  assert.equal(S.background(rgb(100, 140, (x) => x < 50 ? [255, 255, 255] : [5, 5, 5]), 100, 140), "", "white left, dark right");
+  assert.equal(S.background(rgb(100, 140, (x, y) => y < 70 ? [5, 5, 5] : [240, 240, 240]), 100, 140), "", "dark top, light (not white) bottom");
+  assert.equal(S.background(rgb(100, 140, (x, y) => x < 3 && y > 100 ? [250, 250, 250] : [5, 5, 5]), 100, 140), "", "one light corner");
+  const clear = new Uint8ClampedArray(100 * 140 * 4);
+  assert.equal(S.background(clear, 100, 140), "", "a transparent edge");
+  assert.equal(S.background(rgb(40, 40, () => [0, 0, 0]), 40, 40), "");
+  assert.equal(S.analyze(rgb(100, 140, () => [255, 255, 255]), 100, 140).background, "#ffffff", "analyze carries it, once per page");
+});

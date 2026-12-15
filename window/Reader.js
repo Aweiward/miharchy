@@ -744,17 +744,20 @@ function step(options, value, dir) {
 // The settings panel (s), Mihon's reader settings sheet: the manga's own
 // reading mode, then the Settings rows the reader reads, which apply to
 // every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
 
 // The readerTheme setting -> the reader's background; themeColor for
-// "theme". Gray is Mihon's ReaderGrayBackgroundColor.
-function background(readerTheme, themeColor) {
+// "theme". Gray is Mihon's ReaderGrayBackgroundColor. picked: the page's
+// Smart background (Scan.background), "" or undefined for none; it takes
+// the place of the theme and of the theme's choice alike.
+function background(readerTheme, themeColor, picked) {
+  if (picked) return picked
   return { black: "#000000", gray: "#202125", white: "#ffffff" }[readerTheme] || themeColor
 }
 
 // The Settings values -> how the reader draws over its pages (#441):
 // { dim: black's opacity, 0 to 0.9; tint: "#AARRGGBB" for Qt, or "" for
-// none; grayscale, invert }. All off is the default, and draws nothing.
+// none; grayscale, invert, vibrance: extra saturation, 0 to 1; sharpen: 0 to 1 }. All off is the default, and draws nothing.
 function look(values) {
   var part = function(v, max) { return Math.max(0, Math.min(max, Number(v) / 100 || 0)) }
   var alpha = Math.round(part(values.tintAlpha, 1) * 255)
@@ -763,7 +766,9 @@ function look(values) {
     dim: part(values.readerDim, 0.9),
     tint: color && alpha ? "#" + (alpha < 16 ? "0" : "") + alpha.toString(16) + color : "",
     grayscale: values.grayscale === true,
-    invert: values.invertColors === true
+    invert: values.invertColors === true,
+    vibrance: part(values.vibrance, 1),
+    sharpen: part(values.sharpen, 1)
   }
 }
 

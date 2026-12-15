@@ -349,6 +349,17 @@ test("dimming, color tint, grayscale and invert default off and come back from m
   assert.deepEqual(S.activate(row("readerDim"), "80"), { save: "0" }, "Enter past the last step turns dimming off");
 });
 
+test("vibrance, sharpen and the smart background default off and round-trip through meta", () => {
+  const v = S.initial().values;
+  assert.deepEqual([v.vibrance, v.sharpen, v.smartBackground], ["0", "0", false]);
+  for (const key of ["vibrance", "sharpen", "smartBackground"]) assert.equal(row(key).store, "meta", key);
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.vibrance", "40"), meta("miharchy.sharpen", "100"), meta("miharchy.smartBackground", "true")] }));
+  assert.deepEqual([s.values.vibrance, s.values.sharpen, s.values.smartBackground], ["40", "100", true]);
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.vibrance", "95"), meta("miharchy.sharpen", "x")] }));
+  assert.deepEqual([bad.values.vibrance, bad.values.sharpen], ["0", "0"], "an unknown stored value reads as the default");
+  assert.deepEqual(S.savePayload(row("sharpen"), "60"), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.sharpen", value: "60" }] } });
+});
+
 test("tap zones and their invert rows default to Mihon's and come back from meta (#442)", () => {
   const keys = ["tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"];
   const v = S.initial().values;
@@ -398,9 +409,9 @@ test("every row sits in exactly one section, with none dropped or repeated", () 
 
 test("the sections come in order and hold the rows named for them", () => {
   assert.deepEqual(S.SECTIONS.map((s) => s.title), TITLES);
-  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [2, 3, 15, 11, 9, 5, 10, 12]);
+  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [2, 3, 15, 14, 9, 5, 10, 12]);
   assert.deepEqual(S.TRACKER_SECTION.keys, ["trackAfterReading", "trackOnMarkRead"]);
-  assert.equal(S.ROWS.length, 69);
+  assert.equal(S.ROWS.length, 72);
   assert.equal(row("autoLevels").section, "Reader display");
   assert.equal(row("syncHealth").section, "Sync & backups");
   assert.equal(row("libraryCheck").section, "Library & updates");
@@ -454,7 +465,7 @@ test("the backup command finds its row in the new order", () => {
 });
 
 // The 69 rows main had before the sections, by key: none dropped, none new.
-const BEFORE = ["alwaysShowChapterTransition","autoBackupIncludeCategories","autoBackupIncludeChapters","autoBackupIncludeHistory","autoBackupIncludeTracking","autoDownloadIgnoreReUploads","autoDownloadNewChapters","autoLevels","autoScrollSpeed","autoSync","backupInterval","backupPath","backupTTL","backupTime","catchUp","createBackup","cropBordersPaged","cropBordersWebtoon","defaultCategory","defaultReadingMode","deleteAfterMarkRead","deleteAfterRead","deleteBookmarked","downloadAhead","downloadedOnly","downloadsPath","dualPageSplit","dualPageView","excludeCompleted","excludeEntryWithUnreadChapters","excludeNotStarted","excludeOutsideReleasePeriod","excludeUnreadChapters","flareSolverrEnabled","flareSolverrUrl","globalUpdateInterval","grayscale","hideNotificationContent","incognito","invertColors","keepScreenOn","libraryCheck","localSourcePath","notifyBackupFailed","notifyExtensionUpdates","notifyNewChapters","notifyUpdateFailures","pageFit","pageFolder","readerDim","readerTheme","refreshTracksOnUpdate","showNsfw","skipDupe","skipFiltered","skipRead","splitTallImages","syncFolder","syncHealth","tapInvertPaged","tapInvertWebtoon","tapZonesPaged","tapZonesWebtoon","tintAlpha","tintColor","trackAfterReading","trackOnMarkRead","updateMangas","webtoonWidth"];
+const BEFORE = ["alwaysShowChapterTransition","autoBackupIncludeCategories","autoBackupIncludeChapters","autoBackupIncludeHistory","autoBackupIncludeTracking","autoDownloadIgnoreReUploads","autoDownloadNewChapters","autoLevels","autoScrollSpeed","autoSync","backupInterval","backupPath","backupTTL","backupTime","catchUp","createBackup","cropBordersPaged","cropBordersWebtoon","defaultCategory","defaultReadingMode","deleteAfterMarkRead","deleteAfterRead","deleteBookmarked","downloadAhead","downloadedOnly","downloadsPath","dualPageSplit","dualPageView","excludeCompleted","excludeEntryWithUnreadChapters","excludeNotStarted","excludeOutsideReleasePeriod","excludeUnreadChapters","flareSolverrEnabled","flareSolverrUrl","globalUpdateInterval","grayscale","hideNotificationContent","incognito","invertColors","keepScreenOn","libraryCheck","localSourcePath","notifyBackupFailed","notifyExtensionUpdates","notifyNewChapters","notifyUpdateFailures","pageFit","pageFolder","readerDim","readerTheme","refreshTracksOnUpdate","sharpen","showNsfw","skipDupe","skipFiltered","skipRead","smartBackground","splitTallImages","syncFolder","syncHealth","tapInvertPaged","tapInvertWebtoon","tapZonesPaged","tapZonesWebtoon","tintAlpha","tintColor","trackAfterReading","trackOnMarkRead","updateMangas","vibrance","webtoonWidth"];
 
 test("the rows are exactly those that existed before the sections", () => {
   assert.deepEqual(S.ROWS.map((r) => r.key).sort(), BEFORE);

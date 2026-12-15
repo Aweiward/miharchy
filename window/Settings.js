@@ -136,6 +136,19 @@ var UNSORTED = [
   },
   { key: "grayscale", label: "Grayscale", type: "bool", default: false, store: "meta" },
   { key: "invertColors", label: "Invert colors", type: "bool", default: false, store: "meta" },
+  // Not in Mihon: a saturation boost, a sharpening pass, and the page's own
+  // edge color behind it (Scan.background; Mihon's automatic background
+  // follows night mode and its page decoder picks a color apart from it).
+  // Strength in steps, as the tint's. Off draws nothing.
+  {
+    key: "vibrance", label: "Vibrance", type: "choice", default: "0", store: "meta",
+    options: [{ value: "0", label: "Off" }].concat(["10", "20", "30", "40", "50", "60", "80", "100"].map(function(v) { return { value: v, label: v + "%" } }))
+  },
+  {
+    key: "sharpen", label: "Sharpen", type: "choice", default: "0", store: "meta",
+    options: [{ value: "0", label: "Off" }].concat(["10", "20", "30", "40", "50", "60", "80", "100"].map(function(v) { return { value: v, label: v + "%" } }))
+  },
+  { key: "smartBackground", label: "Smart background", type: "bool", default: false, store: "meta" },
   // Mihon's navigation layout and its inverted tapping (#442), one pair
   // for the paged modes and one for the strip. Reader.tapZone reads them.
   { key: "tapZonesPaged", label: "Tap zones (paged)", type: "choice", default: "default", store: "meta", options: TAP_ZONES },
@@ -310,7 +323,7 @@ var SECTIONS = [
   { title: "General", keys: ["downloadedOnly", "incognito"] },
   { title: "Sources", keys: ["showNsfw", "flareSolverrEnabled", "flareSolverrUrl"] },
   { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
-  { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
+  { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
   { title: "Library & updates", keys: ["defaultCategory", "libraryCheck", "globalUpdateInterval", "excludeUnreadChapters", "excludeNotStarted", "excludeCompleted", "excludeOutsideReleasePeriod", "updateMangas", "refreshTracksOnUpdate"] },
   { title: "Notifications", keys: ["notifyNewChapters", "notifyExtensionUpdates", "notifyBackupFailed", "notifyUpdateFailures", "hideNotificationContent"] },
   { title: "Downloads & folders", keys: ["downloadsPath", "localSourcePath", "pageFolder", "autoDownloadNewChapters", "excludeEntryWithUnreadChapters", "autoDownloadIgnoreReUploads", "downloadAhead", "deleteAfterMarkRead", "deleteAfterRead", "deleteBookmarked"] },
