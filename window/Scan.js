@@ -135,6 +135,30 @@ function background(data, width, height) {
   return corners.every(dark) ? hex(tl) : ""
 }
 
+// The same for a webtoon strip, whose page is a slice of one long image: its
+// top and bottom rows are scene, so only the two side columns count, at
+// eight heights. A margin that is white (or near it: the thumbnail blends
+// a thin margin with the art) is white; else the samples must agree.
+var NEAR_WHITE = 690
+
+function sideBackground(data, width, height) {
+  if (width < MIN_SIDE || height < MIN_SIDE) return ""
+  var left = Math.floor(width * EDGE_X)
+  var samples = []
+  for (var i = 0; i < 8; i++) {
+    var y = Math.floor((height - 1) * (i + 0.5) / 8)
+    ;[left, width - 1 - left].forEach(function(x) {
+      var j = (y * width + x) * 4
+      samples.push([data[j], data[j + 1], data[j + 2], data[j + 3]])
+    })
+  }
+  if (samples.some(function(c) { return c[3] <= 200 })) return ""
+  if (samples.every(function(c) { return c[0] + c[1] + c[2] > NEAR_WHITE })) return "#ffffff"
+  var first = samples[0]
+  var same = samples.every(function(c) { return Math.abs(c[0] - first[0]) < CLOSE && Math.abs(c[1] - first[1]) < CLOSE && Math.abs(c[2] - first[2]) < CLOSE })
+  return same ? "#" + [first[0], first[1], first[2]].map(function(v) { return (v < 16 ? "0" : "") + v.toString(16) }).join("") : ""
+}
+
 // A rect in pixels -> { x, y, width, height } in fractions of the page.
 function share(c, w, h) {
   return c && { x: c.x0 / w, y: c.y0 / h, width: (c.x1 - c.x0) / w, height: (c.y1 - c.y0) / h }
@@ -166,10 +190,11 @@ function analyze(data, width, height) {
     strip: strip.box,
     halves: of("box"),
     background: background(data, width, height),
+    sideBackground: sideBackground(data, width, height),
     levels: { page: page.levels, strip: strip.levels, halves: of("levels") }
   }
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { analyze: analyze, background: background, luminance: luminance, effect: effect }
+  module.exports = { analyze: analyze, background: background, sideBackground: sideBackground, luminance: luminance, effect: effect }
 }

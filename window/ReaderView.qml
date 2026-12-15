@@ -286,23 +286,23 @@ Rectangle {
     try {
       if (scanner.isImageLoaded(q.file)) {
         var small = scanner.getContext("2d").createImageData(q.file)
-        result = q.edgeOnly ? { background: Scan.background(small.data, small.width, small.height) } : Scan.analyze(small.data, small.width, small.height)
+        result = q.edgeOnly ? { background: Scan.background(small.data, small.width, small.height), sideBackground: Scan.sideBackground(small.data, small.width, small.height) } : Scan.analyze(small.data, small.width, small.height)
       }
     } catch (e) {
       result = { failed: true }
     }
     scanner.unloadImage(q.file)
     if (q.edgeOnly) {
-      edgeIn(q.url, result.background || "")
+      edgeIn(q.url, { background: result.background || "", sideBackground: result.sideBackground || "" })
       return
     }
     result.ms = Date.now() - q.at
     scanIn(q.url, result)
   }
 
-  function edgeIn(url, color) {
+  function edgeIn(url, picks) {
     var add = {}
-    add[url] = color
+    add[url] = picks
     edges = Object.assign({}, edges, add)
   }
 
@@ -350,7 +350,19 @@ Rectangle {
   // The native surface's own scans carry no edge color, so while it draws,
   // edgeProbe reads the shown page's into edges, by URL.
   property var edges: ({})
-  readonly property string pickedBackground: smarting && reader && reader.pages ? (scans[reader.pages[reader.page]] || {}).background || edges[reader.pages[reader.page]] || "" : ""
+  // A page's pick is undefined until read. The strip reads only the side
+  // columns. pickedBackground keeps the last known pick through that wait, so
+  // scrolling to the next page does not flash the theme.
+  function pickOf(url) {
+    var kind = inStrip ? "sideBackground" : "background"
+    var scan = scans[url]
+    if (scan && scan[kind] !== undefined) return scan[kind]
+    var edge = edges[url]
+    return edge ? edge[kind] : undefined
+  }
+  readonly property var rawPick: !smarting ? "" : reader && reader.pages ? pickOf(reader.pages[reader.page]) : undefined
+  property string pickedBackground: ""
+  onRawPickChanged: if (rawPick !== undefined) pickedBackground = rawPick
   color: Reader.background(values.readerTheme, theme.background, pickedBackground)
 
   // The chapter ids belong to the old server, so nothing saves.

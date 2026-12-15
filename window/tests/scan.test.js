@@ -174,3 +174,16 @@ test("smart background: a webtoon page, 20 px wide in the thumbnail, white margi
   const dark = rgb(w, h, (x, y) => x < 2 || x > 17 ? [8, 8, 8] : [30 + y % 90, 80, 200]);
   assert.equal(S.background(dark, w, h), "#080808");
 });
+
+test("smart background in the strip: the side margins decide, the top and bottom rows do not", () => {
+  const w = 20, h = 256;
+  // White margins thinner than a thumbnail pixel blend with the art; art runs to the top and bottom.
+  const blend = rgb(w, h, (x, y) => x === 0 || x === 19 ? [214, 239, 245] : [40, 90, 200]);
+  assert.equal(S.sideBackground(blend, w, h), "#ffffff", "near white");
+  assert.equal(S.background(blend, w, h), "", "the page rules find the edges disagree");
+  assert.equal(S.sideBackground(rgb(w, h, (x) => x === 0 || x === 19 ? [8, 8, 8] : [40, 90, 200]), w, h), "#080808");
+  assert.equal(S.sideBackground(rgb(w, h, (x, y) => x === 0 ? [255, 255, 255] : [8, 8, 8]), w, h), "", "left white, right dark");
+  assert.equal(S.sideBackground(rgb(w, h, (x, y) => y < 128 ? [255, 255, 255] : [8, 8, 8]), w, h), "", "margin changes down the page");
+  assert.equal(S.sideBackground(new Uint8ClampedArray(w * h * 4), w, h), "", "transparent");
+  assert.equal(S.analyze(blend, w, h).sideBackground, "#ffffff");
+});
