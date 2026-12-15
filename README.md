@@ -8,19 +8,22 @@
 [![Omarchy Plugin Marketplace](https://img.shields.io/badge/Omarchy_marketplace-listed-blue)](https://omarchyplugins.com/plugin.html?id=miharchy)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A keyboard-first manga reader for [Omarchy](https://omarchy.org): Keiyoushi extensions on the desktop, your library synced with [Mihon](https://github.com/mihonapp/mihon) on your phone. It reads manga so you can stay on the keyboard.
+A keyboard-first manga reader for [Omarchy](https://omarchy.org): Keiyoushi extensions on the desktop, your library synced with [Mihon](https://github.com/mihonapp/mihon) on your phone. It runs its own local server, so it needs no Suwayomi and no account.
 
 See it in action on [aweiward.github.io/miharchy](https://aweiward.github.io/miharchy/).
 
 ## Highlights
 
 - **Peek.** Press `SUPER + M` from any workspace. The reader opens over your work on your next chapter. Press it again to hide it.
-- **Mihon sync.** Your library, read state and categories sync with Mihon, TachiyomiSY or Komikku through backup files. No account and no cloud.
+- **Mihon sync.** Your library, read state and categories sync with Mihon, TachiyomiSY or Komikku through backup files that Syncthing moves between your phone and desktop. No account and no cloud.
 - **Keyboard-first.** Every view, the reader and the palette (`:`) work without a mouse. You can rebind the keys.
 - **Clean pages.** The reader crops borders, stretches washed-out pages, and can sharpen, boost vibrance and match the background to the page.
-- **Next chapters, downloaded.** Two Settings rows, both off by default, download new chapters as they come and the next chapters as you read. Press `d` on the Library to download the next chapters of many manga before a trip.
+- **Offline reading.** Download new chapters as they come and the next chapters as you read (two Settings rows, off by default), or press `d` on the Library to queue the next chapters of many manga before a trip.
+- **Also included.** Bulk migration between sources, saved searches and a Feed, trackers (MyAnimeList, AniList and more), a reading card, and a library check.
 
 ## Install
+
+Miharchy needs [Omarchy](https://omarchy.org) (Arch with Hyprland and the Omarchy shell). Setup installs a JDK and Qt WebSockets and builds the server, which takes a few minutes the first time.
 
 ```sh
 omarchy plugin add https://github.com/Aweiward/miharchy --enable
