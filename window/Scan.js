@@ -195,6 +195,98 @@ function analyze(data, width, height) {
   }
 }
 
+// Cover accent: the color a manga's cover lends its detail screen, as
+// Komikku's cover theme reads the cover (a vivid, mid-light color that
+// holds a real share of it), then moved along lightness until it reads
+// against the theme background. "" keeps the theme accent: a cover with no
+// such color (gray, too dark, too light), or one that cannot reach the
+// contrast.
+var MIN_SAT = 0.25
+var MIN_LIGHT = 0.2
+var MAX_LIGHT = 0.8
+// The share of the cover's pixels the picked hue must hold.
+var MIN_SHARE = 0.04
+var HUES = 18
+var SAMPLES = 16000
+// WCAG AA for text.
+var MIN_CONTRAST = 4.5
+// How far lightness may move to get there: further, and it is no longer the cover's color.
+var MAX_SHIFT = 0.3
+
+function hsl(r, g, b) {
+  r /= 255; g /= 255; b /= 255
+  var mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn
+  if (d === 0) return { h: 0, s: 0, l: l }
+  var s = d / (1 - Math.abs(2 * l - 1))
+  var h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4
+  return { h: h * 60, s: s, l: l }
+}
+
+function rgb(h, s, l) {
+  var c = (1 - Math.abs(2 * l - 1)) * s
+  var x = c * (1 - Math.abs((h / 60) % 2 - 1))
+  var m = l - c / 2
+  var t = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x]
+  return t.map(function(v) { return Math.round((v + m) * 255) })
+}
+
+function hex(c) {
+  return "#" + c.map(function(v) { return (v < 16 ? "0" : "") + v.toString(16) }).join("")
+}
+
+function relLuminance(c) {
+  var f = function(v) { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
+}
+
+function parseHex(color) {
+  var m = /^#([0-9a-fA-F]{6})$/.exec(color)
+  return m ? [0, 2, 4].map(function(i) { return parseInt(m[1].substr(i, 2), 16) }) : null
+}
+
+// WCAG contrast ratio of two "#rrggbb" colors; 0 for a bad color.
+function contrast(a, b) {
+  var x = parseHex(a), y = parseHex(b)
+  if (!x || !y) return 0
+  var p = relLuminance(x), q = relLuminance(y)
+  return (Math.max(p, q) + 0.05) / (Math.min(p, q) + 0.05)
+}
+
+// data: RGBA bytes of width x height, background: "#rrggbb". -> "#rrggbb"
+// or "".
+function accent(data, width, height, background) {
+  var bg = parseHex(background)
+  if (!bg || !(width > 0 && height > 0)) return ""
+  var bins = []
+  for (var k = 0; k < HUES; k++) bins.push({ w: 0, n: 0, r: 0, g: 0, b: 0 })
+  var total = 0
+  // About SAMPLES pixels on a grid, so a large cover costs the same.
+  var stride = Math.max(1, Math.floor(Math.sqrt(width * height / SAMPLES)))
+  for (var y = 0; y < height; y += stride) for (var x = 0; x < width; x += stride) {
+    var i = (y * width + x) * 4
+    if (i + 3 >= data.length || data[i + 3] < 128) continue
+    total++
+    var c = hsl(data[i], data[i + 1], data[i + 2])
+    if (c.s < MIN_SAT || c.l < MIN_LIGHT || c.l > MAX_LIGHT) continue
+    var w = c.s * (1 - Math.abs(2 * c.l - 1))
+    var bin = bins[Math.min(HUES - 1, Math.floor(c.h / (360 / HUES)))]
+    bin.w += w; bin.n++
+    bin.r += data[i] * w; bin.g += data[i + 1] * w; bin.b += data[i + 2] * w
+  }
+  var best = bins.reduce(function(a, b) { return b.w > a.w ? b : a })
+  if (!total || best.n < total * MIN_SHARE) return ""
+  var mean = hsl(best.r / best.w, best.g / best.w, best.b / best.w)
+  // Toward the side the background is not on.
+  var step = relLuminance(bg) < 0.4 ? 0.02 : -0.02
+  for (var d = 0; d <= MAX_SHIFT; d += 0.02) {
+    var l = mean.l + Math.sign(step) * d
+    if (l < 0.05 || l > 0.95) break
+    var out = hex(rgb(mean.h, mean.s, l))
+    if (contrast(out, background) >= MIN_CONTRAST) return out
+  }
+  return ""
+}
+
 if (typeof module !== "undefined") {
-  module.exports = { analyze: analyze, background: background, sideBackground: sideBackground, luminance: luminance, effect: effect }
+  module.exports = { analyze: analyze, background: background, sideBackground: sideBackground, luminance: luminance, effect: effect, accent: accent, contrast: contrast }
 }

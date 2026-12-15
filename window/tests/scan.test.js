@@ -187,3 +187,50 @@ test("smart background in the strip: the side margins decide, the top and bottom
   assert.equal(S.sideBackground(new Uint8ClampedArray(w * h * 4), w, h), "", "transparent");
   assert.equal(S.analyze(blend, w, h).sideBackground, "#ffffff");
 });
+
+// Cover accent: a w x h cover of one RGB color per pixel, rgb(x, y).
+const cover = (w, h, rgb) => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...rgb(x, y), 255], (y * w + x) * 4);
+  return data;
+};
+const DARK_BG = "#101315", LIGHT_BG = "#f2f0e8";
+const pick = (rgb, bg = DARK_BG) => S.accent(cover(40, 60, rgb), 40, 60, bg);
+
+test("a bright colorful cover gives its color, readable on the background", () => {
+  const a = pick(() => [220, 60, 60]);
+  assert.match(a, /^#[0-9a-f]{6}$/);
+  assert.ok(S.contrast(a, DARK_BG) >= 4.5, a);
+  assert.ok(parseInt(a.slice(1, 3), 16) > parseInt(a.slice(3, 5), 16), "still red: " + a);
+});
+
+test("a gray, black or white cover keeps the theme accent", () => {
+  for (const v of [128, 20, 250]) assert.equal(pick(() => [v, v, v]), "", String(v));
+});
+
+test("a dark or a pale colorful cover keeps the theme accent", () => {
+  assert.equal(pick(() => [20, 10, 60]), "");
+  assert.equal(pick(() => [255, 235, 240]), "");
+});
+
+test("a color too close to the background to reach contrast keeps the theme accent", () => {
+  assert.equal(pick(() => [0x7a, 0x3e, 0x3e], "#7a3e3e"), "");
+});
+
+test("a dark color is lightened on a dark background and darkened on a light one", () => {
+  const dark = pick(() => [60, 60, 200]), light = pick(() => [60, 60, 200], LIGHT_BG);
+  assert.ok(S.contrast(dark, DARK_BG) >= 4.5 && S.contrast(light, LIGHT_BG) >= 4.5);
+  assert.notEqual(dark, light);
+});
+
+test("a hue that holds under 4% of the cover is not picked", () => {
+  const data = cover(40, 60, (x, y) => y < 2 ? [220, 60, 60] : [128, 128, 128]);
+  assert.equal(S.accent(data, 40, 60, DARK_BG), "");
+});
+
+test("the most vivid share wins over a bigger dull one, and a transparent cover gives nothing", () => {
+  assert.match(pick((x) => x < 30 ? [200, 60, 60] : [60, 200, 60]), /^#/);
+  const clear = new Uint8ClampedArray(40 * 60 * 4);
+  assert.equal(S.accent(clear, 40, 60, DARK_BG), "");
+  assert.equal(pick(() => [220, 60, 60], "not a color"), "");
+});

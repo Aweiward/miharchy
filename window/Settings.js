@@ -44,6 +44,8 @@ var UNSORTED = [
   // the reader show them while on (modes()).
   { key: "downloadedOnly", label: "Downloaded only", type: "bool", default: false, store: "meta" },
   { key: "incognito", label: "Incognito mode", type: "bool", default: false, store: "meta" },
+  // Not in Mihon: the manga detail takes its accent from the cover (Scan.accent; Komikku's cover theme).
+  { key: "coverAccent", label: "Cover accent", type: "bool", default: false, store: "meta" },
   { key: "showNsfw", label: "Show NSFW sources", type: "bool", default: false, store: "meta" },
   {
     key: "defaultReadingMode", label: "Default reading mode", type: "choice", default: "paged-rtl", store: "meta",
@@ -320,7 +322,7 @@ var UNSORTED = [
 // Every row sits in exactly one section; the load below throws on a row that
 // is in none, so a new setting must name its section here.
 var SECTIONS = [
-  { title: "General", keys: ["downloadedOnly", "incognito"] },
+  { title: "General", keys: ["downloadedOnly", "incognito", "coverAccent"] },
   { title: "Sources", keys: ["showNsfw", "flareSolverrEnabled", "flareSolverrUrl"] },
   { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
   { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },

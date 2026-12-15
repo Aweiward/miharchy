@@ -16,6 +16,10 @@ Rectangle {
   property string title: ""
   property bool current: false
   // Unread chapters, shown top-left like Mihon; 0 shows nothing.
+  // The image's URL and the file it loaded from, for Scan.accent.
+  readonly property string imageUrl: image.url
+  readonly property string loadedUrl: image.loadedUrl
+  readonly property string fileUrl: image.fileUrl
   property int badge: 0
   // Downloaded chapters, before the unread count, and the source's
   // language, top-right, as Mihon's badges; 0 and "" show nothing.

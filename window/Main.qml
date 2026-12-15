@@ -1092,6 +1092,7 @@ Scope {
           config: root.config
           downloadedOnly: root.downloadedOnly
           configPath: root.configPath
+          coverAccent: root.settingsState.values.coverAccent === true
           categories: root.connection.categories
           onCategorized: if (config) root.fetchLibrary()
           onCoverSet: if (config) root.fetchLibrary()

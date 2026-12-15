@@ -11,6 +11,7 @@ import "Commands.js" as Commands
 import "Prefs.js" as Prefs
 import "NextChapters.js" as NextChapters
 import "Reader.js" as Reader
+import "Scan.js" as Scan
 
 // A manga's detail over the view that opened it, Library or Browse: cover
 // and metadata beside the chapter list, filtered and sorted as the manga's
@@ -28,6 +29,77 @@ Rectangle {
   // The user's categories, from the library; the checklist lists them.
   property var categories: []
   property bool picking: false
+
+  // Cover accent (Scan.accent): the detail's accent from the cover, once per
+  // cover URL ("" in the cache: the cover gave none). Off, nothing loads.
+  property bool coverAccent: false
+  property var accents: ({})
+  readonly property string coverKey: coverAccent ? coverBox.imageUrl : ""
+  readonly property string accent: coverKey && accents[coverKey] ? accents[coverKey] : theme.accent
+  readonly property color selectedText: coverKey && accents[coverKey] ? accents[coverKey] : theme.selectedText
+  // A picked color was read against one background.
+  readonly property string themeBg: theme.palette.background
+  readonly property string coverFile: coverAccent ? coverBox.fileUrl : ""
+  onThemeBgChanged: { accents = ({}); accentWant() }
+  onCoverFileChanged: accentWant()
+  function accentWant() {
+    var url = coverBox.loadedUrl
+    if (coverFile === "" || !url || url in accents || !accentLoader.item) return
+    (accentLoader.item as AccentProbe).scan(url, coverFile, themeBg)
+  }
+  function accentIn(url, color) {
+    var add = {}
+    add[url] = color
+    accents = Object.assign({}, accents, add)
+  }
+
+  Loader {
+    id: accentLoader
+    active: view.coverAccent
+    onLoaded: view.accentWant()
+    sourceComponent: AccentProbe {}
+  }
+
+  component AccentProbe: Canvas {
+    id: probe
+    // Drawn, or it never becomes available; never seen.
+    opacity: 0
+    width: 256
+    height: 256
+    property var queue: []
+    function scan(url, file, bg) {
+      if (queue.some(function(q) { return q.url === url })) return
+      queue = queue.concat([{ url: url, file: file, bg: bg, at: Date.now() }])
+      if (available) loadImage(file)
+    }
+    onAvailableChanged: if (available) queue.forEach(function(q) { probe.loadImage(q.file) })
+    onImageLoaded: done()
+    // A file that never answers fails after 5 s, to the theme's accent.
+    Timer {
+      interval: 1000
+      running: probe.queue.length > 0
+      repeat: true
+      onTriggered: probe.done()
+    }
+    function done() {
+      queue = queue.filter(function(q) {
+        if (!isImageLoaded(q.file) && !isImageError(q.file) && Date.now() - q.at < 5000) return true
+        var color = ""
+        try {
+          if (isImageLoaded(q.file)) {
+            let px = getContext("2d").createImageData(q.file)
+            color = Scan.accent(px.data, px.width, px.height, q.bg)
+          }
+        } catch (e) {
+          color = ""
+        }
+        unloadImage(q.file)
+        view.accentIn(q.url, color)
+        return false
+      })
+    }
+  }
+
   property int pickCursor: 0
   // -1, or the chapter where v started a selection.
   property int anchor: -1
@@ -742,7 +814,7 @@ Rectangle {
       theme: view.theme
       scope: "manga"
       text: !view.manga ? "" : view.detail.busy ? "saving" : view.manga.inLibrary ? "In library   a remove from library" : "a add to library"
-      color: view.manga && view.manga.inLibrary ? view.theme.accent : view.theme.foreground
+      color: view.manga && view.manga.inLibrary ? view.accent : view.theme.foreground
       pixelSize: view.theme.fontSize
       onKey: function(event) { view.key(event) }
     }
@@ -792,7 +864,7 @@ Rectangle {
       // Markdown, as Mihon shows notes; Browse.notesMarkdown keeps out images, HTML and links.
       textFormat: Text.MarkdownText
       text: view.manga ? Browse.notesMarkdown(view.manga.notes) : ""
-      color: view.theme.accent
+      color: view.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }
@@ -828,7 +900,7 @@ Rectangle {
       textFormat: Text.PlainText
       visible: view.relatedShown
       text: "Related"
-      color: view.theme.accent
+      color: view.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }
@@ -871,7 +943,7 @@ Rectangle {
             width: parent.width
             elide: Text.ElideRight
             text: suggestion.modelData.title
-            color: suggestion.current ? view.theme.accent : suggestion.modelData.inLibrary ? view.theme.muted : view.theme.foreground
+            color: suggestion.current ? view.accent : suggestion.modelData.inLibrary ? view.theme.muted : view.theme.foreground
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSmall
           }
@@ -912,7 +984,7 @@ Rectangle {
         var hidden = view.detail.chapters.length - view.shown.length
         return [view.detail.chapters.length + " chapters", hidden ? hidden + " hidden by the filter" : "", view.resume ? view.resume + ": space" : ""].filter(function(s) { return s }).join("   ")
       }
-      color: view.theme.accent
+      color: view.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }
@@ -947,7 +1019,7 @@ Rectangle {
         elide: Text.ElideRight
         // Mihon marks a bookmark with an icon and the accent color.
         text: (row.modelData.bookmarked ? "★ " : "") + Chapters.label(row.modelData.name, row.modelData.number, view.prefs.chapterDisplay)
-        color: row.current ? view.theme.selectedText : row.modelData.read ? view.theme.muted : row.modelData.bookmarked ? view.theme.accent : view.theme.foreground
+        color: row.current ? view.selectedText : row.modelData.read ? view.theme.muted : row.modelData.bookmarked ? view.accent : view.theme.foreground
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSize
       }
@@ -959,7 +1031,7 @@ Rectangle {
         anchors.rightMargin: text ? view.theme.fontSize * 1.5 : 0
         anchors.verticalCenter: parent.verticalCenter
         text: row.marker
-        color: row.marker === "failed" ? view.theme.urgent : view.theme.accent
+        color: row.marker === "failed" ? view.theme.urgent : view.accent
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSmall
       }
@@ -1187,7 +1259,7 @@ Rectangle {
           width: parent.width
           elide: Text.ElideRight
           text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", on: " *  " })[option.modelData.state] + option.modelData.label
-          color: option.current ? view.theme.accent : option.on || option.modelData.kind === "default" ? view.theme.foreground : view.theme.muted
+          color: option.current ? view.accent : option.on || option.modelData.kind === "default" ? view.theme.foreground : view.theme.muted
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.fontSize
 
@@ -1213,7 +1285,7 @@ Rectangle {
       topPadding: view.theme.fontSize * 0.8
       wrapMode: Text.Wrap
       text: view.optionsNote
-      color: view.theme.accent
+      color: view.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }
@@ -1245,7 +1317,7 @@ Rectangle {
         bottomPadding: view.theme.fontSize * 0.5
         wrapMode: Text.Wrap
         text: !view.manga || view.manga.inLibrary ? (view.categories.length ? "Categories" : "No categories yet. Press c in the Library to make one.") : "Add the manga to the library first: a"
-        color: view.theme.accent
+        color: view.accent
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSmall
       }
@@ -1277,7 +1349,7 @@ Rectangle {
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           text: (pick.member ? "[x] " : "[ ] ") + pick.modelData.name
-          color: pick.current ? view.theme.selectedText : pick.member ? view.theme.foreground : view.theme.muted
+          color: pick.current ? view.selectedText : pick.member ? view.theme.foreground : view.theme.muted
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.fontSize
         }
@@ -1307,7 +1379,7 @@ Rectangle {
       bottomPadding: view.theme.fontSize * 0.5
       wrapMode: Text.Wrap
       text: "Possible duplicates. You have manga in your library with a similar name."
-      color: view.theme.accent
+      color: view.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }
@@ -1353,7 +1425,7 @@ Rectangle {
             width: parent.width
             elide: Text.ElideRight
             text: dupe.modelData.title
-            color: dupe.current ? view.theme.selectedText : view.theme.foreground
+            color: dupe.current ? view.selectedText : view.theme.foreground
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSize
           }
@@ -1363,7 +1435,7 @@ Rectangle {
             width: parent.width
             elide: Text.ElideRight
             text: [dupe.modelData.source, dupe.modelData.author, dupe.modelData.total + (dupe.modelData.total === 1 ? " chapter" : " chapters")].filter(function(t) { return t !== "" }).join("   ")
-            color: dupe.current ? view.theme.selectedText : view.theme.muted
+            color: dupe.current ? view.selectedText : view.theme.muted
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.fontSmall
           }
