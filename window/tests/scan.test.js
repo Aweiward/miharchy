@@ -241,6 +241,8 @@ test("a mid-tone background takes the darker side, where contrast is reachable",
 });
 
 test("a small vivid speck does not hide the cover's real color", () => {
-  const data = cover(100, 100, (x, y) => y < 4 ? [255, 0, 0] : x < 30 ? [140, 60, 60] : [128, 128, 128]);
-  assert.match(S.accent(data, 100, 100, DARK_BG), /^#[0-9a-f]{6}$/);
+  const data = cover(100, 100, (x, y) => y < 3 ? [255, 0, 0] : x < 12 ? [54, 54, 100] : [128, 128, 128]);
+  const a = S.accent(data, 100, 100, DARK_BG);
+  assert.match(a, /^#[0-9a-f]{6}$/);
+  assert.ok(parseInt(a.slice(5, 7), 16) > parseInt(a.slice(1, 3), 16), "blue, not the red speck: " + a);
 });
