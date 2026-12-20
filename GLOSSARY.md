@@ -180,6 +180,14 @@ _Avoid_: modal, dialog, sheet
 The strip beside the Library's cover grid that shows the manga under the cursor: its cover, details, a Resume button and its chapter list. It is a second manga detail, laid out narrow, and it takes the keys only after Ctrl+Right. It is not an **overlay**: the grid stays in view.
 _Avoid_: sidebar, preview, split view
 
+**Context menu**:
+The small list that opens at the pointer on a right click, or from the keyboard with Shift+F10 or the Menu key, on a Library cover or a chapter row. It lists commands the window already has, each with its key, and runs one as that key would. It adds no action. It is an **overlay** while open.
+_Avoid_: popup, dropdown, long-press menu
+
+**Selection bar**:
+The row above the Library's cover grid while manga are selected. It shows how many are selected and the bulk commands, each labeled with its key; a click runs the key.
+_Avoid_: toolbar, action bar
+
 **Setup**:
 The window screen that checks and prepares what Miharchy needs, one confirmed step at a time. It is not one of the views.
 _Avoid_: onboarding, wizard, installer

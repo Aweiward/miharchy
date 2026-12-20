@@ -10,6 +10,12 @@ On a window 1000 px wide or more, the Library shows a pane beside the grid with 
 - `Ctrl+Right` moves the keys into the pane: `j` and `k` pick a chapter, Enter reads it, Space resumes, and the chapter keys of the full page work as there. Esc or `Ctrl+Left` moves them back to the grid.
 - From 700 to 999 px the pane is a drawer: `p` opens and closes it. Below 700 px there is no pane.
 
+## Pointer
+
+- Right-click a cover or a chapter row, or press `Shift+F10` or the Menu key, for a menu of what the keys do on it: Resume, Mark read, Download, Categories, Migrate, Remove and the rest. Each row shows its key. `j`, `k` and the arrows move in the menu, Enter or Space runs a row, and Esc closes it.
+- Hover a cover to see Continue on its foot. A click on it reads the next unread chapter.
+- `Ctrl`+click selects or deselects a manga, like `v`. `Shift`+click selects from the last selected manga, or from the cursor, to the one you click, like `V`. While manga are selected, a bar above the grid shows how many and the keys that act on them. Click a key to press it.
+
 ## Search
 
 Press `/` on the Library to search. A plain word matches a part of the title, author, artist or genre. All words must match. A prefix limits a word to one field:
