@@ -106,7 +106,18 @@ Item {
   readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
-  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden })
+  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode })
+
+  // Pane.mode of the window: the pane's key shows in the hint.
+  property string paneMode: "none"
+  // Main.qml asks for hover while the pane follows the pointer (the
+  // paneFollowsHover experiment). hovered: the manga under the pointer;
+  // hoverId: the one it rested on for 250 ms, or -1.
+  property bool hoverTracked: false
+  property int hovered: -1
+  property int hoverId: -1
+  // A click on a cover: the pane gives the keys back.
+  signal poked()
 
   signal key(var event)
   signal editEnded()
@@ -138,7 +149,11 @@ Item {
   }
   // Once the rows changed too: the cursor follows its manga in the same
   // turn as the rows change, in either order.
-  onCursorChanged: Qt.callLater(show)
+  onCursorChanged: {
+    hoverId = -1
+    Qt.callLater(show)
+  }
+  onHoverTrackedChanged: if (!hoverTracked) hoverGone()
   onListedChanged: show()
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
@@ -305,8 +320,28 @@ Item {
   // targets, so it disarms x and X as a key does.
   function point(index, twice) {
     if (editing) return
+    poked()
     reduce({ type: "point", index: index })
     if (twice) key(Commands.enter())
+  }
+
+  Timer {
+    id: dwell
+    interval: 250
+    onTriggered: view.hoverId = view.hovered
+  }
+
+  // The pointer is over a manga, still or moving: hoverId follows after it rests.
+  function hover(id) {
+    if (!hoverTracked) return
+    hovered = id
+    dwell.restart()
+  }
+
+  function hoverGone() {
+    dwell.stop()
+    hovered = -1
+    hoverId = -1
   }
 
   function openSearch() {
@@ -527,6 +562,12 @@ Item {
     }
   }
 
+  // The pointer left the covers: the pane goes back to the cursor's manga.
+  HoverHandler {
+    enabled: view.hoverTracked
+    onHoveredChanged: if (!hovered) view.hoverGone()
+  }
+
   GridView {
     id: grid
     anchors.top: names.bottom
@@ -559,8 +600,10 @@ Item {
 
       MouseArea {
         anchors.fill: parent
+        hoverEnabled: view.hoverTracked
         onClicked: view.point(cell.index, false)
         onDoubleClicked: view.point(cell.index, true)
+        onPositionChanged: view.hover(cell.modelData.id)
       }
 
       Cover {
@@ -649,8 +692,10 @@ Item {
 
       MouseArea {
         anchors.fill: parent
+        hoverEnabled: view.hoverTracked
         onClicked: view.point(row.index, false)
         onDoubleClicked: view.point(row.index, true)
+        onPositionChanged: view.hover(row.modelData.id)
       }
 
       Rectangle {

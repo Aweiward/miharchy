@@ -106,6 +106,17 @@ Rectangle {
     }
   }
 
+  // The Library's pane (GLOSSARY.md): this view laid out narrow, beside the
+  // grid, for the manga under the cursor. Everything else is the full page's.
+  property bool pane: false
+  // The pane holds the keys (Main.qml sets it; Overlays.js reads it).
+  property bool focused: false
+  // The pane's description, shown in full.
+  property bool descOpen: false
+  readonly property int shownId: detail ? detail.mangaId : -1
+  onShownIdChanged: descOpen = false
+  readonly property real pad: pane ? theme.fontSize : theme.fontSize * 2
+
   property int pickCursor: 0
   // -1, or the chapter where v started a selection.
   property int anchor: -1
@@ -176,8 +187,10 @@ Rectangle {
     : downloadsOpen ? "j k move   enter download   esc close   "
     : relatedFocus ? "h l move   enter open   esc chapters   "
     : selecting ? "j k extend   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
-    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc back   "
+    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc " + (pane ? "grid" : "back") + "   "
 
+  // A click in the pane: Main.qml gives it the keys.
+  signal poked()
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
   // Main.qml's markChapters() applies it and answers with markReply().
@@ -290,6 +303,7 @@ Rectangle {
 
   // Never before the detail has loaded, so it never slows the detail down.
   function askRelated() {
+    if (pane) return
     var payload = Browse.relatedPayload(related, detail)
     if (!payload) return
     var mangaId = detail.mangaId
@@ -731,9 +745,9 @@ Rectangle {
     id: coverBox
     anchors.top: parent.top
     anchors.left: parent.left
-    anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 16
-    height: width * 1.5
+    anchors.margins: view.pad
+    width: view.pane ? 104 : view.theme.fontSize * 16
+    height: view.pane ? 156 : width * 1.5
     theme: view.theme
     config: view.config
     source: view.manga ? view.manga.cover : ""
@@ -745,13 +759,15 @@ Rectangle {
     anchors.top: parent.top
     anchors.left: coverBox.right
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
+    anchors.margins: view.pad
     spacing: view.theme.fontSize * 0.5
 
     Text {
       textFormat: Text.PlainText
       width: parent.width
       wrapMode: Text.Wrap
+      maximumLineCount: view.pane ? 3 : 2147483647
+      elide: view.pane ? Text.ElideRight : Text.ElideNone
       text: view.manga ? view.manga.title : "Loading"
       color: view.theme.foreground
       font.family: view.theme.fontFamily
@@ -798,6 +814,8 @@ Rectangle {
       textFormat: Text.PlainText
       width: parent.width
       wrapMode: Text.Wrap
+      maximumLineCount: view.pane ? 2 : 2147483647
+      elide: view.pane ? Text.ElideRight : Text.ElideNone
       visible: text !== ""
       text: view.manga ? view.manga.genres : ""
       color: view.theme.muted
@@ -809,7 +827,7 @@ Rectangle {
       textFormat: Text.PlainText
       width: parent.width
       wrapMode: Text.Wrap
-      visible: text !== ""
+      visible: text !== "" && !view.pane
       text: Browse.releaseLabel(view.manga, view.releasePeriod)
       color: view.theme.muted
       font.family: view.theme.fontFamily
@@ -819,6 +837,7 @@ Rectangle {
     HintBar {
       theme: view.theme
       scope: "manga"
+      maxWidth: view.pane ? parent.width : Infinity
       text: !view.manga ? "" : view.detail.busy ? "saving" : view.manga.inLibrary ? "In library   a remove from library" : "a add to library"
       color: view.manga && view.manga.inLibrary ? view.accent : view.theme.foreground
       pixelSize: view.theme.fontSize
@@ -853,6 +872,7 @@ Rectangle {
       wrapMode: Text.Wrap
       maximumLineCount: 6
       elide: Text.ElideRight
+      visible: !view.pane
       text: view.manga ? view.manga.description : ""
       color: view.theme.foreground
       font.family: view.theme.fontFamily
@@ -865,7 +885,7 @@ Rectangle {
       width: parent.width
       height: Math.min(implicitHeight, view.theme.fontSize * 9)
       clip: true
-      visible: text !== ""
+      visible: text !== "" && !view.pane
       wrapMode: Text.Wrap
       // Markdown, as Mihon shows notes; Browse.notesMarkdown keeps out images, HTML and links.
       textFormat: Text.MarkdownText
@@ -887,7 +907,7 @@ Rectangle {
     anchors.rightMargin: view.theme.fontSize * 2
     anchors.topMargin: visible ? view.theme.fontSize * 2 : 0
     height: visible ? implicitHeight : 0
-    visible: view.relatedShown || relatedError.text !== ""
+    visible: !view.pane && (view.relatedShown || relatedError.text !== "")
     spacing: view.theme.fontSize * 0.5
 
     Text {
@@ -971,18 +991,121 @@ Rectangle {
     }
   }
 
+  // The pane's description (a click shows it whole) and its count line
+  // with the Resume button, where the full page has the related row and the
+  // list's header.
+  Column {
+    id: paneBlock
+    visible: view.pane
+    anchors.top: (info.height > coverBox.height ? info : coverBox).bottom
+    anchors.topMargin: view.pad * 0.5
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: view.pad
+    anchors.rightMargin: view.pad
+    spacing: view.theme.fontSize * 0.5
+
+    Flickable {
+      width: parent.width
+      height: Math.min(descText.implicitHeight, view.descOpen ? view.height * 0.35 : descText.implicitHeight)
+      visible: descText.text !== ""
+      clip: true
+      contentHeight: descText.implicitHeight
+      interactive: view.descOpen
+      boundsBehavior: Flickable.StopAtBounds
+
+      Text {
+        id: descText
+        textFormat: Text.PlainText
+        width: parent.width
+        wrapMode: Text.Wrap
+        maximumLineCount: view.descOpen ? 2147483647 : 4
+        elide: Text.ElideRight
+        text: view.manga ? view.manga.description : ""
+        color: view.theme.foreground
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+
+        MouseArea {
+          anchors.fill: parent
+          onClicked: {
+            view.descOpen = !view.descOpen
+            view.poked()
+          }
+        }
+      }
+    }
+
+    Item {
+      width: parent.width
+      height: view.theme.fontSize * 2
+
+      Text {
+        textFormat: Text.PlainText
+        anchors.left: parent.left
+        anchors.right: resumeButton.visible ? resumeButton.left : parent.right
+        anchors.rightMargin: view.theme.fontSize
+        anchors.verticalCenter: parent.verticalCenter
+        elide: Text.ElideRight
+        text: {
+          if (!view.detail) return ""
+          if (view.detail.state === "loading") return "Loading chapters"
+          var hidden = view.detail.chapters.length - view.shown.length
+          return [view.detail.chapters.length + " chapters", hidden ? hidden + " hidden" : ""].filter(function(s) { return s }).join("   ")
+        }
+        color: view.accent
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+      }
+
+      Rectangle {
+        id: resumeButton
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        visible: view.resume !== ""
+        width: Math.min(resumeText.implicitWidth + view.theme.fontSize, parent.width * 0.7)
+        height: resumeText.implicitHeight + view.theme.fontSize * 0.5
+        color: view.accent
+
+        Text {
+          id: resumeText
+          textFormat: Text.PlainText
+          anchors.centerIn: parent
+          width: parent.width - view.theme.fontSize
+          horizontalAlignment: Text.AlignHCenter
+          elide: Text.ElideRight
+          text: view.resume.replace(/^Resume chapter /, "Resume Ch.") + "  space"
+          color: view.theme.background
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: {
+            view.poked()
+            view.run("manga.resume")
+          }
+        }
+      }
+    }
+  }
+
   ListView {
     id: chapters
-    anchors.top: relatedBox.bottom
+    anchors.top: view.pane ? paneBlock.bottom : relatedBox.bottom
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
+    anchors.margins: view.pad
     clip: true
     model: view.shown
 
     header: Text {
       textFormat: Text.PlainText
+      visible: !view.pane
+      height: view.pane ? 0 : implicitHeight
       bottomPadding: view.theme.fontSize * 0.5
       text: {
         if (!view.detail) return ""
@@ -1008,9 +1131,13 @@ Rectangle {
 
       MouseArea {
         anchors.fill: parent
-        onClicked: view.cursor = row.index
+        onClicked: {
+          view.cursor = row.index
+          view.poked()
+        }
         onDoubleClicked: {
           view.cursor = row.index
+          view.poked()
           view.key(Commands.enter())
         }
       }
@@ -1048,7 +1175,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.rightMargin: view.theme.fontSize * 0.5
         anchors.verticalCenter: parent.verticalCenter
-        text: [row.modelData.scanlator, row.modelData.date].filter(function(s) { return s }).join("   ")
+        // The pane has no room for the scanlator.
+        text: (view.pane ? [row.modelData.date] : [row.modelData.scanlator, row.modelData.date]).filter(function(s) { return s }).join("   ")
         color: view.theme.muted
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSmall
@@ -1210,6 +1338,7 @@ Rectangle {
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     visible: view.downloadsOpen
+    width: Math.min(view.theme.fontSize * 30, view.width - view.theme.fontSize * 4)
     theme: view.theme
     cursor: view.downloadsCursor
     counting: view.counting
@@ -1223,7 +1352,7 @@ Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 30
+    width: Math.min(view.theme.fontSize * 30, view.width - view.theme.fontSize * 4)
     // A manga with many scanlators scrolls the rows rather than run off.
     height: Math.min(parent.height - view.theme.fontSize * 4, options.contentHeight + optionsNoteText.height + view.theme.fontSize * 2)
     visible: view.optionsOpen
@@ -1302,7 +1431,7 @@ Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 28
+    width: Math.min(view.theme.fontSize * 28, view.width - view.theme.fontSize * 4)
     height: Math.min(parent.height - view.theme.fontSize * 4, pickList.contentHeight + view.theme.fontSize * 2)
     visible: view.picking
     color: Qt.alpha(view.theme.panel, 1)
@@ -1369,7 +1498,7 @@ Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 40
+    width: Math.min(view.theme.fontSize * 40, view.width - view.theme.fontSize * 4)
     height: Math.min(parent.height - view.theme.fontSize * 4, dupesHead.height + dupeList.contentHeight + dupesHint.height + view.theme.fontSize * 3)
     visible: view.dupesOpen
     color: Qt.alpha(view.theme.panel, 1)
