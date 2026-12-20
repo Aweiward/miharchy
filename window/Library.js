@@ -50,7 +50,9 @@ function copy(l, changes) {
 //   "key"          { id }: any key, even one no command takes, clears the
 //                  note; all but x and X also clear the arm and the error
 //   "select"       { id }: v on a manga; "selectAll" and "invert" { manga }
-//   "range"        { manga, cursor }: V extends the selection to the cursor
+//   "range"        { manga, cursor, anchor? }: V extends the selection to the
+//                  cursor; a shift click gives the clicked index as cursor and
+//                  the old cursor as anchor
 //   "deselect"     an action ended the selection, as in Mihon
 //   "escape"       Esc: the selection goes first, then the search
 //                  (escapes() says whether either is there)
@@ -95,7 +97,7 @@ function reduce(l, event) {
     case "select":
       return copy(l, { selected: Updates.toggle(l.selected, event.id) })
     case "range":
-      return copy(l, { selected: rangeSelect(l.selected, event.manga, event.cursor) })
+      return copy(l, { selected: rangeSelect(l.selected, event.manga, event.cursor, event.anchor) })
     case "selectAll":
       return copy(l, { selected: event.manga.map(function(m) { return m.id }) })
     case "invert":
@@ -124,14 +126,15 @@ function reduce(l, event) {
 // V: the selection plus every manga from the last one selected to the
 // cursor, in manga (the shown tab as searched, filtered and sorted), the
 // cursor's last so a second V goes on from there. With nothing selected the
-// cursor's manga starts it.
-function rangeSelect(selected, manga, cursor) {
+// cursor's manga starts it. anchor: where a range starts with nothing
+// selected, the cursor when not given.
+function rangeSelect(selected, manga, cursor, anchor) {
   if (!manga[cursor]) return selected
   var shown = function(id) { return manga.some(function(m) { return m.id === id }) }
   // Only manga the tab shows stay: one it hides never rides along, and
   // never serves as the anchor.
   var kept = selected.filter(shown)
-  var from = kept.length ? manga.findIndex(function(m) { return m.id === kept[kept.length - 1] }) : cursor
+  var from = kept.length ? manga.findIndex(function(m) { return m.id === kept[kept.length - 1] }) : manga[anchor] ? anchor : cursor
   var step = from <= cursor ? 1 : -1
   var ids = []
   for (var i = from; i !== cursor + step; i += step) ids.push(manga[i].id)

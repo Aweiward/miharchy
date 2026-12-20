@@ -827,3 +827,13 @@ test("the pane's keys rebind from keys.json, and a Ctrl+ key that names no arrow
     C.bind("");
   }
 });
+
+test("the Menu key and Shift+F10 open the context menu where a cursor is; the menu's own keys shadow the global ones", () => {
+  const SHIFT = 0x02000000;
+  assert.equal(C.dispatch({ view: "library" }, key(C.KEY.F10, SHIFT)), "library.menu");
+  assert.equal(C.dispatch({ view: "manga" }, key(C.KEY.Menu)), "manga.menu");
+  assert.equal(C.dispatch({ view: "menu" }, key(C.KEY.Escape)), "menu.close", "Esc closes the menu, it does not quit");
+  assert.equal(C.dispatch({ view: "library" }, text("x")), "library.remove", "the Library's keys are unchanged");
+  assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Escape)), "library.clearSearch");
+  assert.equal(C.dispatch({ view: "manga" }, text("i")), "manga.interval");
+});

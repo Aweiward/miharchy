@@ -22,6 +22,10 @@ function mangaScope(m) {
 
 // Top first, in the order Main.qml draws them.
 var ROWS = [
+  // The context menu (Menus.js) takes the keys over everything it opened on.
+  { open: function(s) { return s.contextMenu.open },
+    scope: function() { return "menu" },
+    hint: function() { return "j k move   enter run   esc close   " } },
   { open: function(s) { return !!s.trackAsk },
     scope: function() { return "track-ask" },
     hint: function() { return "y update   n keep" } },

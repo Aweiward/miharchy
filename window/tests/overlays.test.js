@@ -7,7 +7,7 @@ const L = require("./load")("Library.js");
 // The window with nothing open, on the Library; each change(s) opens one thing.
 const state = (...changes) => {
   const s = {
-    trackAsk: null, readingCard: { open: false }, stats: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
+    trackAsk: null, contextMenu: { open: false }, readingCard: { open: false }, stats: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
     restoreView: { open: false, editing: false, restore: { step: "confirm" } },
     syncView: { open: false, sync: { state: "done" }, healthMode: false }, downloadsView: { open: false },
     reader: { open: false, panelOpen: false, editing: false },
@@ -26,6 +26,7 @@ const state = (...changes) => {
 };
 const top = (...changes) => O.top(state(...changes));
 
+const menu = (s) => (s.contextMenu.open = true);
 const trackAsk = (s) => (s.trackAsk = { mangaIds: [1] });
 const card = (s) => (s.readingCard.open = true);
 const next = (s) => (s.nextChapters.open = true);
@@ -44,6 +45,8 @@ const set = (path, value) => (s) => {
 
 test("the top open overlay gives the scope, in stack order", () => {
   const cases = [
+    [[menu, trackAsk], "menu"],
+    [[menu, reader], "menu"],
     [[trackAsk, card], "track-ask"],
     [[card, next], "reading-card"],
     [[card, set("stats.open", true)], "reading-card"],
@@ -105,6 +108,7 @@ test("the first editing field gives the prefix, whether or not it is on top", ()
 
 test("the hint follows the top overlay, its editing field, or the view", () => {
   const cases = [
+    [[menu, manga], "j k move   enter run   esc close   "],
     [[trackAsk, set("libraryView.editing", true)], "y update   n keep"],
     [[sync, set("libraryView.editing", true)], ""],
     [[restore("path")], ""],
@@ -145,7 +149,7 @@ test("every overlay or screen scope in Commands.js is one the stack returns", ()
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];
   const states = [
-    [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
+    [menu], [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
     [track], [track, set("trackPanel.picking", true)],
     ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting", "relatedFocus"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
     ...views.map((v) => [set("view", v)]),

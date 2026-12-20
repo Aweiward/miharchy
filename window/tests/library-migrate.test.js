@@ -47,6 +47,27 @@ test("a second V goes on from the first one's cursor", () => {
   assert.deepEqual(range(state({ selected: once }), shelf, 3), [1, 2, 3, 4]);
 });
 
+// A shift click gives the clicked index as the cursor and the old cursor as the anchor.
+test("a shift click with nothing selected selects from the old cursor to the clicked manga, either way", () => {
+  const click = (l, index, anchor) => L.reduce(l, { type: "range", manga: shelf, cursor: index, anchor }).selected;
+  assert.deepEqual(click(state(), 3, 1), [2, 3, 4]);
+  assert.deepEqual(click(state(), 0, 2), [3, 2, 1]);
+  assert.deepEqual(click(state(), 2, 2), [3]);
+  assert.deepEqual(click(state(), 2, undefined), [3], "no anchor: the clicked manga alone, as V");
+  assert.deepEqual(click(state(), 2, 9), [3], "an anchor outside the tab is no anchor");
+});
+
+test("a shift click with a selection goes on from the last selected, not from the old cursor", () => {
+  assert.deepEqual(L.reduce(state({ selected: [2] }), { type: "range", manga: shelf, cursor: 4, anchor: 0 }).selected, [2, 3, 4, 5]);
+});
+
+test("a ctrl click toggles the manga as v does", () => {
+  const once = L.reduce(state(), { type: "select", id: 3 });
+  assert.deepEqual(once.selected, [3]);
+  assert.deepEqual(L.reduce(once, { type: "select", id: 5 }).selected, [3, 5]);
+  assert.deepEqual(L.reduce(L.reduce(once, { type: "select", id: 5 }), { type: "select", id: 3 }).selected, [5]);
+});
+
 test("V does nothing with no manga under the cursor", () => {
   assert.deepEqual(range(state({ selected: [1] }), [], 0), [1]);
   assert.deepEqual(range(state({ selected: [1] }), shelf, 9), [1]);
