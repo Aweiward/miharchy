@@ -358,6 +358,15 @@ test("the hint follows the screen, the panels, the note, an arm, the error and t
   for (const [s, c, hint] of cases) assert.equal(L.hint(s, c), hint);
 });
 
+test("the hint names the key that shows the pane: i docked, p as a drawer, none without one", () => {
+  const ctx = (pane) => ({ categoriesHint: "", targets: 1, prefs: prefs(), tabs: false, pane });
+  assert.ok(L.hint(state(), ctx("docked")).endsWith("D queue   s sync   i pane   "));
+  assert.ok(L.hint(state(), ctx("drawer")).endsWith("D queue   s sync   p pane   "));
+  assert.ok(L.hint(state(), ctx("none")).endsWith("D queue   s sync   "));
+  assert.ok(L.hint(state(), ctx(undefined)).endsWith("D queue   s sync   "));
+  assert.ok(!L.hint(state({ selected: [1] }), ctx("docked")).includes("pane"), "a selection's hint stays as it was");
+});
+
 test("x and X arm once when there is something to act on; the same key again disarms", () => {
   assert.equal(L.reduce(state(), { type: "arm", kind: "remove", ready: true }).armed, "remove");
   assert.equal(L.reduce(state(), { type: "arm", kind: "remove", ready: false }).armed, "");

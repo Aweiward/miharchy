@@ -160,3 +160,31 @@ test("every overlay or screen scope in Commands.js is one the stack returns", ()
   const named = new Set(C.commands.flatMap((c) => (c.view === undefined ? [] : [].concat(c.view))));
   for (const scope of named) assert.ok(returned.has(scope), `Commands.js names scope "${scope}", which Overlays.js never returns`);
 });
+
+// The Library's pane is a second MangaDetail (s.pane), which takes the keys
+// only once Ctrl+Right focused it, and only under every overlay it can open.
+const pane = (changes) => (s) => (s.pane = { open: true, focused: true, dupesOpen: false, picking: false, optionsOpen: false, downloadsOpen: false, selecting: false, relatedFocus: false, editing: false, writing: false, hint: "PN", ...changes });
+
+test("a focused pane gives the manga scope and its own hint; an unfocused one gives the Library's", () => {
+  assert.equal(top(pane()).scope, "manga");
+  assert.equal(top(pane()).hint, "PN: commands   q quit");
+  assert.equal(top(pane({ focused: false })).scope, "library");
+  assert.equal(top(pane({ focused: false })).hint, "LB: commands   r reload   q quit");
+  assert.equal(top().scope, "library", "no pane exists yet");
+  const cases = [["dupesOpen", "manga-duplicates"], ["picking", "manga-categories"], ["optionsOpen", "manga-options"], ["downloadsOpen", "manga-download"], ["selecting", "manga-select"], ["relatedFocus", "manga-related"]];
+  for (const [field, scope] of cases) assert.equal(top(pane({ [field]: true })).scope, scope, field);
+});
+
+test("the full page, the tracking panel and every overlay above the pane take the keys first", () => {
+  assert.equal(top(pane(), manga).hint, "MD: commands   q quit");
+  assert.equal(top(pane({ optionsOpen: true }), manga).scope, "manga");
+  assert.equal(top(pane(), track).scope, "manga-track");
+  assert.equal(top(pane(), reader).scope, "reader");
+  assert.equal(top(pane(), next).scope, "next-chapters");
+});
+
+test("the pane's text fields give the manga prefix and hint", () => {
+  assert.equal(top(pane({ editing: true })).editing, "manga");
+  assert.equal(top(pane({ editing: true })).hint, "enter save   esc cancel");
+  assert.equal(top(pane({ editing: true, writing: true })).hint, "enter save   shift+enter new line   esc cancel");
+});

@@ -15,6 +15,11 @@ function own(text) {
   return function(s, edit) { return edit || text(s) + SUFFIX }
 }
 
+// The manga scope of a MangaDetail (the full page or the pane).
+function mangaScope(m) {
+  return m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
+}
+
 // Top first, in the order Main.qml draws them.
 var ROWS = [
   { open: function(s) { return !!s.trackAsk },
@@ -44,11 +49,13 @@ var ROWS = [
     scope: function(s) { return s.trackPanel.picking ? "manga-track-pick" : "manga-track" },
     hint: own(function(s) { return s.trackPanel.hint }) },
   { open: function(s) { return s.mangaDetail.open },
-    scope: function(s) {
-      var m = s.mangaDetail
-      return m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
-    },
-    hint: own(function(s) { return s.mangaDetail.hint }) }
+    scope: function(s) { return mangaScope(s.mangaDetail) },
+    hint: own(function(s) { return s.mangaDetail.hint }) },
+  // The Library's pane, once Ctrl+Right gave it the keys (s.pane is its
+  // MangaDetail, null until it exists). Under every overlay it can open.
+  { open: function(s) { return !!s.pane && s.pane.focused && !s.mangaDetail.open },
+    scope: function(s) { return mangaScope(s.pane) },
+    hint: own(function(s) { return s.pane.hint }) }
 ]
 
 // The scope with no overlay open: the view, or a screen or panel inside it.
@@ -90,7 +97,7 @@ var EDITORS = [
   { on: function(s) { return s.historyView.editing }, name: "history", hint: KEEP },
   { on: function(s) { return s.settingsView.loginEditing }, name: "login", hint: SAVE },
   { on: function(s) { return s.trackPanel.editing }, name: "track", hint: SAVE },
-  { on: function(s) { return s.mangaDetail.editing }, name: "manga", hint: SAVE },
+  { on: function(s) { return s.mangaDetail.editing || !!s.pane && s.pane.editing }, name: "manga", hint: SAVE },
   { on: function(s) { return s.migrateView.editing }, name: "migrate", hint: SAVE },
   { on: function(s) { return s.extensionsView.editing }, name: "extensions", hint: SAVE },
   { on: function(s) { return s.setupView.editing }, name: "setup", hint: SAVE },
@@ -105,7 +112,7 @@ function editor(s) {
 }
 
 function editHint(s, e) {
-  if (e && e.name === "manga" && s.mangaDetail.writing) return "enter save   shift+enter new line   esc cancel"
+  if (e && e.name === "manga" && (s.mangaDetail.writing || !!s.pane && s.pane.writing)) return "enter save   shift+enter new line   esc cancel"
   if (e && e.hint) return e.hint
   return s.setupView.confirming ? "y run   n cancel" : ""
 }

@@ -167,7 +167,7 @@ function scope(l) {
 
 // The hint before ": commands". ctx: { categoriesHint (the categories
 // screen's), targets (how many manga an action takes), prefs, tabs (whether
-// the category switcher shows) }.
+// the category switcher shows), pane (Pane.mode: the key that shows it) }.
 function hint(l, ctx) {
   if (l.screen === "categories") return ctx.categoriesHint
   if (l.pickIds.length) return "j k move   enter in or out   esc close   "
@@ -177,7 +177,7 @@ function hint(l, ctx) {
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
   return (l.error ? l.error + "   " : "") + (l.selected.length
     ? l.selected.length + " selected   v select   V range   A all   I invert   R read   U unread   d download   X delete downloads   C categories   M migrate   x remove   esc clear   "
-    : "enter open   space read   v select   V range   M migrate   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   ")
+    : "enter open   space read   v select   V range   M migrate   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   " + (ctx.pane === "docked" ? "i pane   " : ctx.pane === "drawer" ? "p pane   " : ""))
 }
 
 // A manga is the shape Model.fromResponse() builds.

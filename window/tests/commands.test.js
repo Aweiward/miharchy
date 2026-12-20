@@ -789,3 +789,41 @@ test("x shifts the reader's two-page pairs", () => {
 test("p pauses the reader's auto-scroll while held", () => {
   assert.equal(C.dispatch({ view: "reader" }, C.keyEvent(0x50, "p", 0)), "reader.pause");
 });
+
+test("Ctrl+Right moves from the Library's grid to the pane, Ctrl+Left back; plain arrows still move", () => {
+  const library = { view: "library" };
+  assert.equal(C.dispatch(library, key(C.KEY.Right, CTRL)), "library.paneFocus");
+  assert.equal(C.dispatch(library, key(C.KEY.Right)), "library.right");
+  assert.equal(C.dispatch(library, key(C.KEY.Left)), "library.left");
+  assert.equal(C.dispatch(library, key(C.KEY.Left, CTRL)), "library.left", "Ctrl+Left has no pane row on the grid, so it keeps its old meaning");
+  assert.equal(C.dispatch({ view: "manga" }, key(C.KEY.Left, CTRL)), "manga.paneBack");
+  assert.equal(C.dispatch({ view: "manga" }, key(C.KEY.Right, CTRL)), null);
+  assert.equal(C.dispatch({ view: "manga-related" }, key(C.KEY.Right, CTRL)), "manga.relatedRight", "the Related row keeps the arrows");
+  assert.equal(C.dispatch({ view: "reader" }, key(C.KEY.Right, CTRL)), "reader.right", "no pane in the reader");
+});
+
+test("i toggles the pane and p its drawer on the Library only; elsewhere they keep their meaning", () => {
+  assert.equal(C.dispatch({ view: "library" }, text("i")), "library.paneToggle");
+  assert.equal(C.dispatch({ view: "library" }, text("p")), "library.paneDrawer");
+  assert.equal(C.dispatch({ view: "library" }, C.keyEvent(0x49, "i", CTRL)), null, "Ctrl-i is not i");
+  assert.equal(C.dispatch({ view: "manga" }, text("i")), "manga.interval", "on a manga i is still the interval");
+  assert.equal(C.dispatch({ view: "manga" }, text("p")), null);
+  assert.equal(C.dispatch({ view: "library-options" }, text("i")), null);
+  assert.equal(C.dispatch({ view: "source" }, text("p")), "source.popular");
+  assert.equal(C.dispatch({ view: "reader" }, text("p")), "reader.pause");
+  assert.equal(C.dispatch({ view: "categories" }, text("p")), "categories.keepDownloads");
+});
+
+test("the pane's keys rebind from keys.json, and a Ctrl+ key that names no arrow is refused", () => {
+  try {
+    assert.deepEqual(C.bind(JSON.stringify({ "library.paneFocus": "Ctrl+Down", "library.paneToggle": ["i", "I"] })), ["library.paneToggle: I is taken by library.invert"]);
+    assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Down, CTRL)), "library.paneFocus");
+    assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Right, CTRL)), "library.right");
+    assert.deepEqual(C.bind(JSON.stringify({ "manga.paneBack": "Ctrl+Left" })), []);
+    assert.deepEqual(C.bind(JSON.stringify({ "library.paneFocus": "Ctrl+x" })), ['library.paneFocus: not a key: "Ctrl+x"']);
+    assert.deepEqual(C.bind(JSON.stringify({ "library.paneFocus": "Alt+Right" })), ['library.paneFocus: not a key: "Alt+Right"']);
+    assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Right, CTRL)), "library.paneFocus", "a refused binding leaves the default");
+  } finally {
+    C.bind("");
+  }
+});
