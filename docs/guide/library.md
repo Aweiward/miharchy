@@ -2,6 +2,14 @@
 
 Keys for the Library view. The view is the first one in the window: press `1` to reach it. Press `:` for the command palette.
 
+## The pane
+
+On a window 1000 px wide or more, the Library shows a pane beside the grid with the manga under the cursor: its details, a Resume button and its chapters. Moving the cursor is enough to see any manga's chapters. Enter still opens the full page.
+
+- `i` hides or shows the pane. Miharchy remembers the choice. Drag the pane's left edge to resize it, from 320 to 640 px.
+- `Ctrl+Right` moves the keys into the pane: `j` and `k` pick a chapter, Enter reads it, Space resumes, and the chapter keys of the full page work as there. Esc or `Ctrl+Left` moves them back to the grid.
+- From 700 to 999 px the pane is a drawer: `p` opens and closes it. Below 700 px there is no pane.
+
 ## Search
 
 Press `/` on the Library to search. A plain word matches a part of the title, author, artist or genre. All words must match. A prefix limits a word to one field:

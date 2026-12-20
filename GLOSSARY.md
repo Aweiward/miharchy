@@ -176,6 +176,10 @@ _Avoid_: tab, page, mode
 A screen that shows over a view and takes the keys until it closes: the manga detail, the reader, the download queue, the reading card and the rest. When several are open, only the top one takes the keys. A panel, such as the **reader settings panel**, is one kind of overlay.
 _Avoid_: modal, dialog, sheet
 
+**Pane**:
+The strip beside the Library's cover grid that shows the manga under the cursor: its cover, details, a Resume button and its chapter list. It is a second manga detail, laid out narrow, and it takes the keys only after Ctrl+Right. It is not an **overlay**: the grid stays in view.
+_Avoid_: sidebar, preview, split view
+
 **Setup**:
 The window screen that checks and prepares what Miharchy needs, one confirmed step at a time. It is not one of the views.
 _Avoid_: onboarding, wizard, installer
