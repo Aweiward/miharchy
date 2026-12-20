@@ -14,7 +14,8 @@ On a window 1000 px wide or more, the Library shows a pane beside the grid with 
 
 - Right-click a cover or a chapter row, or press `Shift+F10` or the Menu key, for a menu of what the keys do on it: Resume, Mark read, Download, Categories, Migrate, Remove and the rest. Each row shows its key. `j`, `k` and the arrows move in the menu, Enter or Space runs a row, and Esc closes it.
 - Hover a cover to see Continue on its foot. A click on it reads the next unread chapter.
-- `Ctrl`+click selects or deselects a manga, like `v`. `Shift`+click selects from the last selected manga, or from the cursor, to the one you click, like `V`. While manga are selected, a bar above the grid shows how many and the keys that act on them. Click a key to press it.
+- `Ctrl`+click selects or deselects a manga, like `v`. `Shift`+click selects from the last selected manga, or from the cursor, to the one you click, like `V`. While manga are selected, the bar at the top of the grid shows how many and the keys that act on them, in the place of the search, Filter and Sort controls. Click a key to press it.
+- The row above the grid has the search, Filter and Sort controls on the right: click one, or press `/` or `F`. Filter shows how many filters are on. Sort shows the sort and its direction. On a window 1000 px wide or more with the pane showing, `F` opens the sort and filter panel in the pane's column instead of over the grid. Esc or `F` closes it and the pane comes back as it was.
 
 ## Search
 
