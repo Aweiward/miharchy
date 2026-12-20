@@ -1378,7 +1378,8 @@ Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
-    width: Math.min(view.theme.fontSize * 30, view.width - view.theme.fontSize * 4)
+    // The clamp only in the pane: on the full page it costs +20 MB of peak VRAM at start-up.
+    width: view.pane ? Math.min(view.theme.fontSize * 30, view.width - view.theme.fontSize * 4) : view.theme.fontSize * 30
     // A manga with many scanlators scrolls the rows rather than run off.
     height: Math.min(parent.height - view.theme.fontSize * 4, options.contentHeight + optionsNoteText.height + view.theme.fontSize * 2)
     visible: view.optionsOpen
