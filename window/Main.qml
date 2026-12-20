@@ -293,6 +293,7 @@ Scope {
     downloadsView.open = false
     readingCard.open = false
     stats.open = false
+    contextMenu.close()
   }
 
   // The mark's update rows land here, through the launcher's open-chapter.

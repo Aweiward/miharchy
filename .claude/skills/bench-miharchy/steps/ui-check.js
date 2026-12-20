@@ -11,7 +11,7 @@
     function wait(test, cb) { B.until(test, 4000, function(at) { cb(at !== null) }) }
     var CTRL = Qt.ControlModifier, SHIFT = Qt.ShiftModifier
     var W = root.windowWidth, mode = W >= 1000 ? "docked" : W >= 700 ? "drawer" : "none"
-    var many = -1
+    var many = -1, drawerWas = false
     var steps = [
       function(n) { B.later(300, n) },
       function(n) { ok("mode " + mode + " at " + W + " px: pane " + (mode === "docked" ? "shown" : "hidden"), root.paneShown === (mode === "docked")); n() },
@@ -91,8 +91,9 @@
       function(n) { key("Enter"); B.later(300, function() { ok("Enter opens the full page (old behavior)", mangaDetail.open); key("Esc"); B.later(200, n) }) }
     ])
     if (mode === "drawer") steps = steps.concat([
-      function(n) { key("p"); B.later(300, n) },
-      function(n) { ok("p toggles the drawer", true, root.paneShown); grab("drawer"); n() }
+      function(n) { drawerWas = root.paneShown; key("p"); B.later(400, n) },
+      function(n) { ok("p toggles the drawer", root.paneShown === !drawerWas, drawerWas + " -> " + root.paneShown); if (!root.paneShown) key("p"); B.later(500, n) },
+      function(n) { ok("the drawer shows the pane", root.paneShown); grab("drawer"); B.later(500, n) }
     ])
     if (mode === "none") steps = steps.concat([
       function(n) { key("i"); key("p"); B.later(200, n) },
