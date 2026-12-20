@@ -191,6 +191,9 @@ Rectangle {
 
   // A click in the pane: Main.qml gives it the keys.
   signal poked()
+  // A right click on a chapter: the context menu opens at x, y (window
+  // coordinates).
+  signal menuRequested(real x, real y)
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
   // Main.qml's markChapters() applies it and answers with markReply().
@@ -235,6 +238,17 @@ Rectangle {
     id: menuPrefs
     config: view.config
     table: NextChapters.MENU_PREFS
+  }
+
+  // Menus.items()' ctx for the chapter under the cursor and the manga.
+  function menuContext() {
+    return { chapter: !!shown[cursor], previous: Chapters.previous(shown, cursor, prefs).length > 0, offered: offered, inLibrary: !!manga && manga.inLibrary }
+  }
+
+  // Where the keyboard's menu opens: the cursor's row, in window coordinates.
+  function cursorCorner() {
+    var row = chapters.itemAtIndex(cursor)
+    return row ? row.mapToItem(null, theme.fontSize, row.height) : view.mapToItem(null, theme.fontSize * 2, theme.fontSize * 4)
   }
 
   function send(payload, done) {
@@ -1139,6 +1153,18 @@ Rectangle {
           view.cursor = row.index
           view.poked()
           view.key(Commands.enter())
+        }
+      }
+
+      // A right click ends a chapter selection, so the menu's actions take
+      // this chapter alone.
+      TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: function(eventPoint) {
+          view.anchor = -1
+          view.cursor = row.index
+          view.poked()
+          view.menuRequested(eventPoint.scenePosition.x, eventPoint.scenePosition.y)
         }
       }
 

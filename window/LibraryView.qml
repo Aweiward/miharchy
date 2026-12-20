@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Commands.js" as Commands
 import "Library.js" as Library
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Prefs.js" as Prefs
 import "Session.js" as Session
@@ -118,6 +119,10 @@ Item {
   property int hoverId: -1
   // A click on a cover: the pane gives the keys back.
   signal poked()
+  // A right click on a manga: the context menu opens at x, y (window
+  // coordinates). Main.qml sets menuOpen while it shows.
+  signal menuRequested(real x, real y)
+  property bool menuOpen: false
 
   signal key(var event)
   signal editEnded()
@@ -317,12 +322,41 @@ Item {
 
   // A cover click moves the cursor as h, j, k and l do; a double click then
   // sends Enter. Not while the search field types. A click moves the
-  // targets, so it disarms x and X as a key does.
-  function point(index, twice) {
+  // targets, so it disarms x and X as a key does. With Ctrl it toggles the
+  // manga as v does, with Shift it selects the range as V does, from the
+  // last selected manga or the old cursor; the cursor goes there either way.
+  function point(index, twice, modifiers) {
     if (editing) return
     poked()
+    if (modifiers & Qt.ShiftModifier && manga[index]) reduce({ type: "range", manga: manga, cursor: index, anchor: cursor })
+    else if (modifiers & Qt.ControlModifier && manga[index]) reduce({ type: "select", id: manga[index].id })
     reduce({ type: "point", index: index })
-    if (twice) key(Commands.enter())
+    if (twice && !(modifiers & (Qt.ShiftModifier | Qt.ControlModifier))) key(Commands.enter())
+  }
+
+  // A right click on a manga puts the cursor there and opens the menu at the
+  // pointer. Outside the selection, the selection ends first, so the menu's
+  // actions take this manga alone (Menus.clears).
+  function context(index, x, y) {
+    if (editing || !manga[index]) return
+    poked()
+    if (Menus.clears(selected, manga[index].id)) reduce({ type: "deselect" })
+    reduce({ type: "point", index: index })
+    menuRequested(x, y)
+  }
+
+  // Menus.items()' ctx for the cursor's manga, or null with none.
+  function menuContext() {
+    var m = manga[cursor]
+    if (!m) return null
+    return { config: !!config, unread: m.unread, chosen: selected.indexOf(m.id) !== -1, count: selected.length }
+  }
+
+  // Where the keyboard's menu opens: the cursor's cell, in window coordinates.
+  function cursorCorner() {
+    var item = (listed ? list : grid).itemAtIndex(cursor)
+    var fs = theme.fontSize
+    return item ? item.mapToItem(null, fs, fs) : view.mapToItem(null, fs * 2, fs * 4)
   }
 
   Timer {
@@ -568,9 +602,23 @@ Item {
     onHoveredChanged: if (!hovered) view.hoverGone()
   }
 
+  // One row above the grid while manga are selected; none otherwise, so the
+  // grid keeps its place.
+  SelectionBar {
+    id: bar
+    anchors.top: names.bottom
+    anchors.left: parent.left
+    anchors.right: parent.right
+    anchors.leftMargin: view.theme.fontSize * 2
+    anchors.rightMargin: view.theme.fontSize * 2
+    theme: view.theme
+    count: view.selected.length
+    onKey: function(event) { view.key(event) }
+  }
+
   GridView {
     id: grid
-    anchors.top: names.bottom
+    anchors.top: bar.bottom
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
@@ -601,9 +649,18 @@ Item {
       MouseArea {
         anchors.fill: parent
         hoverEnabled: view.hoverTracked
-        onClicked: view.point(cell.index, false)
-        onDoubleClicked: view.point(cell.index, true)
+        onClicked: function(mouse) { view.point(cell.index, false, mouse.modifiers) }
+        onDoubleClicked: function(mouse) { view.point(cell.index, true, mouse.modifiers) }
         onPositionChanged: view.hover(cell.modelData.id)
+      }
+
+      TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: function(eventPoint) { view.context(cell.index, eventPoint.scenePosition.x, eventPoint.scenePosition.y) }
+      }
+
+      HoverHandler {
+        id: hovering
       }
 
       Cover {
@@ -650,6 +707,37 @@ Item {
             wrapMode: Text.Wrap
           }
         }
+
+        // Hovering the cover offers Continue on its foot, over the title,
+        // for a manga with an unread chapter (continueReading's own test).
+        Rectangle {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: coverBox.border.width
+          height: continueLabel.implicitHeight + view.theme.fontSize * 0.6
+          visible: hovering.hovered && !view.menuOpen && cell.modelData.unread > 0 && !!view.config
+          color: Qt.alpha(view.theme.background, 0.8)
+
+          Text {
+            id: continueLabel
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            text: "Continue"
+            color: view.theme.accent
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.fontSmall
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              view.point(cell.index, false, 0)
+              view.continueReading(cell.modelData)
+            }
+          }
+        }
       }
 
       Text {
@@ -693,9 +781,14 @@ Item {
       MouseArea {
         anchors.fill: parent
         hoverEnabled: view.hoverTracked
-        onClicked: view.point(row.index, false)
-        onDoubleClicked: view.point(row.index, true)
+        onClicked: function(mouse) { view.point(row.index, false, mouse.modifiers) }
+        onDoubleClicked: function(mouse) { view.point(row.index, true, mouse.modifiers) }
         onPositionChanged: view.hover(row.modelData.id)
+      }
+
+      TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: function(eventPoint) { view.context(row.index, eventPoint.scenePosition.x, eventPoint.scenePosition.y) }
       }
 
       Rectangle {

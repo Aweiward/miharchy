@@ -49,7 +49,7 @@ Scope {
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
   // The top overlay's scope, editing prefix and hint (Overlays.js).
-  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, pane: paneDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
+  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, contextMenu: contextMenu, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, pane: paneDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
 
   // The Library's pane (Pane.js): its state, and its choices once core
@@ -645,7 +645,26 @@ Scope {
     keyRoot.forceActiveFocus()
   }
 
+  // The context menu (Menus.js) on the Library's cursor manga ("cover") or
+  // the keyed manga view's cursor chapter ("chapter"), at point (window
+  // coordinates), or at the cursor's item from the keyboard.
+  function showMenu(kind, point) {
+    var from = kind === "cover" ? libraryView : keyedDetail
+    var state = from.menuContext()
+    if (!state) return
+    var at = point || from.cursorCorner()
+    contextMenu.show(kind, state, at.x, at.y)
+  }
+
   function run(id) {
+    if (id.indexOf("menu.") === 0) {
+      contextMenu.run(id)
+      return
+    }
+    if (id === "library.menu" || id === "manga.menu") {
+      showMenu(id === "library.menu" ? "cover" : "chapter")
+      return
+    }
     if (id.indexOf("view.") === 0) {
       closeOverlays()
       view = id.slice(5)
@@ -1021,6 +1040,8 @@ Scope {
           onMigrate: function(list) { migrateView.startList(list) }
           onCheck: function(categories, done) { done(updatesView.check(categories)) }
           onQuit: root.run("window.quit")
+          menuOpen: contextMenu.open
+          onMenuRequested: function(x, y) { root.showMenu("cover", Qt.point(x, y)) }
         }
 
         CategoriesView {
@@ -1228,6 +1249,7 @@ Scope {
               onRead: function(chapters, chapterId) { reader.start(paneItem.manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
               onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
               onPoked: root.paneFocusNow()
+              onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
               onKey: function(event) {
                 root.paneFocusNow()
                 event.accepted = root.handleKey(event)
@@ -1299,6 +1321,7 @@ Scope {
           onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
+          onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
           skipFiltered: root.settingsState.values.skipFiltered
         }
 
@@ -1390,6 +1413,20 @@ Scope {
           color: theme.accent
           theme: theme
           onKey: function(event) { root.handleKey(event) }
+        }
+      }
+
+      // Over the views and the hint bar, under the reader.
+      ContextMenu {
+        id: contextMenu
+        anchors.fill: parent
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        onChosen: function(ids) {
+          ids.forEach(function(id) {
+            libraryView.keyed(id)
+            root.run(id)
+          })
         }
       }
 
