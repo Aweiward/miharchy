@@ -769,10 +769,37 @@ function count(n) {
   return n === 1 ? "the manga" : n + " manga"
 }
 
+// How many filters are on, tracker filters included.
+function filterCount(prefs) {
+  return FILTERS.filter(function(f) { return prefs[filterKey(f)] !== "off" }).length
+    + trackerRows(prefs).filter(function(r) { return r.state !== "off" }).length
+}
+
 // Whether the search or a filter may hide manga.
 function narrowed(prefs, query) {
-  return words(query).length > 0 || FILTERS.some(function(f) { return prefs[filterKey(f)] !== "off" })
-    || trackerRows(prefs).some(function(r) { return r.state !== "off" })
+  return words(query).length > 0 || filterCount(prefs) > 0
+}
+
+// The toolbar's sort: the sort's name and its direction, as the summary
+// writes the direction.
+function sortLabel(prefs) {
+  return sortOf(prefs).label + " " + (prefs.librarySortDirection === "desc" ? "↓" : "↑")
+}
+
+// The panel row a toolbar click puts the cursor on: the first of a kind.
+function firstRow(prefs, kind) {
+  return Math.max(0, rows(prefs).findIndex(function(r) { return r.kind === kind }))
+}
+
+// The width each of widths gets in room, in order, so the last ones elide
+// and none overlaps what lies past room. spacing sits between two.
+function fitWidths(widths, spacing, room) {
+  var used = 0
+  return widths.map(function(w) {
+    var got = Math.max(0, Math.min(w, room - used))
+    used += got + spacing
+    return got
+  })
 }
 
 // The category header's note: the search, the active filters, and the sort
@@ -844,7 +871,11 @@ if (typeof module !== "undefined") {
     moveToPayload: moveToPayload,
     tabLabel: tabLabel,
     choose: choose,
+    filterCount: filterCount,
     narrowed: narrowed,
+    sortLabel: sortLabel,
+    firstRow: firstRow,
+    fitWidths: fitWidths,
     summary: summary
   }
 }

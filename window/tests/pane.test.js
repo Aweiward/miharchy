@@ -153,3 +153,12 @@ test("the pane's choices are a Prefs table: width and on, off by default for hov
   assert.equal(P.storedWidth(read.paneWidth), 512);
   assert.deepEqual(Prefs.savePayload("paneWidth", 480).body.metas[0], { scope: "global", key: "miharchy.paneWidth", value: "480" });
 });
+
+test("the sort and filter panel docks from 1000 px while the pane shows, else it pops up", () => {
+  assert.equal(P.panelMode(1000), "docked");
+  assert.equal(P.panelMode(999), "popup");
+  assert.equal(P.panelMode(1440), "docked");
+  assert.equal(P.panelMode(560), "popup");
+  assert.equal(P.panelMode(1440, true), "docked");
+  assert.equal(P.panelMode(1440, false), "popup", "the pane is off: no column to dock in");
+});

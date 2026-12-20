@@ -31,6 +31,13 @@ function mode(width) {
   return "none"
 }
 
+// Where the sort and filter panel opens: "docked" in the pane's column
+// while the pane shows there (paneShown, true unless told otherwise),
+// else "popup" over the grid.
+function panelMode(width, paneShown) {
+  return mode(width) === "docked" && paneShown !== false ? "docked" : "popup"
+}
+
 function clampWidth(px) {
   var n = Math.round(Number(px))
   if (!isFinite(n)) return DEFAULT_WIDTH
@@ -128,6 +135,7 @@ if (typeof module !== "undefined") {
     MIN_WIDTH: MIN_WIDTH,
     MAX_WIDTH: MAX_WIDTH,
     mode: mode,
+    panelMode: panelMode,
     clampWidth: clampWidth,
     storedWidth: storedWidth,
     gridMin: gridMin,
