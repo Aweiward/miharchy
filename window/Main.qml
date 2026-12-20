@@ -71,6 +71,8 @@ Scope {
   // The manga the pane shows, or null.
   readonly property var paneTarget: Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover)
   readonly property bool paneOn: paneState.on
+  // The sort and filter panel sits in the pane's column, over the pane.
+  readonly property bool optionsDocked: libraryView.optionsOpen && Pane.panelMode(windowWidth, paneShown) === "docked"
   onWindowWidthChanged: paneState = Pane.reduce(paneState, { type: "width", width: windowWidth })
   onPaneTargetChanged: paneDebounce.restart()
   onPaneShownChanged: {
@@ -1017,6 +1019,7 @@ Scope {
           anchors.right: paneBox.left
           visible: root.view === "library" && screen === "grid"
           paneMode: Pane.mode(root.windowWidth)
+          optionsDocked: root.optionsDocked
           hoverTracked: root.paneShown && root.followsHover
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
@@ -1294,6 +1297,38 @@ Scope {
               if (root.paneDrag) paneStore.set([{ key: "paneWidth", value: String(root.paneDrag) }])
               root.paneDrag = 0
             }
+          }
+        }
+
+        // The sort and filter panel, docked: the pane's column and edge, over
+        // the pane, which keeps its state under it. The grid keeps its width.
+        Rectangle {
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.right: parent.right
+          width: paneBox.width
+          visible: root.optionsDocked
+          color: theme.background
+
+          // Under the panel: a click never reaches the pane beneath it.
+          MouseArea {
+            anchors.fill: parent
+          }
+
+          LibraryOptions {
+            anchors.fill: parent
+            anchors.margins: libraryView.theme.fontSize
+            theme: libraryView.theme
+            rows: libraryView.optionRows
+            cursor: libraryView.optionsCursor
+            onPointed: function(index) { libraryView.pointOption(index, false) }
+            onChosen: function(index) { libraryView.pointOption(index, true) }
+          }
+
+          Rectangle {
+            width: 1
+            height: parent.height
+            color: theme.panelBorder
           }
         }
 

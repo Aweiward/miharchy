@@ -123,6 +123,9 @@ Item {
   // coordinates). Main.qml sets menuOpen while it shows.
   signal menuRequested(real x, real y)
   property bool menuOpen: false
+  // Main.qml shows the sort and filter panel in the pane's column while the
+  // pane is there (Pane.panelMode); this view then shows no popup.
+  property bool optionsDocked: false
 
   signal key(var event)
   signal editEnded()
@@ -290,12 +293,25 @@ Item {
     })
   }
 
-  // The panel scrolls so the cursor's row shows whole.
-  onOptionsCursorChanged: Qt.callLater(showOption)
-  onOptionsOpenChanged: if (optionsOpen) Qt.callLater(showOption)
-  function showOption() {
-    var item = optionItems.itemAt(optionsCursor)
-    if (item) optionsFlick.contentY = Library.scrollTo(optionsFlick.contentY, optionsFlick.height, item.y, item.height, options.implicitHeight)
+  // A click on a panel row moves its cursor; a double click then sends Enter.
+  function pointOption(index, twice) {
+    reduce({ type: "optionsPoint", index: index })
+    if (twice) key(Commands.enter())
+  }
+
+  // A toolbar click: the command as its key would run it, the pane's keys
+  // back on the grid first, as a click on a cover does.
+  function clicked(id) {
+    poked()
+    keyed(id)
+    run(id)
+  }
+
+  // The Filter and Sort controls: F opens the panel, the cursor on the
+  // first row of that kind.
+  function openOptions(kind) {
+    clicked("library.options")
+    reduce({ type: "optionsPoint", index: Library.firstRow(tabbed, kind) })
   }
 
   // Mihon's continue reading: the reader opens on the manga's next unread
@@ -533,12 +549,49 @@ Item {
     return true
   }
 
+  // The toolbar's row (GLOSSARY.md): the category tabs and the summary on
+  // the left, the search, Filter and Sort controls on the right, or the
+  // selection bar in their place. The tabs and the summary elide rather
+  // than reach the controls.
+  readonly property bool toolbarShown: connection.manga.length > 0
+  // Under 700 px the controls shrink to their keys.
+  readonly property bool compact: paneMode === "none"
+  // The keys as keys.json binds them now.
+  readonly property string searchKey: Commands.hintText("/", visible ? "library" : "")
+  readonly property string filterKey: Commands.hintText("F", visible ? "library" : "")
+  readonly property var labels: (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary])
+  readonly property var fits: Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5)
+
+  FontMetrics {
+    id: tabFont
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.fontSmall
+  }
+
+  component Control: Text {
+    id: control
+    signal activated()
+    textFormat: Text.PlainText
+    anchors.bottom: parent.bottom
+    color: pointer.containsMouse ? view.theme.foreground : view.theme.muted
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.fontSmall
+
+    MouseArea {
+      id: pointer
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: control.activated()
+    }
+  }
+
   Row {
     id: names
     x: view.theme.fontSize * 2.5
     height: visible ? view.theme.fontSize * 2.5 : 0
     spacing: view.theme.fontSize * 1.5
-    visible: view.switcher.length > 1 || view.editing || view.summary !== ""
+    visible: view.switcher.length > 1 || view.editing || view.summary !== "" || view.toolbarShown
 
     Repeater {
       model: view.switcher.length > 1 ? view.switcher : []
@@ -549,6 +602,9 @@ Item {
         required property var modelData
         required property int index
         anchors.bottom: parent.bottom
+        width: view.fits[index] || 0
+        visible: width > 0
+        elide: Text.ElideRight
         text: Library.tabLabel(modelData, view.prefs, view.query)
         color: index === view.switcherIndex ? view.theme.foreground : view.theme.muted
         font.underline: index === view.switcherIndex
@@ -565,34 +621,84 @@ Item {
     Text {
       textFormat: Text.PlainText
       anchors.bottom: parent.bottom
-      visible: view.editing
-      text: "/"
-      color: view.theme.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    TextInput {
-      id: field
-      anchors.bottom: parent.bottom
-      width: view.theme.fontSize * 20
-      visible: view.editing
-      clip: true
-      color: view.theme.foreground
-      selectionColor: view.theme.selected
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-      onTextChanged: if (view.editing) view.reduce({ type: "query", query: text })
-      Keys.onPressed: function(event) { view.key(event) }
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      anchors.bottom: parent.bottom
+      width: view.fits[view.fits.length - 1] || 0
+      visible: width > 0
+      elide: Text.ElideRight
       text: view.summary
       color: view.theme.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
+    }
+  }
+
+  Row {
+    id: controls
+    anchors.top: parent.top
+    anchors.right: parent.right
+    anchors.rightMargin: view.theme.fontSize * 2
+    height: names.height
+    spacing: view.theme.fontSize * 1.5
+    visible: view.toolbarShown
+
+    SelectionBar {
+      theme: view.theme
+      count: view.selected.length
+      compact: view.compact
+      maxWidth: view.width - view.theme.fontSize * 4
+      onKey: function(event) { view.key(event) }
+    }
+
+    // The existing search: the field takes the label's place while it edits.
+    Item {
+      width: view.editing ? Math.min(view.theme.fontSize * 20, view.width / 2) : searchLabel.implicitWidth
+      height: parent.height
+      visible: view.editing || view.selected.length === 0
+
+      Control {
+        id: searchLabel
+        visible: !view.editing
+        text: view.compact ? view.searchKey : view.searchKey + " search"
+        onActivated: view.clicked("library.search")
+      }
+
+      Row {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        visible: view.editing
+
+        Text {
+          id: slash
+          textFormat: Text.PlainText
+          text: "/"
+          color: view.theme.accent
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+        }
+
+        TextInput {
+          id: field
+          width: parent.width - slash.width
+          clip: true
+          color: view.theme.foreground
+          selectionColor: view.theme.selected
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+          onTextChanged: if (view.editing) view.reduce({ type: "query", query: text })
+          Keys.onPressed: function(event) { view.key(event) }
+        }
+      }
+    }
+
+    Control {
+      visible: view.selected.length === 0
+      text: view.compact ? view.filterKey : "Filter" + (Library.filterCount(view.prefs) ? " (" + Library.filterCount(view.prefs) + ")" : "") + "  " + view.filterKey
+      onActivated: view.openOptions("filter")
+    }
+
+    Control {
+      visible: view.selected.length === 0 && !view.compact
+      text: "Sort: " + Library.sortLabel(view.tabbed) + "  " + view.filterKey
+      onActivated: view.openOptions("sort")
     }
   }
 
@@ -602,23 +708,9 @@ Item {
     onHoveredChanged: if (!hovered) view.hoverGone()
   }
 
-  // One row above the grid while manga are selected; none otherwise, so the
-  // grid keeps its place.
-  SelectionBar {
-    id: bar
-    anchors.top: names.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: view.theme.fontSize * 2
-    anchors.rightMargin: view.theme.fontSize * 2
-    theme: view.theme
-    count: view.selected.length
-    onKey: function(event) { view.key(event) }
-  }
-
   GridView {
     id: grid
-    anchors.top: bar.bottom
+    anchors.top: names.bottom
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
@@ -945,73 +1037,27 @@ Item {
   }
 
   // The sort, filter and display panel scrolls once its rows pass the
-  // window's height.
+  // window's height. Docked, Main.qml shows it in the pane's column instead.
   Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    height: Math.min(options.implicitHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
-    visible: view.optionsOpen
+    height: Math.min(popup.contentHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
+    visible: view.optionsOpen && !view.optionsDocked
     color: view.theme.background
     border.width: 1
     border.color: view.theme.muted
 
-    Flickable {
-      id: optionsFlick
+    LibraryOptions {
+      id: popup
       anchors.fill: parent
       anchors.margins: view.theme.fontSize
-      contentHeight: options.implicitHeight
-      clip: true
-      boundsBehavior: Flickable.StopAtBounds
-
-      Column {
-        id: options
-        width: optionsFlick.width
-
-        Repeater {
-          id: optionItems
-          model: view.optionRows
-
-          Column {
-            id: option
-            required property var modelData
-            required property int index
-            readonly property bool current: index === view.optionsCursor
-            readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
-            width: options.width
-
-            // A heading before the first row of each kind.
-            Text {
-              textFormat: Text.PlainText
-              visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
-              topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-              text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
-              color: view.theme.muted
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSmall
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
-              color: option.current ? view.theme.accent : option.on ? view.theme.foreground : view.theme.muted
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSize
-
-              MouseArea {
-                anchors.fill: parent
-                onClicked: view.reduce({ type: "optionsPoint", index: option.index })
-                onDoubleClicked: {
-                  view.reduce({ type: "optionsPoint", index: option.index })
-                  view.key(Commands.enter())
-                }
-              }
-            }
-          }
-        }
-      }
+      theme: view.theme
+      rows: view.optionRows
+      cursor: view.optionsCursor
+      onPointed: function(index) { view.pointOption(index, false) }
+      onChosen: function(index) { view.pointOption(index, true) }
     }
   }
 }
