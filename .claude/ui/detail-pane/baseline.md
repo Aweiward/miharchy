@@ -53,19 +53,19 @@ Two things are already failing before any change. The cold-start `rows` and `cov
 
 ## Inputs on the baseline
 
-An input is one key press or one click. A double click counts as 2. Measured by `ui-flows.js`, `ui-actions.js` and `ui-hints.js`, which drive the real window and wait for the result to show on screen.
+An input is one key press or one click. A double click counts as 2. Measured by `ui-flows.js` and `ui-actions.js`, which drive the real window. `ui-hints.js` only lists the hint bar's clickable parts. The counts for the 4 titles come from one run, `uib-flows3`. The two runs before it (`uib-flows`, `uib-flows2`) returned no result because of a bug in my scenario file, which I fixed.
 
 | Task | Keyboard | Mouse |
 |---|---|---|
 | See the chapter lists of 4 neighbouring titles | 10 (Enter, then Esc, `l`, Enter for each next title) | 11 (double click, then "esc back" click and a double click for each next title) |
-| Mark one chapter read, from the grid | 2 (Enter, R) and 1 more (Esc) to return | 3 (double click, then the "R read" hint on the full page) and 1 more ("esc back") to return |
+| Mark one chapter read, from the grid | 2 (Enter, R) | 3 (double click, then the "R read" hint on the full page) |
 | Mark a whole manga read, from the grid | 1 (R) | none: the grid's hint bar has no R and there is no pointer route |
 | Download from the grid | 1 (d), then the menu | 3 (double click, then the "d download" hint on the full page) |
 | Change categories from the grid | 1 (C) | 3 (double click, then the "c categories" hint on the full page) |
 
-The mouse routes for download and categories were counted from the hint bar of the full page (`ui-hints.js`); the click on the hint ran, and the end state was not read back. The other rows were read back from the window.
+The window was read back for the keyboard rows, for mark one chapter read, and for the 4-title task. The mouse routes for download and categories were counted from the full page's hint bar (listed by `ui-hints.js`). `ui-actions.js` ran the clicks, and its end check was a 3 second timer, not a read-back. The counts do not include the Esc or "esc back" that returns to the grid.
 
-Right click does nothing anywhere in the baseline, and `hoverEnabled` appears once, in `HintBar.qml`.
+Right click: the baseline code has no right-button handler in `window/` or `plugin/` (a grep for `RightButton` and `acceptedButtons`, not a driven test). `hoverEnabled` appears once in `window/`, in `HintBar.qml`, and once in `plugin/Mark.qml`.
 
 ## Screenshots
 
