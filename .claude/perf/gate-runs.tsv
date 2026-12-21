@@ -51,3 +51,4 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-20T14:28:15Z	uia-g	073acfd	fe9e0dd2da82	b3122f18f28a	fail	8 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,updates-2000w
 2026-12-20T22:45:55Z	uic-g2	323409f	42e0b8621c19	4a7e2aa89298	fail	7 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000
 2026-12-21T00:54:54Z	uie-g	7ec303a	40805fbc2b18	4a7e2aa89298	fail	7 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000
+2026-12-21T13:32:24Z	fin-g	05d937f	8bcee2ae276c	4974629d179b	fail	7 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000
