@@ -5,7 +5,7 @@ The Upcoming screen (#446, Mihon's Upcoming): library manga still publishing who
 ## Sub-features
 - The line above the list counts the library manga left out ("N library manga are left out: no estimate, past due, or finished."), or says the load failed.
 - `j`/`k` or the arrows move, `Enter` opens the manga detail, `r` reloads, `Esc`/`Backspace` go back to Updates. It reloads each time it shows.
-- Core's `upcoming.list` answers `{ mangas: [{ id, title, thumbnailUrl, coverFile, nextUpdate, day }], leftOutCount }`: library manga with `remote_status` 1 (ongoing) or 4 (on hiatus) and `state_chapter_next_update` at or after local midnight. The release period (`updates.md`, `manga.md`) sets `nextUpdate`.
+- Core's `upcoming.list` answers `{ mangas: [{ id, title, thumbnailUrl, coverFile, nextUpdate, day }], leftOutCount }`: library manga with `remote_status` 1 (ongoing) or 4 (publishing finished; on hiatus, 6, is left out) and `state_chapter_next_update` at or after local midnight. The release period (`updates.md`, `manga.md`) sets `nextUpdate`.
 
 ## How to get to it (user POV)
 Updates (`2`), then `c`. Or the palette's "Upcoming" (`root.run("view.upcoming")`).
@@ -15,7 +15,7 @@ No route sets a manga's status or next update; write them into `$RUN/core/data/c
 ```sh
 sqlite3 <RUN>/core/data/core.db "UPDATE manga SET remote_status=1, state_chapter_next_update=$(date -d 'today 12:00' +%s)000 WHERE id=<A>; UPDATE manga SET remote_status=4, state_chapter_next_update=$(date -d 'tomorrow 12:00' +%s)000 WHERE id=<B>; UPDATE manga SET remote_status=2, state_chapter_next_update=$(date -d 'today 12:00' +%s)000 WHERE id=<C>; UPDATE manga SET remote_status=1, state_chapter_next_update=$(date -d 'yesterday 12:00' +%s)000 WHERE id=<D>"
 ```
-A and B list (Today, Tomorrow); C (finished) and D (past due) make `leftOutCount` 2.
+A and B list (Today, Tomorrow); C (finished) and D (past due) make `leftOutCount` 2. A manga at status 6 (on hiatus) is left out too: on 2026-12-21 one due tomorrow did not list, while a status 4 one did.
 
 ## Driving it with drive.sh
 ```js

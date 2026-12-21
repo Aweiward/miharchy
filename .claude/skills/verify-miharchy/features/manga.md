@@ -5,7 +5,7 @@ The manga detail's chapter list: mark read or unread, bookmark, mark every earli
 ## Sub-features
 - `R` marks the chapter under the cursor, or the `v` selection, read. Only unread chapters change; `lastPageRead` stays.
 - `u` marks them unread. A chapter with a page read also goes back to `lastPageRead` 0 (Mihon's `SetReadStatus`).
-- `b` bookmarks them, or removes the bookmark when every one has it (Mihon's bottom menu). A bookmarked chapter shows `★` and the accent color.
+- `b` bookmarks them, or removes the bookmark when every one has it (Mihon's bottom menu). A bookmarked chapter shows `★`, in the accent color unless it is read (a read row stays muted: `MangaDetail.qml` tests `read` first).
 - `P` marks every chapter before the cursor in reading order read, among the chapters shown, without the one under it (Mihon's `markPreviousChapterRead`): below the cursor when the list is descending, above it when ascending. A chapter the filter hides stays as it is.
 - `F` opens the filter and sort panel. Filters: unread, downloaded, bookmarked, each off, include or exclude. Sorts: by source, chapter number, upload date. Choosing the current sort flips its direction; a new sort starts ascending (Mihon's `SetMangaChapterFlags`). Descending is newest first; source order breaks ties.
 - The `F` panel also lists the manga's scanlators (A to Z, ignoring case) between the filters and the sorts. Enter on one excludes it (`[-]`) or lets it back (`[ ]`), saved at once to manga meta `miharchy.excludedScanlators` as a JSON list (Mihon's `ScanlatorFilterDialog`). An excluded scanlator's chapters leave the list, the next-chapter pick, and the reader's chapter list even with skip filtered off; the chapter opened stays. Save as default never touches them. The panel scrolls when the rows run past the window.
@@ -51,7 +51,7 @@ Bookmark, filter, sort and resume. The panel rows run unread, downloaded, bookma
   [4000, function() { log("resume", mangaDetail.resume); key("j"); key("b") }],
   [3000, function() { log("bookmarks", mangaDetail.detail.chapters.map(function(c) { return [c.id, c.bookmarked] })); key("F"); key("Enter") }],
   [1500, function() { log("unread-only", mangaDetail.shown.map(function(c) { return c.id })); grab("filter"); key("Enter"); key("Enter"); for (var n = mangaDetail.optionRows.map(function(r) { return r.id }).indexOf("uploadDate"); n > 0; n--) key("j"); key("Enter") }],
-  [1500, function() { log("by-date-asc", mangaDetail.shown.map(function(c) { return c.id })); key("j"); key("Enter") }],
+  [1500, function() { log("by-date-asc", mangaDetail.shown.map(function(c) { return c.id })); key("Enter") }],
   [2500, function() { key("Esc"); key(" ") }],
   [5000, function() { log("reader", [reader.reader.chapters[reader.reader.index].id, reader.reader.page]); key("Esc") }],
   [1500, function() { done() }]
