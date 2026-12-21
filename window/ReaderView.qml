@@ -433,10 +433,12 @@ Rectangle {
 
   function hudEvent(ev) {
     var prevPending = hudState.dwellPending
+    var prevPos = hudState.pendingPos
     var next = ReaderHud.reduce(hudState, ev)
     if (next !== hudState) hudState = next
-    if (ev.type === "pointer" && next.dwellPending && !prevPending) hudDwellTimer.restart()
-    else if (ev.type === "pointer" && next.dwellPending && (ev.movedPx || 0) >= ReaderHud.ARM_PX) hudDwellTimer.restart()
+    if (ev.type === "pointer" && next.dwellPending && (!prevPending || next.pendingPos !== prevPos)) {
+      hudDwellTimer.restart()
+    }
     syncHudTimer()
   }
 
@@ -842,6 +844,7 @@ Rectangle {
 
   function openEdit() {
     if (!reader || reader.state !== "ok") return
+    hudEvent({ type: "cancelDwell" })
     editing = true
     field.text = ""
     field.forceActiveFocus()
@@ -1518,6 +1521,7 @@ Rectangle {
         view.openPageMenu(mouse.x, mouse.y)
         return
       }
+      view.hudEvent({ type: "cancelDwell" })
       view.autoSpeed = 0
       var f = view.flick()
       scrollAnimation.stop()
@@ -1545,7 +1549,10 @@ Rectangle {
       f.contentX = Reader.within(startAt.x - dx, f.originX, f.contentWidth, f.width)
       f.contentY = Reader.within(startAt.y - dy, f.originY, f.contentHeight, f.height)
     }
-    onExited: lastHover = Qt.point(-1, -1)
+    onExited: {
+      lastHover = Qt.point(-1, -1)
+      view.hudEvent({ type: "cancelDwell" })
+    }
     onClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.tap(mouse.x, mouse.y) }
     // Each click of a quick pair turns, as each tap does in Mihon.
     onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.tap(mouse.x, mouse.y) }
@@ -1945,11 +1952,13 @@ Rectangle {
     }
   }
 
-  // Under the open panel: a click outside it closes it and never turns a page.
+  // Under the open panel: clicks and wheel never leak to the page behind it.
   MouseArea {
     anchors.fill: parent
     visible: view.panelOpen
-    onClicked: view.panelOpen = false
+    acceptedButtons: Qt.AllButtons
+    onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.panelOpen = false }
+    onWheel: function(wheel) { wheel.accepted = true }
   }
 
   // The settings panel, drawn as a manga's chapter filter and sort.
@@ -1961,17 +1970,29 @@ Rectangle {
     anchors.margins: view.theme.fontSize * 2
     anchors.topMargin: view.hudShown ? view.topBarHeight + view.theme.fontSize : view.theme.fontSize * 2
     width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
-    height: Math.min(parent.height - anchors.topMargin - view.bottomBarHeight - view.theme.fontSize * 2, panel.implicitHeight + view.theme.fontSize * 2)
+    readonly property real maxHeight: Math.max(view.theme.fontSize * 6, parent.height - anchors.topMargin - view.bottomBarHeight - view.theme.fontSize * 2)
+    height: Math.min(maxHeight, panel.implicitHeight + panelHint.implicitHeight + view.theme.fontSize * 2.8)
     visible: view.panelOpen
     clip: true
     color: Qt.alpha(view.theme.panel, 1)
     border.width: 1
     border.color: view.theme.panelBorder
 
+    // Keeps margin clicks, right-clicks, and over-scrolled wheel events off the page.
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.AllButtons
+      onWheel: function(wheel) { wheel.accepted = true }
+    }
+
     Flickable {
       id: panelFlick
-      anchors.fill: parent
+      anchors.top: parent.top
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: panelHint.top
       anchors.margins: view.theme.fontSize
+      anchors.bottomMargin: view.theme.fontSize * 0.6
       clip: true
       contentWidth: width
       contentHeight: panel.implicitHeight
@@ -1989,7 +2010,7 @@ Rectangle {
       Connections {
         target: view
         function onPanelCursorChanged() { if (view.panelOpen) panelFlick.followCursor() }
-        function onPanelOpenChanged() { if (view.panelOpen) panelFlick.contentY = 0 }
+        function onPanelOpenChanged() { if (view.panelOpen) Qt.callLater(panelFlick.followCursor) }
       }
 
       Column {
@@ -2164,15 +2185,19 @@ Rectangle {
             }
           }
         }
-
-        HintBar {
-          topPadding: view.theme.fontSize * 0.8
-          theme: view.theme
-          scope: "reader-settings"
-          text: "j k move   enter change   esc close"
-          onKey: function(event) { view.key(event) }
-        }
       }
+    }
+
+    HintBar {
+      id: panelHint
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      anchors.margins: view.theme.fontSize
+      theme: view.theme
+      scope: "reader-settings"
+      text: "j k move   enter change   esc close"
+      onKey: function(event) { view.key(event) }
     }
   }
 

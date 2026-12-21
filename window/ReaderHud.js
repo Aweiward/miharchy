@@ -76,7 +76,7 @@ function hiddenChanges() {
 
 // Which edge band y falls in ("top" | "bottom" | null).
 function edgeHit(y, height, edgePx) {
-  if (!(height > 0)) return null
+  if (!(height > 0) || y < 0 || y > height) return null
   var band = Math.min(edgePx > 0 ? edgePx : EDGE_PX, height / 4)
   if (y <= band) return "top"
   if (y >= height - band) return "bottom"
@@ -120,8 +120,9 @@ function scrubberRatio(page, count) {
 //   "hide"     explicit hide (unless pinned)
 //   "toggle"   i key: flips shown (armed at once when shown)
 //   "idle"     idle timer fired: hides unless event.pinned
-//   "tap"      page tap landed: cancels pending dwell and dismisses the HUD
-//   "pointer"  { x, y, height, movedPx, edgePx? }: pointer moved while not dragging
+//   "tap"         page tap landed: cancels pending dwell and dismisses the HUD
+//   "cancelDwell" pointer exited window, pressed, or go-to opened: cancels pending dwell only
+//   "pointer"     { x, y, height, movedPx, edgePx? }: pointer moved while not dragging
 //   "dwell"    edge dwell timer fired: reveals HUD unarmed until pointer aims
 //   "arm"      marks controls armed once the user aimed onto a control
 //   "mode"     { mode }: "edges" | "anywhere"
@@ -134,6 +135,8 @@ function reduce(state, event) {
     case "close":
     case "tap":
       return state.shown || state.dwellPending || state.armed ? copy(state, hiddenChanges()) : state
+    case "cancelDwell":
+      return state.dwellPending ? copy(state, { dwellPending: false, pendingPos: null }) : state
     case "show":
       if (state.shown && state.armed && !state.dwellPending && state.showPos === null) return state
       return copy(state, { shown: true, armed: true, showPos: null, dwellPending: false, pendingPos: null })
@@ -170,11 +173,14 @@ function reduce(state, event) {
         return state
       }
       if (edgeHit(event.y, event.height, event.edgePx) !== null) {
+        if (state.dwellPending && state.pendingPos && pos && dist(pos, state.pendingPos) < ARM_PX) {
+          return state
+        }
         return copy(state, { dwellPending: true, pendingPos: pos })
       }
       return state.dwellPending ? copy(state, { dwellPending: false, pendingPos: null }) : state
     case "mode":
-      return MODES.indexOf(event.mode) !== -1 && event.mode !== state.mode ? copy(state, { mode: event.mode }) : state
+      return MODES.indexOf(event.mode) !== -1 && event.mode !== state.mode ? copy(state, { mode: event.mode, dwellPending: false, pendingPos: null }) : state
     case "idleMs":
       return typeof event.ms === "number" && event.ms > 0 && event.ms !== state.idleMs ? copy(state, { idleMs: event.ms }) : state
     case "dwellMs":

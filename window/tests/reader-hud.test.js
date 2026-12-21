@@ -19,6 +19,8 @@ test("edgeHit detects top and bottom edge bands and ignores center", () => {
   assert.equal(Hud.edgeHit(852, 900), "bottom");
   assert.equal(Hud.edgeHit(900, 900), "bottom");
   assert.equal(Hud.edgeHit(10, 0), null);
+  assert.equal(Hud.edgeHit(-1, 900), null);
+  assert.equal(Hud.edgeHit(901, 900), null);
   // On a very short viewport, band caps at height / 4 so middle stays clear
   assert.equal(Hud.edgeHit(50, 120, 48), null);
   assert.equal(Hud.edgeHit(20, 120, 48), "top");
@@ -65,6 +67,29 @@ test("edges mode waits for edge dwell before showing HUD, never shows on center 
   // Explicit tap dismisses shown HUD even if pointer rested in the band
   s = Hud.reduce(s, { type: "tap" });
   assert.equal(s.shown, false, "page tap dismisses shown HUD");
+});
+
+test("cancelDwell clears pending edge dwell without hiding an already-shown HUD, and edge glides re-anchor only past ARM_PX", () => {
+  let s = Hud.initial({ mode: "edges" });
+  s = Hud.reduce(s, { type: "pointer", x: 100, y: 12, height: 900, movedPx: 2 });
+  const anchor = s.pendingPos;
+  assert.equal(s.dwellPending, true);
+  // Small high-Hz steps (< ARM_PX from anchor) keep the same state reference (no QML churn)
+  const s1 = Hud.reduce(s, { type: "pointer", x: 102, y: 12, height: 900, movedPx: 2 });
+  assert.equal(s1, s);
+  // Cumulative glide >= ARM_PX updates pendingPos so the dwell timer restarts
+  const s2 = Hud.reduce(s1, { type: "pointer", x: 105, y: 12, height: 900, movedPx: 3 });
+  assert.notEqual(s2.pendingPos, anchor);
+  assert.deepEqual(s2.pendingPos, { x: 105, y: 12 });
+  // cancelDwell (pointer exit / drag press / go-to) clears pending dwell
+  const s3 = Hud.reduce(s2, { type: "cancelDwell" });
+  assert.equal(s3.dwellPending, false);
+  // cancelDwell does NOT hide an already-shown HUD
+  const shown = Hud.reduce(Hud.initial(), { type: "show" });
+  assert.equal(Hud.reduce(shown, { type: "cancelDwell" }).shown, true);
+  // Changing mode clears pending dwell
+  const m = Hud.reduce(s2, { type: "mode", mode: "anywhere" });
+  assert.equal(m.dwellPending, false);
 });
 
 test("explicit reveal (show or toggle) arms HUD controls immediately", () => {

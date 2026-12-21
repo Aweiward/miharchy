@@ -807,6 +807,10 @@ test("Ctrl+Right moves from the Library's grid to the pane, Ctrl+Left back; plai
 test("i toggles the pane and p its drawer on Library, Updates and History; elsewhere they keep their meaning", () => {
   assert.equal(C.dispatch({ view: "library" }, text("i")), "library.paneToggle");
   assert.equal(C.dispatch({ view: "library" }, text("p")), "library.paneDrawer");
+  assert.equal(C.dispatch({ view: "updates" }, text("i")), "updates.paneToggle");
+  assert.equal(C.dispatch({ view: "updates" }, text("p")), "updates.paneDrawer");
+  assert.equal(C.dispatch({ view: "history" }, text("i")), "history.paneToggle");
+  assert.equal(C.dispatch({ view: "history" }, text("p")), "history.paneDrawer");
   assert.equal(C.dispatch({ view: "library" }, C.keyEvent(0x49, "i", CTRL)), null, "Ctrl-i is not i");
   assert.equal(C.dispatch({ view: "manga" }, text("i")), "manga.interval", "on a manga i is still the interval");
   assert.equal(C.dispatch({ view: "manga" }, text("p")), null);
