@@ -1408,7 +1408,7 @@ Rectangle {
 
         Text {
           textFormat: Text.PlainText
-          visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
+          visible: option.index === 0 || !view.optionRows[option.index - 1] || option.modelData.kind !== view.optionRows[option.index - 1].kind
           topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
           text: ({ filter: "Filter", scanlator: "Scanlators (exclude)", sort: "Sort", display: "Chapter label", "default": "Default" })[option.modelData.kind]
           color: view.theme.muted

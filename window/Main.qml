@@ -300,6 +300,7 @@ Scope {
     readingCard.open = false
     stats.open = false
     contextMenu.close()
+    paneState = Pane.reduce(paneState, { type: "focusGrid" })
   }
 
   // The mark's update rows land here, through the launcher's open-chapter.
@@ -933,6 +934,11 @@ Scope {
         window.fullscreen = !window.fullscreen
         break
       case "window.quit":
+        // In the reader, q never quits the window (even with the page menu open).
+        if (reader.open && contextMenu.open) {
+          contextMenu.close()
+          break
+        }
         reader.quit()
         break
       case "window.restart":
@@ -1523,6 +1529,9 @@ Scope {
         onChosen: function(ids) {
           ids.forEach(function(id) {
             libraryView.keyed(id)
+            updatesView.paneNote = ""
+            historyView.paneNote = ""
+            if (id !== "updates.deleteDownload") updatesView.armed = false
             root.run(id)
           })
         }

@@ -221,7 +221,7 @@ Item {
     anchors.margins: view.theme.fontSize * 2
     wrapMode: Text.Wrap
     visible: text !== ""
-    text: view.armed === "clear" ? "X again to clear all history. Read state stays." : view.error ? view.error : view.opening ? "Opening " + view.entries[view.cursor].title : view.paneNote
+    text: view.armed === "clear" ? "X again to clear all history. Read state stays." : view.error ? view.error : view.opening && view.entries[view.cursor] ? "Opening " + view.entries[view.cursor].title : view.paneNote
     color: view.armed === "clear" || view.error ? view.theme.urgent : view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSmall

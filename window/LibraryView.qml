@@ -162,7 +162,7 @@ Item {
     Qt.callLater(show)
   }
   onHoverTrackedChanged: if (!hoverTracked) hoverGone()
-  onListedChanged: { show(); hoveredCell = null }
+  onListedChanged: { show(); clearHover() }
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
 
@@ -559,8 +559,8 @@ Item {
   // The keys as keys.json binds them now.
   readonly property string searchKey: Commands.hintText("/", visible ? "library" : "")
   readonly property string filterKey: Commands.hintText("F", visible ? "library" : "")
-  readonly property var labels: toolbarShown ? (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary]) : []
-  readonly property var fits: toolbarShown ? Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5) : []
+  readonly property var labels: names.visible ? (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary]) : []
+  readonly property var fits: names.visible ? Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5) : []
 
   FontMetrics {
     id: tabFont
@@ -713,17 +713,30 @@ Item {
   property Item hoveredCell: null
   property int hoveredCellIndex: -1
   property var hoveredCellManga: null
-  onVisibleChanged: if (!visible) hoveredCell = null
-  onMangaChanged: hoveredCell = null
+  property bool cellMouseInside: false
+  onVisibleChanged: if (!visible) clearHover()
+  onMangaChanged: clearHover()
+
+  function clearHover() {
+    cellMouseInside = false
+    hoveredCell = null
+    hoveredCellIndex = -1
+    hoveredCellManga = null
+  }
 
   function cellEntered(cellItem, idx, itemData) {
+    cellMouseInside = true
     hoveredCell = cellItem
     hoveredCellIndex = idx
     hoveredCellManga = itemData
   }
 
   function cellExited(cellItem) {
-    if (hoveredCell === cellItem) hoveredCell = null
+    if (hoveredCell !== cellItem) return
+    cellMouseInside = false
+    Qt.callLater(function() {
+      if (!view.cellMouseInside && !continueMouse.containsMouse && view.hoveredCell === cellItem) view.clearHover()
+    })
   }
 
   GridView {
@@ -739,7 +752,8 @@ Item {
     model: view.listed ? [] : rows
     cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize)
     cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize)
-    onMovingChanged: if (moving) view.hoveredCell = null
+    onMovingChanged: if (moving) view.clearHover()
+    onContentYChanged: if (view.hoveredCell) view.clearHover()
 
     // Hovering a cover offers Continue on its foot, over the title,
     // for a manga with an unread chapter (continueReading's own test).
@@ -755,7 +769,7 @@ Item {
       width: Math.max(0, coverW - 4)
       height: continueLabel.implicitHeight + view.theme.fontSize * 0.6
       y: host ? host.y + coverH - height - 2 : 0
-      visible: (host !== null || continueMouse.containsMouse) && itemData !== null && !view.menuOpen && itemData.unread > 0 && !!view.config
+      visible: host !== null && itemData !== null && !view.menuOpen && itemData.unread > 0 && !!view.config
       color: Qt.alpha(view.theme.background, 0.8)
 
       Text {
@@ -773,6 +787,7 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
+        onExited: Qt.callLater(function() { if (!view.cellMouseInside && !continueMouse.containsMouse) view.clearHover() })
         onClicked: {
           if (!continueOverlay.itemData) return
           view.point(view.hoveredCellIndex, false, 0)
@@ -1071,7 +1086,7 @@ Item {
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    active: view.optionsOpen && !view.optionsDocked
+    active: view.visible && view.optionsOpen && !view.optionsDocked
     sourceComponent: Rectangle {
       width: view.theme.fontSize * 22
       height: Math.min(popup.contentHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)

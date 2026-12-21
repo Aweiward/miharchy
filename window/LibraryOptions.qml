@@ -49,7 +49,7 @@ Flickable {
         // A heading before the first row of each kind.
         Text {
           textFormat: Text.PlainText
-          visible: option.index === 0 || option.modelData.kind !== panel.rows[option.index - 1].kind
+          visible: option.index === 0 || !panel.rows[option.index - 1] || option.modelData.kind !== panel.rows[option.index - 1].kind
           topPadding: option.index === 0 ? 0 : panel.theme.fontSize * 0.8
           text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
           color: panel.theme.muted

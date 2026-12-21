@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 import "Browse.js" as Browse
@@ -185,7 +186,7 @@ Item {
   function menuContext() {
     const row = rows[cursor]
     if (!row) return null
-    return { config: !!config, failed: !!row.failed, chosen: selected.indexOf(row.id) !== -1, downloaded: !!row.downloaded }
+    return { config: !!config, failed: !!row.failed, chosen: selected.indexOf(row.id) !== -1, downloaded: Downloads.removePayload(targets, queue) !== null }
   }
 
   function cursorCorner() {
@@ -365,6 +366,7 @@ Item {
           onPressed: function(mouse) {
             if (mouse.button !== Qt.RightButton) return
             view.poked()
+            if (Menus.clears(view.selected, entry.modelData.id)) view.selected = []
             view.cursorId = entry.modelData.id
             const pt = mapToItem(null, mouse.x, mouse.y)
             view.menuRequested(pt.x, pt.y)
