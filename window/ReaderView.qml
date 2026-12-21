@@ -830,20 +830,14 @@ Rectangle {
   function go(event) {
     var prev = reader
     var next = Reader.reduce(reader, event)
+    verticalSlideAnim.stop()
+    pager.verticalSlideY = 0
     if (next.index === reader.index) {
       turnedBack = !!(prev && (next.page < prev.page || (next.page === prev.page && next.half < prev.half)))
       reader = next
-      if (prev && prev.mode === "paged-vertical" && !inStrip && (prev.page !== next.page || prev.half !== next.half)) {
-        verticalSlideAnim.stop()
-        const forward = next.page > prev.page || (next.page === prev.page && next.half > prev.half)
-        pager.verticalSlideY = (forward ? 1 : -1) * Math.min(180, height * 0.22)
-        verticalSlideAnim.start()
-      }
       saveTimer.restart()
       return
     }
-    verticalSlideAnim.stop()
-    pager.verticalSlideY = 0
     turnedBack = next.toEnd === true
     save()
     leave()
