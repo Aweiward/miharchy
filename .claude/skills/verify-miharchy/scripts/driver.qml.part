@@ -19,6 +19,14 @@
     vMouse.mouseDoubleClick(item, p[0], p[1], Qt.LeftButton, Qt.NoModifier, -1)
     vMouse.mouseRelease(item, p[0], p[1], Qt.LeftButton, Qt.NoModifier, -1)
   }
+  // A click with modifiers (e.g. Qt.ControlModifier) and a button (Qt.RightButton: a right click, which a context menu takes).
+  function clickWith(item, x, y, button, mods) { var p = vAt(item, x, y); vMouse.mouseClick(item, p[0], p[1], button || Qt.LeftButton, mods || Qt.NoModifier, -1) }
+  function rclick(item, x, y) { clickWith(item, x, y, Qt.RightButton, Qt.NoModifier) }
+  // The pointer moves to x, y with no button down, in `steps` moves from where it was (a hover, or a sweep across a grid).
+  function hover(item, x, y) { var p = vAt(item, x, y); vMouse.mouseMove(item, p[0], p[1], -1, Qt.NoButton, Qt.NoModifier) }
+  // A named key with modifiers through the window's key path: keyc("Right", Qt.ControlModifier), keyc("F10", Qt.ShiftModifier).
+  readonly property var vNamed: ({ Right: [0x01000014, ""], Left: [0x01000012, ""], Up: [0x01000013, ""], Down: [0x01000015, ""], F10: [0x01000039, ""], Menu: [0x01000055, ""] })
+  function keyc(name, mods) { var k = vNamed[name]; root.handleKey({ key: k[0], text: k[1], modifiers: mods || 0 }) }
   // The first visible item under `from` (depth first) that test(item) accepts, or null: how a step
   // reaches a delegate, e.g. find(libraryView, function(i) { return i.modelData && i.index === 1 }).
   function find(from, test) {

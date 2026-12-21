@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Commands.js" as Commands
 import "Library.js" as Library
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Prefs.js" as Prefs
 import "Session.js" as Session
@@ -106,7 +107,25 @@ Item {
   readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
-  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden })
+  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode })
+
+  // Pane.mode of the window: the pane's key shows in the hint.
+  property string paneMode: "none"
+  // Main.qml asks for hover while the pane follows the pointer (the
+  // paneFollowsHover experiment). hovered: the manga under the pointer;
+  // hoverId: the one it rested on for 250 ms, or -1.
+  property bool hoverTracked: false
+  property int hovered: -1
+  property int hoverId: -1
+  // A click on a cover: the pane gives the keys back.
+  signal poked()
+  // A right click on a manga: the context menu opens at x, y (window
+  // coordinates). Main.qml sets menuOpen while it shows.
+  signal menuRequested(real x, real y)
+  property bool menuOpen: false
+  // Main.qml shows the sort and filter panel in the pane's column while the
+  // pane is there (Pane.panelMode); this view then shows no popup.
+  property bool optionsDocked: false
 
   signal key(var event)
   signal editEnded()
@@ -138,7 +157,11 @@ Item {
   }
   // Once the rows changed too: the cursor follows its manga in the same
   // turn as the rows change, in either order.
-  onCursorChanged: Qt.callLater(show)
+  onCursorChanged: {
+    hoverId = -1
+    Qt.callLater(show)
+  }
+  onHoverTrackedChanged: if (!hoverTracked) hoverGone()
   onListedChanged: show()
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
@@ -270,12 +293,25 @@ Item {
     })
   }
 
-  // The panel scrolls so the cursor's row shows whole.
-  onOptionsCursorChanged: Qt.callLater(showOption)
-  onOptionsOpenChanged: if (optionsOpen) Qt.callLater(showOption)
-  function showOption() {
-    var item = optionItems.itemAt(optionsCursor)
-    if (item) optionsFlick.contentY = Library.scrollTo(optionsFlick.contentY, optionsFlick.height, item.y, item.height, options.implicitHeight)
+  // A click on a panel row moves its cursor; a double click then sends Enter.
+  function pointOption(index, twice) {
+    reduce({ type: "optionsPoint", index: index })
+    if (twice) key(Commands.enter())
+  }
+
+  // A toolbar click: the command as its key would run it, the pane's keys
+  // back on the grid first, as a click on a cover does.
+  function clicked(id) {
+    poked()
+    keyed(id)
+    run(id)
+  }
+
+  // The Filter and Sort controls: F opens the panel, the cursor on the
+  // first row of that kind.
+  function openOptions(kind) {
+    clicked("library.options")
+    reduce({ type: "optionsPoint", index: Library.firstRow(tabbed, kind) })
   }
 
   // Mihon's continue reading: the reader opens on the manga's next unread
@@ -302,11 +338,60 @@ Item {
 
   // A cover click moves the cursor as h, j, k and l do; a double click then
   // sends Enter. Not while the search field types. A click moves the
-  // targets, so it disarms x and X as a key does.
-  function point(index, twice) {
+  // targets, so it disarms x and X as a key does. With Ctrl it toggles the
+  // manga as v does, with Shift it selects the range as V does, from the
+  // last selected manga or the old cursor; the cursor goes there either way.
+  function point(index, twice, modifiers) {
     if (editing) return
+    poked()
+    if (modifiers & Qt.ShiftModifier && manga[index]) reduce({ type: "range", manga: manga, cursor: index, anchor: cursor })
+    else if (modifiers & Qt.ControlModifier && manga[index]) reduce({ type: "select", id: manga[index].id })
     reduce({ type: "point", index: index })
-    if (twice) key(Commands.enter())
+    if (twice && !(modifiers & (Qt.ShiftModifier | Qt.ControlModifier))) key(Commands.enter())
+  }
+
+  // A right click on a manga puts the cursor there and opens the menu at the
+  // pointer. Outside the selection, the selection ends first, so the menu's
+  // actions take this manga alone (Menus.clears).
+  function context(index, x, y) {
+    if (editing || !manga[index]) return
+    poked()
+    if (Menus.clears(selected, manga[index].id)) reduce({ type: "deselect" })
+    reduce({ type: "point", index: index })
+    menuRequested(x, y)
+  }
+
+  // Menus.items()' ctx for the cursor's manga, or null with none.
+  function menuContext() {
+    var m = manga[cursor]
+    if (!m) return null
+    return { config: !!config, unread: m.unread, chosen: selected.indexOf(m.id) !== -1, count: selected.length }
+  }
+
+  // Where the keyboard's menu opens: the cursor's cell, in window coordinates.
+  function cursorCorner() {
+    var item = (listed ? list : grid).itemAtIndex(cursor)
+    var fs = theme.fontSize
+    return item ? item.mapToItem(null, fs, fs) : view.mapToItem(null, fs * 2, fs * 4)
+  }
+
+  Timer {
+    id: dwell
+    interval: 250
+    onTriggered: view.hoverId = view.hovered
+  }
+
+  // The pointer is over a manga, still or moving: hoverId follows after it rests.
+  function hover(id) {
+    if (!hoverTracked) return
+    hovered = id
+    dwell.restart()
+  }
+
+  function hoverGone() {
+    dwell.stop()
+    hovered = -1
+    hoverId = -1
   }
 
   function openSearch() {
@@ -464,12 +549,49 @@ Item {
     return true
   }
 
+  // The toolbar's row (GLOSSARY.md): the category tabs and the summary on
+  // the left, the search, Filter and Sort controls on the right, or the
+  // selection bar in their place. The tabs and the summary elide rather
+  // than reach the controls.
+  readonly property bool toolbarShown: connection.manga.length > 0
+  // Under 700 px the controls shrink to their keys.
+  readonly property bool compact: paneMode === "none"
+  // The keys as keys.json binds them now.
+  readonly property string searchKey: Commands.hintText("/", visible ? "library" : "")
+  readonly property string filterKey: Commands.hintText("F", visible ? "library" : "")
+  readonly property var labels: (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary])
+  readonly property var fits: Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5)
+
+  FontMetrics {
+    id: tabFont
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.fontSmall
+  }
+
+  component Control: Text {
+    id: control
+    signal activated()
+    textFormat: Text.PlainText
+    anchors.bottom: parent.bottom
+    color: pointer.containsMouse ? view.theme.foreground : view.theme.muted
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.fontSmall
+
+    MouseArea {
+      id: pointer
+      anchors.fill: parent
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: control.activated()
+    }
+  }
+
   Row {
     id: names
     x: view.theme.fontSize * 2.5
     height: visible ? view.theme.fontSize * 2.5 : 0
     spacing: view.theme.fontSize * 1.5
-    visible: view.switcher.length > 1 || view.editing || view.summary !== ""
+    visible: view.switcher.length > 1 || view.editing || view.summary !== "" || view.toolbarShown
 
     Repeater {
       model: view.switcher.length > 1 ? view.switcher : []
@@ -480,6 +602,9 @@ Item {
         required property var modelData
         required property int index
         anchors.bottom: parent.bottom
+        width: view.fits[index] || 0
+        visible: width > 0
+        elide: Text.ElideRight
         text: Library.tabLabel(modelData, view.prefs, view.query)
         color: index === view.switcherIndex ? view.theme.foreground : view.theme.muted
         font.underline: index === view.switcherIndex
@@ -496,35 +621,91 @@ Item {
     Text {
       textFormat: Text.PlainText
       anchors.bottom: parent.bottom
-      visible: view.editing
-      text: "/"
-      color: view.theme.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    TextInput {
-      id: field
-      anchors.bottom: parent.bottom
-      width: view.theme.fontSize * 20
-      visible: view.editing
-      clip: true
-      color: view.theme.foreground
-      selectionColor: view.theme.selected
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-      onTextChanged: if (view.editing) view.reduce({ type: "query", query: text })
-      Keys.onPressed: function(event) { view.key(event) }
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      anchors.bottom: parent.bottom
+      width: view.fits[view.fits.length - 1] || 0
+      visible: width > 0
+      elide: Text.ElideRight
       text: view.summary
       color: view.theme.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
     }
+  }
+
+  Row {
+    id: controls
+    anchors.top: parent.top
+    anchors.right: parent.right
+    anchors.rightMargin: view.theme.fontSize * 2
+    height: names.height
+    spacing: view.theme.fontSize * 1.5
+    visible: view.toolbarShown
+
+    SelectionBar {
+      theme: view.theme
+      count: view.selected.length
+      compact: view.compact
+      maxWidth: view.width - view.theme.fontSize * 4
+      onKey: function(event) { view.key(event) }
+    }
+
+    // The existing search: the field takes the label's place while it edits.
+    Item {
+      width: view.editing ? Math.min(view.theme.fontSize * 20, view.width / 2) : searchLabel.implicitWidth
+      height: parent.height
+      visible: view.editing || view.selected.length === 0
+
+      Control {
+        id: searchLabel
+        visible: !view.editing
+        text: view.compact ? view.searchKey : view.searchKey + " search"
+        onActivated: view.clicked("library.search")
+      }
+
+      Row {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        visible: view.editing
+
+        Text {
+          id: slash
+          textFormat: Text.PlainText
+          text: "/"
+          color: view.theme.accent
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+        }
+
+        TextInput {
+          id: field
+          width: parent.width - slash.width
+          clip: true
+          color: view.theme.foreground
+          selectionColor: view.theme.selected
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+          onTextChanged: if (view.editing) view.reduce({ type: "query", query: text })
+          Keys.onPressed: function(event) { view.key(event) }
+        }
+      }
+    }
+
+    Control {
+      visible: view.selected.length === 0
+      text: view.compact ? view.filterKey : "Filter" + (Library.filterCount(view.prefs) ? " (" + Library.filterCount(view.prefs) + ")" : "") + "  " + view.filterKey
+      onActivated: view.openOptions("filter")
+    }
+
+    Control {
+      visible: view.selected.length === 0 && !view.compact
+      text: "Sort: " + Library.sortLabel(view.tabbed) + "  " + view.filterKey
+      onActivated: view.openOptions("sort")
+    }
+  }
+
+  // The pointer left the covers: the pane goes back to the cursor's manga.
+  HoverHandler {
+    enabled: view.hoverTracked
+    onHoveredChanged: if (!hovered) view.hoverGone()
   }
 
   GridView {
@@ -559,8 +740,19 @@ Item {
 
       MouseArea {
         anchors.fill: parent
-        onClicked: view.point(cell.index, false)
-        onDoubleClicked: view.point(cell.index, true)
+        hoverEnabled: view.hoverTracked
+        onClicked: function(mouse) { view.point(cell.index, false, mouse.modifiers) }
+        onDoubleClicked: function(mouse) { view.point(cell.index, true, mouse.modifiers) }
+        onPositionChanged: view.hover(cell.modelData.id)
+      }
+
+      TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: function(eventPoint) { view.context(cell.index, eventPoint.scenePosition.x, eventPoint.scenePosition.y) }
+      }
+
+      HoverHandler {
+        id: hovering
       }
 
       Cover {
@@ -607,6 +799,37 @@ Item {
             wrapMode: Text.Wrap
           }
         }
+
+        // Hovering the cover offers Continue on its foot, over the title,
+        // for a manga with an unread chapter (continueReading's own test).
+        Rectangle {
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: coverBox.border.width
+          height: continueLabel.implicitHeight + view.theme.fontSize * 0.6
+          visible: hovering.hovered && !view.menuOpen && cell.modelData.unread > 0 && !!view.config
+          color: Qt.alpha(view.theme.background, 0.8)
+
+          Text {
+            id: continueLabel
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            text: "Continue"
+            color: view.theme.accent
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.fontSmall
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+              view.point(cell.index, false, 0)
+              view.continueReading(cell.modelData)
+            }
+          }
+        }
       }
 
       Text {
@@ -649,8 +872,15 @@ Item {
 
       MouseArea {
         anchors.fill: parent
-        onClicked: view.point(row.index, false)
-        onDoubleClicked: view.point(row.index, true)
+        hoverEnabled: view.hoverTracked
+        onClicked: function(mouse) { view.point(row.index, false, mouse.modifiers) }
+        onDoubleClicked: function(mouse) { view.point(row.index, true, mouse.modifiers) }
+        onPositionChanged: view.hover(row.modelData.id)
+      }
+
+      TapHandler {
+        acceptedButtons: Qt.RightButton
+        onTapped: function(eventPoint) { view.context(row.index, eventPoint.scenePosition.x, eventPoint.scenePosition.y) }
       }
 
       Rectangle {
@@ -807,73 +1037,27 @@ Item {
   }
 
   // The sort, filter and display panel scrolls once its rows pass the
-  // window's height.
+  // window's height. Docked, Main.qml shows it in the pane's column instead.
   Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    height: Math.min(options.implicitHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
-    visible: view.optionsOpen
+    height: Math.min(popup.contentHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
+    visible: view.optionsOpen && !view.optionsDocked
     color: view.theme.background
     border.width: 1
     border.color: view.theme.muted
 
-    Flickable {
-      id: optionsFlick
+    LibraryOptions {
+      id: popup
       anchors.fill: parent
       anchors.margins: view.theme.fontSize
-      contentHeight: options.implicitHeight
-      clip: true
-      boundsBehavior: Flickable.StopAtBounds
-
-      Column {
-        id: options
-        width: optionsFlick.width
-
-        Repeater {
-          id: optionItems
-          model: view.optionRows
-
-          Column {
-            id: option
-            required property var modelData
-            required property int index
-            readonly property bool current: index === view.optionsCursor
-            readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
-            width: options.width
-
-            // A heading before the first row of each kind.
-            Text {
-              textFormat: Text.PlainText
-              visible: option.index === 0 || option.modelData.kind !== view.optionRows[option.index - 1].kind
-              topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-              text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
-              color: view.theme.muted
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSmall
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
-              color: option.current ? view.theme.accent : option.on ? view.theme.foreground : view.theme.muted
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSize
-
-              MouseArea {
-                anchors.fill: parent
-                onClicked: view.reduce({ type: "optionsPoint", index: option.index })
-                onDoubleClicked: {
-                  view.reduce({ type: "optionsPoint", index: option.index })
-                  view.key(Commands.enter())
-                }
-              }
-            }
-          }
-        }
-      }
+      theme: view.theme
+      rows: view.optionRows
+      cursor: view.optionsCursor
+      onPointed: function(index) { view.pointOption(index, false) }
+      onChosen: function(index) { view.pointOption(index, true) }
     }
   }
 }

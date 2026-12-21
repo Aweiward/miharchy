@@ -1,0 +1,136 @@
+.pragma library
+.import "Commands.js" as Commands
+
+// The context menu's rows (GLOSSARY.md). A menu lists commands the window
+// already has, never an action of its own: each row is a command id, its
+// label, and the key the command table gives it now (keys.json included).
+// tests/menus.test.js pins every id against Commands.js, so the menu cannot
+// drift from the key table. ContextMenu.qml draws what items() returns.
+
+var SEP = "-"
+
+// What a click on a cover offers, in order. The library.* commands act on
+// the selection, or on the cursor's manga with none selected.
+var COVER = ["library.continue", "library.open", "library.select", SEP, "library.markRead", "library.markUnread", "library.download", "library.setCategories", "library.migrate", SEP, "library.remove"]
+
+// What a click on a chapter offers: the chapter commands act on the chapter
+// under the cursor, the last three on the manga.
+var CHAPTER = ["manga.read", SEP, "manga.markRead", "manga.markUnread", "manga.markPrevious", "manga.bookmark", "manga.download", SEP, "manga.categories", "manga.migrate", "manga.library"]
+
+var TABLES = { cover: COVER, chapter: CHAPTER }
+
+var LABELS = {
+  "library.continue": "Resume",
+  "library.open": "Open full page",
+  "library.select": "Select",
+  "library.markRead": "Mark read",
+  "library.markUnread": "Mark unread",
+  "library.download": "Download",
+  "library.setCategories": "Change categories",
+  "library.migrate": "Migrate",
+  "library.remove": "Remove from library",
+  "manga.read": "Read",
+  "manga.markRead": "Mark read",
+  "manga.markUnread": "Mark unread",
+  "manga.markPrevious": "Mark previous read",
+  "manga.bookmark": "Bookmark",
+  "manga.download": "Download",
+  "manga.categories": "Categories",
+  "manga.migrate": "Migrate",
+  "manga.library": "Remove from library"
+}
+
+// The command's first key as the hint lines write it ("Space", "R").
+function keyOf(id) {
+  var row = Commands.commands.filter(function(c) { return c.id === id && c.keys.length > 0 })[0]
+  return row ? row.keys[0] : ""
+}
+
+// Whether a row runs now, from the predicates the keys already use. ctx for
+// a cover: { config, unread (the manga's), chosen, count (selected) }; for a
+// chapter: { chapter (one is under the cursor), previous (some chapter is
+// before it), offered (Downloads.offered), inLibrary }.
+var ENABLED = {
+  "library.continue": function(c) { return c.config && c.unread > 0 },
+  "library.markRead": function(c) { return c.config },
+  "library.markUnread": function(c) { return c.config },
+  "library.download": function(c) { return c.config },
+  "library.setCategories": function(c) { return c.config },
+  "library.migrate": function(c) { return c.config },
+  "library.remove": function(c) { return c.config },
+  "manga.read": function(c) { return c.chapter },
+  "manga.markRead": function(c) { return c.chapter },
+  "manga.markUnread": function(c) { return c.chapter },
+  "manga.markPrevious": function(c) { return c.previous },
+  "manga.bookmark": function(c) { return c.chapter },
+  "manga.download": function(c) { return c.chapter && c.offered },
+  "manga.migrate": function(c) { return c.inLibrary }
+}
+
+function label(id, ctx) {
+  if (id === "library.select" && ctx.chosen) return "Deselect"
+  if (id === "manga.library" && !ctx.inLibrary) return "Add to library"
+  return LABELS[id]
+}
+
+// kind: "cover" or "chapter" -> [{ id, label, key, enabled, separator }].
+function items(kind, ctx) {
+  return TABLES[kind].map(function(id) {
+    if (id === SEP) return { id: "", label: "", key: "", enabled: false, separator: true }
+    var ok = ENABLED[id]
+    return { id: id, label: label(id, ctx), key: keyOf(id), enabled: ok ? !!ok(ctx) : true, separator: false }
+  })
+}
+
+// The commands a chosen row runs, in order. M takes the selection only, so
+// a click on a manga with none selected selects it first.
+function plan(item, ctx) {
+  if (item.id === "library.migrate" && ctx.count === 0) return ["library.select", "library.migrate"]
+  return [item.id]
+}
+
+// A right click on a manga outside the selection ends the selection, so the
+// actions take the clicked manga alone; on one inside it they take them all.
+function clears(selected, id) {
+  return selected.length > 0 && selected.indexOf(id) === -1
+}
+
+// The row after cursor in direction by (1 or -1) that can run, wrapping;
+// cursor when none can.
+function move(list, cursor, by) {
+  for (var i = 1; i <= list.length; i++) {
+    var at = ((cursor + by * i) % list.length + list.length) % list.length
+    if (list[at].enabled) return at
+  }
+  return cursor
+}
+
+// The first row that can run, or -1.
+function first(list) {
+  for (var i = 0; i < list.length; i++) if (list[i].enabled) return i
+  return -1
+}
+
+// Where a w by h menu opens for a request at (x, y) in a window of ww by wh:
+// at the point, flipped to its other side where it would leave the window,
+// and never past the top or left edge.
+function place(x, y, w, h, ww, wh) {
+  var px = x + w > ww ? x - w : x
+  var py = y + h > wh ? y - h : y
+  return { x: Math.max(0, px), y: Math.max(0, py) }
+}
+
+if (typeof module !== "undefined") {
+  module.exports = {
+    COVER: COVER,
+    CHAPTER: CHAPTER,
+    LABELS: LABELS,
+    keyOf: keyOf,
+    items: items,
+    plan: plan,
+    clears: clears,
+    move: move,
+    first: first,
+    place: place
+  }
+}

@@ -50,7 +50,9 @@ function copy(l, changes) {
 //   "key"          { id }: any key, even one no command takes, clears the
 //                  note; all but x and X also clear the arm and the error
 //   "select"       { id }: v on a manga; "selectAll" and "invert" { manga }
-//   "range"        { manga, cursor }: V extends the selection to the cursor
+//   "range"        { manga, cursor, anchor? }: V extends the selection to the
+//                  cursor; a shift click gives the clicked index as cursor and
+//                  the old cursor as anchor
 //   "deselect"     an action ended the selection, as in Mihon
 //   "escape"       Esc: the selection goes first, then the search
 //                  (escapes() says whether either is there)
@@ -95,7 +97,7 @@ function reduce(l, event) {
     case "select":
       return copy(l, { selected: Updates.toggle(l.selected, event.id) })
     case "range":
-      return copy(l, { selected: rangeSelect(l.selected, event.manga, event.cursor) })
+      return copy(l, { selected: rangeSelect(l.selected, event.manga, event.cursor, event.anchor) })
     case "selectAll":
       return copy(l, { selected: event.manga.map(function(m) { return m.id }) })
     case "invert":
@@ -124,14 +126,15 @@ function reduce(l, event) {
 // V: the selection plus every manga from the last one selected to the
 // cursor, in manga (the shown tab as searched, filtered and sorted), the
 // cursor's last so a second V goes on from there. With nothing selected the
-// cursor's manga starts it.
-function rangeSelect(selected, manga, cursor) {
+// cursor's manga starts it. anchor: where a range starts with nothing
+// selected, the cursor when not given.
+function rangeSelect(selected, manga, cursor, anchor) {
   if (!manga[cursor]) return selected
   var shown = function(id) { return manga.some(function(m) { return m.id === id }) }
   // Only manga the tab shows stay: one it hides never rides along, and
   // never serves as the anchor.
   var kept = selected.filter(shown)
-  var from = kept.length ? manga.findIndex(function(m) { return m.id === kept[kept.length - 1] }) : cursor
+  var from = kept.length ? manga.findIndex(function(m) { return m.id === kept[kept.length - 1] }) : manga[anchor] ? anchor : cursor
   var step = from <= cursor ? 1 : -1
   var ids = []
   for (var i = from; i !== cursor + step; i += step) ids.push(manga[i].id)
@@ -167,7 +170,7 @@ function scope(l) {
 
 // The hint before ": commands". ctx: { categoriesHint (the categories
 // screen's), targets (how many manga an action takes), prefs, tabs (whether
-// the category switcher shows) }.
+// the category switcher shows), pane (Pane.mode: the key that shows it) }.
 function hint(l, ctx) {
   if (l.screen === "categories") return ctx.categoriesHint
   if (l.pickIds.length) return "j k move   enter in or out   esc close   "
@@ -177,7 +180,7 @@ function hint(l, ctx) {
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
   return (l.error ? l.error + "   " : "") + (l.selected.length
     ? l.selected.length + " selected   v select   V range   A all   I invert   R read   U unread   d download   X delete downloads   C categories   M migrate   x remove   esc clear   "
-    : "enter open   space read   v select   V range   M migrate   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   ")
+    : "enter open   space read   v select   V range   M migrate   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   " + (ctx.pane === "docked" ? "i pane   " : ctx.pane === "drawer" ? "p pane   " : ""))
 }
 
 // A manga is the shape Model.fromResponse() builds.
@@ -766,10 +769,37 @@ function count(n) {
   return n === 1 ? "the manga" : n + " manga"
 }
 
+// How many filters are on, tracker filters included.
+function filterCount(prefs) {
+  return FILTERS.filter(function(f) { return prefs[filterKey(f)] !== "off" }).length
+    + trackerRows(prefs).filter(function(r) { return r.state !== "off" }).length
+}
+
 // Whether the search or a filter may hide manga.
 function narrowed(prefs, query) {
-  return words(query).length > 0 || FILTERS.some(function(f) { return prefs[filterKey(f)] !== "off" })
-    || trackerRows(prefs).some(function(r) { return r.state !== "off" })
+  return words(query).length > 0 || filterCount(prefs) > 0
+}
+
+// The toolbar's sort: the sort's name and its direction, as the summary
+// writes the direction.
+function sortLabel(prefs) {
+  return sortOf(prefs).label + " " + (prefs.librarySortDirection === "desc" ? "↓" : "↑")
+}
+
+// The panel row a toolbar click puts the cursor on: the first of a kind.
+function firstRow(prefs, kind) {
+  return Math.max(0, rows(prefs).findIndex(function(r) { return r.kind === kind }))
+}
+
+// The width each of widths gets in room, in order, so the last ones elide
+// and none overlaps what lies past room. spacing sits between two.
+function fitWidths(widths, spacing, room) {
+  var used = 0
+  return widths.map(function(w) {
+    var got = Math.max(0, Math.min(w, room - used))
+    used += got + spacing
+    return got
+  })
 }
 
 // The category header's note: the search, the active filters, and the sort
@@ -841,7 +871,11 @@ if (typeof module !== "undefined") {
     moveToPayload: moveToPayload,
     tabLabel: tabLabel,
     choose: choose,
+    filterCount: filterCount,
     narrowed: narrowed,
+    sortLabel: sortLabel,
+    firstRow: firstRow,
+    fitWidths: fitWidths,
     summary: summary
   }
 }

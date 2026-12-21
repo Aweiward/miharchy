@@ -267,6 +267,33 @@ test("the header names the search, the active filters and a sort other than the 
   assert.equal(L.summary(prefs({ librarySortDirection: "desc" }), ""), "title ↓");
 });
 
+test("the toolbar counts the filters that are on, trackers included, and names the sort", () => {
+  assert.equal(L.filterCount(prefs()), 0);
+  assert.equal(L.filterCount(prefs({ libraryFilterUnread: "include", libraryFilterDownloaded: "exclude" })), 2, "an exclude counts");
+  const p = prefs({ loggedInTrackers: [{ id: 1, name: "MyAnimeList" }, { id: 2, name: "AniList" }], libraryFilterTrackers: JSON.stringify({ 1: "include", 7: "include" }), libraryFilterStarted: "include" });
+  assert.equal(L.filterCount(p), 2, "a logged-out tracker's state does not count");
+  assert.equal(L.sortLabel(prefs()), "Title ↑");
+  assert.equal(L.sortLabel(prefs({ librarySort: "unread", librarySortDirection: "desc" })), "Unread count ↓");
+  assert.equal(L.sortLabel(prefs({ librarySort: "nonsense" })), "Title ↑", "an unknown sort reads as the default");
+});
+
+test("a toolbar click puts the panel cursor on the first filter or the first sort row", () => {
+  assert.equal(L.firstRow(prefs(), "filter"), 0);
+  const sorts = L.rows(prefs()).findIndex((r) => r.kind === "sort");
+  assert.equal(L.firstRow(prefs(), "sort"), sorts);
+  const withTrackers = prefs({ loggedInTrackers: [{ id: 1, name: "MyAnimeList" }] });
+  assert.equal(L.firstRow(withTrackers, "sort"), sorts + 1, "the tracker rows come before the sorts");
+  assert.equal(L.firstRow(prefs(), "nothing"), 0);
+});
+
+test("widths fit a room in order, so the last ones elide and none passes it", () => {
+  assert.deepEqual(L.fitWidths([40, 40, 40], 10, 200), [40, 40, 40]);
+  assert.deepEqual(L.fitWidths([40, 40, 40], 10, 100), [40, 40, 0], "the gap before a tab takes room too");
+  assert.deepEqual(L.fitWidths([40, 40, 40], 10, 60), [40, 10, 0]);
+  assert.deepEqual(L.fitWidths([40, 40], 10, -5), [0, 0], "no room, no width");
+  assert.deepEqual(L.fitWidths([], 10, 100), []);
+});
+
 // The Library view's state: Library.reduce, Library.scope, Library.hint.
 const state = (extra) => ({ ...L.initial(), ...extra });
 const cat = (id, name, list) => ({ id, name, manga: list });
@@ -356,6 +383,15 @@ test("the hint follows the screen, the panels, the note, an arm, the error and t
     [state({ query: "b" }), ctx({ tabs: false, prefs: prefs({ libraryDisplay: "list" }) }), "enter open   space read   v select   V range   M migrate   x remove   esc clear search   F sort & filter   L grid   g group   " + tail],
   ];
   for (const [s, c, hint] of cases) assert.equal(L.hint(s, c), hint);
+});
+
+test("the hint names the key that shows the pane: i docked, p as a drawer, none without one", () => {
+  const ctx = (pane) => ({ categoriesHint: "", targets: 1, prefs: prefs(), tabs: false, pane });
+  assert.ok(L.hint(state(), ctx("docked")).endsWith("D queue   s sync   i pane   "));
+  assert.ok(L.hint(state(), ctx("drawer")).endsWith("D queue   s sync   p pane   "));
+  assert.ok(L.hint(state(), ctx("none")).endsWith("D queue   s sync   "));
+  assert.ok(L.hint(state(), ctx(undefined)).endsWith("D queue   s sync   "));
+  assert.ok(!L.hint(state({ selected: [1] }), ctx("docked")).includes("pane"), "a selection's hint stays as it was");
 });
 
 test("x and X arm once when there is something to act on; the same key again disarms", () => {

@@ -20,6 +20,8 @@ var KEY = {
   End: 0x01000011,
   PageUp: 0x01000016,
   PageDown: 0x01000017,
+  F10: 0x01000039,
+  Menu: 0x01000055,
   Space: 0x20,
   N: 0x4e,
   P: 0x50
@@ -27,7 +29,10 @@ var KEY = {
 
 // keys: printable characters match event.text; "Esc", "Enter", "Space",
 // "Tab", "Backtab" (Shift-Tab), "Backspace", "Home", "End" and the arrows
-// match the key code.
+// match the key code, so do "F10" and "Menu". "Ctrl+" before one of those
+// (Ctrl+Right) matches it with Ctrl held; the plain label still matches with
+// Ctrl held too, so a Ctrl+ row comes before the row it shadows. "Shift+"
+// (Shift+F10) matches it with Shift held.
 // hidden: reachable by key only, never listed in the palette.
 // view: the command works only while that view (or Browse screen:
 // sources, extensions, extension (an extension's details), source,
@@ -108,6 +113,12 @@ var commands = [
   { id: "sources.languagesDown", title: "Next row", keys: ["j", "Down"], view: "sources-languages", hidden: true },
   { id: "sources.languagesChoose", title: "Show or hide", keys: ["Enter", "Space"], view: "sources-languages", hidden: true },
   { id: "panel.closeSettings", title: "Close source settings", keys: ["Esc", "Backspace", "S"], view: "source-settings", hidden: true },
+  // The context menu's own keys come before the global ones they shadow (Esc quits).
+  { id: "menu.up", title: "Previous entry", keys: ["k", "Up"], view: "menu", hidden: true },
+  { id: "menu.down", title: "Next entry", keys: ["j", "Down"], view: "menu", hidden: true },
+  { id: "menu.run", title: "Run the entry", keys: ["Enter", "Space"], view: "menu", hidden: true },
+  { id: "menu.close", title: "Close the menu", keys: ["Esc"], view: "menu", hidden: true },
+  { id: "manga.paneBack", title: "Back to the grid", keys: ["Ctrl+Left"], view: "manga", hidden: true },
   { id: "manga.back", title: "Back", keys: ["Esc", "Backspace"], view: "manga", hidden: true },
   { id: "manga.categoriesClose", title: "Close categories", keys: ["Esc", "Backspace", "c"], view: "manga-categories", hidden: true },
   { id: "track.close", title: "Close tracking", keys: ["Esc", "Backspace", "t"], view: "manga-track", hidden: true },
@@ -230,6 +241,7 @@ var commands = [
   { id: "global.open", title: "Open manga", keys: ["Enter"], view: "global", hidden: true },
   { id: "global.pinnedOnly", title: "Search pinned sources only, or every source", keys: ["p"], view: "global", hidden: true },
   { id: "global.onlyResults", title: "Show only sources with results, or every source", keys: ["F"], view: "global", hidden: true },
+  { id: "manga.menu", title: "Menu for the chapter", keys: ["Shift+F10", "Menu"], view: "manga", hidden: true },
   { id: "manga.up", title: "Previous chapter", keys: ["k", "Up"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.down", title: "Next chapter", keys: ["j", "Down"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.library", title: "Add to or remove from library", keys: ["a"], view: "manga", hidden: true },
@@ -341,6 +353,14 @@ var commands = [
   { id: "reader.settingsUp", title: "Previous setting", keys: ["k", "Up"], view: "reader-settings", hidden: true },
   { id: "reader.settingsDown", title: "Next setting", keys: ["j", "Down"], view: "reader-settings", hidden: true },
   { id: "reader.settingsChoose", title: "Change setting", keys: ["Enter", "Space"], view: "reader-settings", hidden: true },
+  // The pane (Pane.js). Ctrl+Right before library.right, which takes Right
+  // with Ctrl held too; p opens the drawer, i the pane (Main.qml run).
+  { id: "library.paneFocus", title: "Move to the pane", keys: ["Ctrl+Right"], view: "library", hidden: true },
+  { id: "library.paneToggle", title: "Show or hide the pane", keys: ["i"], view: "library", hidden: true },
+  { id: "library.paneDrawer", title: "Open or close the pane drawer", keys: ["p"], view: "library", hidden: true },
+  // The context menu (Menus.js): Shift+F10 and the Menu key open it on the
+  // cursor's manga or chapter; its own keys (menu.*) are with the panels'.
+  { id: "library.menu", title: "Menu for the manga", keys: ["Shift+F10", "Menu"], view: "library", hidden: true },
   { id: "library.left", title: "Previous manga", keys: ["h", "Left"], view: "library", hidden: true },
   { id: "library.right", title: "Next manga", keys: ["l", "Right"], view: "library", hidden: true },
   { id: "library.up", title: "Row up", keys: ["k", "Up"], view: "library", hidden: true },
@@ -453,12 +473,14 @@ var commands = [
 // ev: { key, text, ctrl }. Returns { key, text, ctrl } with defaults so
 // callers can pass a QML KeyEvent's fields straight through.
 function keyEvent(key, text, modifiers) {
-  return { key: key, text: text || "", ctrl: (modifiers & 0x04000000) !== 0 }
+  return { key: key, text: text || "", ctrl: (modifiers & 0x04000000) !== 0, shift: (modifiers & 0x02000000) !== 0 }
 }
 
-var KEY_LABELS = { Space: true, Tab: true, Backtab: true, Backspace: true, Home: true, End: true, PageUp: true, PageDown: true, Left: true, Up: true, Right: true, Down: true }
+var KEY_LABELS = { F10: true, Menu: true, Space: true, Tab: true, Backtab: true, Backspace: true, Home: true, End: true, PageUp: true, PageDown: true, Left: true, Up: true, Right: true, Down: true }
 
 function matches(label, ev) {
+  if (label.indexOf("Ctrl+") === 0) return ev.ctrl && ev.key === KEY[label.slice(5)]
+  if (label.indexOf("Shift+") === 0) return ev.shift && ev.key === KEY[label.slice(6)]
   if (label === "Esc") return ev.key === KEY.Escape
   if (label === "Enter") return ev.key === KEY.Return || ev.key === KEY.Enter
   if (KEY_LABELS[label] === true) return ev.key === KEY[label]
@@ -477,6 +499,8 @@ commands.forEach(function(c) { c.defaults = c.keys })
 var rebound = false
 
 function isKey(k) {
+  if (typeof k === "string" && k.indexOf("Ctrl+") === 0) return KEY_LABELS[k.slice(5)] === true
+  if (typeof k === "string" && k.indexOf("Shift+") === 0) return KEY_LABELS[k.slice(6)] === true
   return typeof k === "string" && (k === "Esc" || k === "Enter" || KEY_LABELS[k] === true || (k.length === 1 && k.trim() !== ""))
 }
 

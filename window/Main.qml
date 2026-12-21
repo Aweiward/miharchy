@@ -20,6 +20,7 @@ import "Images.js" as Images
 import "Runtime.js" as Runtime
 import "UpNext.js" as UpNext
 import "Overlays.js" as Overlays
+import "Pane.js" as Pane
 
 // The Miharchy window, run as its own Quickshell process (ADR 0003):
 // `quickshell -p shell`, which loads this file from outside its own root
@@ -48,8 +49,80 @@ Scope {
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
   // The top overlay's scope, editing prefix and hint (Overlays.js).
-  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
+  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, contextMenu: contextMenu, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, pane: paneDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
+
+  // The Library's pane (Pane.js): its state, and its choices once core
+  // has sent them (paneReady), so a pane stored as off never flashes.
+  property var paneState: Pane.initial()
+  property bool paneReady: false
+  readonly property int windowWidth: window.width
+  readonly property bool paneShown: paneReady && view === "library" && libraryView.screen === "grid" && Pane.visible(paneState)
+  readonly property var paneDetail: paneLoader.item
+  readonly property bool paneFocused: paneShown && paneState.focus === "pane" && paneDetail !== null && paneDetail.open
+  // The manga view that takes the manga.* keys: the pane once Ctrl+Right gave it
+  // the keys and the full page is closed.
+  readonly property var keyedDetail: paneFocused && !mangaDetail.open ? paneDetail : mangaDetail
+  // The width while the splitter drags, else the stored one the window can give.
+  property int paneDrag: 0
+  readonly property int paneGridMin: Pane.gridMin(Library.cellWidth(libraryView.prefs, theme.fontSize), theme.fontSize)
+  readonly property int paneWidth: paneDrag || Pane.width(Pane.storedWidth(paneStore.values.paneWidth), windowWidth, paneGridMin)
+  readonly property bool followsHover: paneStore.values.paneFollowsHover === "on"
+  // The manga the pane shows, or null.
+  readonly property var paneTarget: Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover)
+  readonly property bool paneOn: paneState.on
+  // The sort and filter panel sits in the pane's column, over the pane.
+  readonly property bool optionsDocked: libraryView.optionsOpen && Pane.panelMode(windowWidth, paneShown) === "docked"
+  onWindowWidthChanged: paneState = Pane.reduce(paneState, { type: "width", width: windowWidth })
+  onPaneTargetChanged: paneDebounce.restart()
+  onPaneShownChanged: {
+    if (paneShown) paneSync()
+    else paneState = Pane.reduce(paneState, { type: "focusGrid" })
+  }
+  onPaneOnChanged: if (paneReady && (paneStore.values.paneOn !== "off") !== paneOn) paneStore.set([{ key: "paneOn", value: paneOn ? "on" : "off" }])
+  onConfigChanged: if (config) paneStore.load()
+
+  PrefStore {
+    id: paneStore
+    config: root.config
+    table: Pane.PREFS
+    onValuesChanged: {
+      root.paneReady = true
+      root.paneState = Pane.reduce(root.paneState, { type: "on", on: values.paneOn !== "off" })
+    }
+  }
+
+  // Holding j across ten covers loads one or two manga, not ten.
+  Timer {
+    id: paneDebounce
+    interval: 150
+    onTriggered: root.paneSync()
+  }
+
+  // The pane shows its target. Its view is made at the first sync, after the
+  // Library's first rows, so the start-up path never builds it.
+  function paneSync() {
+    if (!paneShown) return
+    if (!paneLoader.active) {
+      if (paneTarget !== null) paneLoader.active = true
+      return
+    }
+    var d = paneDetail
+    if (!d) return
+    if (paneTarget === null) d.close()
+    else if (!d.open || d.detail.mangaId !== paneTarget) d.openManga(paneTarget, false)
+  }
+
+  // A click in the pane gives it the keys; a click on a cover takes them back.
+  function paneFocusNow() {
+    paneState = Pane.reduce(paneState, { type: "focusPane" })
+  }
+
+  function reloadDetails() {
+    mangaDetail.reload()
+    if (paneDetail) paneDetail.reload()
+  }
+
   property var settingsState: Settings.initial()
   // The folder core's local source reads (settings.get and settings.set), for Browse's empty-listing notice.
   property string localFolder: ""
@@ -86,6 +159,7 @@ Scope {
   }
 
   Component.onCompleted: {
+    paneState = Pane.reduce(paneState, { type: "width", width: windowWidth })
     var problems = Commands.bind(keysFile.text())
     problems.forEach(function(p) { console.warn("miharchy: keys.json: " + p) })
     if (problems.length) libraryView.reduce({ type: "note", text: "keys.json: " + problems.join("; ") + " (ignored)" })
@@ -219,6 +293,7 @@ Scope {
     downloadsView.open = false
     readingCard.open = false
     stats.open = false
+    contextMenu.close()
   }
 
   // The mark's update rows land here, through the launcher's open-chapter.
@@ -472,6 +547,7 @@ Scope {
       else refresh()
       function refresh() {
         if (mangaDetail.open && mangaIds.indexOf(mangaDetail.detail.mangaId) !== -1) mangaDetail.markReply(reply)
+        if (paneDetail && paneDetail.open && mangaIds.indexOf(paneDetail.detail.mangaId) !== -1) paneDetail.markReply(reply)
         root.fetchLibrary()
         updatesView.load()
       }
@@ -513,10 +589,11 @@ Scope {
     var cats = root.connection.categories
     var to = Library.defaultCategory(settingsState.values.defaultCategory, cats)
     if (to === -1 && mangaDetail.open && mangaDetail.detail.mangaId === mangaId) mangaDetail.run("manga.categories")
+    else if (to === -1 && paneDetail && paneDetail.open && paneDetail.detail.mangaId === mangaId) paneDetail.run("manga.categories")
     if (to === -1 || !cats.length) return fetchLibrary()
     Session.send(root.config, Library.moveToPayload(mangaId, to, cats), function(reply) {
       libraryView.report(reply)
-      mangaDetail.reload()
+      root.reloadDetails()
       root.fetchLibrary()
     })
   }
@@ -571,7 +648,26 @@ Scope {
     keyRoot.forceActiveFocus()
   }
 
+  // The context menu (Menus.js) on the Library's cursor manga ("cover") or
+  // the keyed manga view's cursor chapter ("chapter"), at point (window
+  // coordinates), or at the cursor's item from the keyboard.
+  function showMenu(kind, point) {
+    var from = kind === "cover" ? libraryView : keyedDetail
+    var state = from.menuContext()
+    if (!state) return
+    var at = point || from.cursorCorner()
+    contextMenu.show(kind, state, at.x, at.y)
+  }
+
   function run(id) {
+    if (id.indexOf("menu.") === 0) {
+      contextMenu.run(id)
+      return
+    }
+    if (id === "library.menu" || id === "manga.menu") {
+      showMenu(id === "library.menu" ? "cover" : "chapter")
+      return
+    }
     if (id.indexOf("view.") === 0) {
       closeOverlays()
       view = id.slice(5)
@@ -591,6 +687,20 @@ Scope {
       browseView.run(id)
       return
     }
+    if (id === "library.paneFocus") {
+      // Refused, it moves right, as Ctrl+Right did before the pane.
+      const focused = Pane.reduce(paneState, { type: "focusPane" })
+      if (focused === paneState || !paneDetail || !paneDetail.open) run("library.right")
+      else paneState = focused
+      return
+    }
+    if (id === "library.paneToggle" || id === "library.paneDrawer") {
+      const kind = id === "library.paneToggle" ? "toggle" : "drawer"
+      const changed = Pane.reduce(paneState, { type: kind })
+      if (changed === paneState) libraryView.reduce({ type: "note", text: Pane.refusal(paneState, kind) })
+      else paneState = changed
+      return
+    }
     if ((id.indexOf("library.") === 0 || id === "categories.back") && libraryView.run(id)) return
     if (id.indexOf("categories.") === 0) {
       categoriesView.run(id)
@@ -601,8 +711,12 @@ Scope {
       trackAsk = null
       return
     }
+    if (id === "manga.paneBack" || (id === "manga.back" && keyedDetail !== mangaDetail)) {
+      paneState = Pane.reduce(paneState, { type: "focusGrid" })
+      return
+    }
     if (id === "manga.track") {
-      trackPanel.show(mangaDetail.manga)
+      trackPanel.show(keyedDetail.manga)
       return
     }
     if (id.indexOf("track.") === 0) {
@@ -614,14 +728,14 @@ Scope {
       return
     }
     if (id === "manga.searchTitle") {
-      var title = mangaDetail.manga ? mangaDetail.manga.title : ""
+      var title = keyedDetail.manga ? keyedDetail.manga.title : ""
       if (!title) return
       run("view.browse")
       browseView.searchEverywhere(title)
       return
     }
     if (id === "manga.migrate") {
-      migrateView.startSingle(mangaDetail.manga)
+      migrateView.startSingle(keyedDetail.manga)
       return
     }
     if (id === "manga.duplicateMigrate") {
@@ -651,7 +765,7 @@ Scope {
       return
     }
     if (id.indexOf("manga.") === 0) {
-      mangaDetail.run(id)
+      keyedDetail.run(id)
       return
     }
     if (id.indexOf("downloads.") === 0) {
@@ -900,8 +1014,15 @@ Scope {
 
         LibraryView {
           id: libraryView
-          anchors.fill: parent
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: paneBox.left
           visible: root.view === "library" && screen === "grid"
+          paneMode: Pane.mode(root.windowWidth)
+          optionsDocked: root.optionsDocked
+          hoverTracked: root.paneShown && root.followsHover
+          onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
           config: root.config
           configPath: root.configPath
@@ -913,13 +1034,18 @@ Scope {
           onEditEnded: keyRoot.forceActiveFocus()
           onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
           onDownloads: function(reply) { downloadsView.apply(reply) }
-          onEdited: root.fetchLibrary()
+          onEdited: {
+            root.fetchLibrary()
+            if (root.paneDetail) root.paneDetail.reload()
+          }
           onRead: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloadMenu: function(set) { nextChapters.openFor(set) }
           onMigrate: function(list) { migrateView.startList(list) }
           onCheck: function(categories, done) { done(updatesView.check(categories)) }
           onQuit: root.run("window.quit")
+          menuOpen: contextMenu.open
+          onMenuRequested: function(x, y) { root.showMenu("cover", Qt.point(x, y)) }
         }
 
         CategoriesView {
@@ -1085,6 +1211,128 @@ Scope {
           font.pixelSize: theme.fontSize
         }
 
+        // The Library's pane, under every overlay that can open over it.
+        Item {
+          id: paneBox
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.right: parent.right
+          width: root.paneShown ? root.paneWidth : 0
+          visible: root.paneShown
+          clip: true
+
+          Loader {
+            id: paneLoader
+            anchors.fill: parent
+            anchors.leftMargin: 2
+            active: false
+            asynchronous: true
+            onLoaded: root.paneSync()
+
+            sourceComponent: MangaDetail {
+              id: paneItem
+              pane: true
+              focused: root.paneFocused
+              theme: theme
+              config: root.config
+              downloadedOnly: root.downloadedOnly
+              configPath: root.configPath
+              coverAccent: root.settingsState.values.coverAccent === true
+              categories: root.connection.categories
+              onCategorized: if (config) root.fetchLibrary()
+              onCoverSet: if (config) root.fetchLibrary()
+              pageFolder: root.settingsState.values.pageFolder || ""
+              onLibraryChanged: function(mangaId, inLibrary) {
+                browseView.markInLibrary(mangaId, inLibrary)
+                if (inLibrary) root.addedToLibrary(mangaId)
+                else root.fetchLibrary()
+              }
+              queue: downloadsView.queue.items
+              onDownloads: function(reply) { downloadsView.apply(reply) }
+              libraryManga: root.connection.manga
+              onRead: function(chapters, chapterId) { reader.start(paneItem.manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+              onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
+              onPoked: root.paneFocusNow()
+              onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
+              onKey: function(event) {
+                root.paneFocusNow()
+                event.accepted = root.handleKey(event)
+              }
+              onEditEnded: keyRoot.forceActiveFocus()
+              skipFiltered: root.settingsState.values.skipFiltered
+            }
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            visible: root.paneDetail === null || !root.paneDetail.open
+            text: root.paneTarget === null ? "No manga" : "Loading"
+            color: theme.muted
+            font.family: theme.fontFamily
+            font.pixelSize: theme.fontSmall
+          }
+
+          // Its left edge: the accent while the pane holds the keys.
+          Rectangle {
+            width: root.paneFocused ? 2 : 1
+            height: parent.height
+            color: root.paneFocused ? theme.accent : theme.panelBorder
+          }
+
+          // Drag to resize; a release saves the width.
+          MouseArea {
+            width: 6
+            height: parent.height
+            cursorShape: Qt.SplitHCursor
+            property real startX: 0
+            property real startWidth: 0
+            onPressed: function(mouse) {
+              startX = mapToItem(null, mouse.x, 0).x
+              startWidth = paneBox.width
+            }
+            onPositionChanged: function(mouse) {
+              if (pressed) root.paneDrag = Pane.width(startWidth - (mapToItem(null, mouse.x, 0).x - startX), root.windowWidth, root.paneGridMin)
+            }
+            onReleased: {
+              if (root.paneDrag) paneStore.set([{ key: "paneWidth", value: String(root.paneDrag) }])
+              root.paneDrag = 0
+            }
+          }
+        }
+
+        // The sort and filter panel, docked: the pane's column and edge, over
+        // the pane, which keeps its state under it. The grid keeps its width.
+        Rectangle {
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.right: parent.right
+          width: paneBox.width
+          visible: root.optionsDocked
+          color: theme.background
+
+          // Under the panel: a click never reaches the pane beneath it.
+          MouseArea {
+            anchors.fill: parent
+          }
+
+          LibraryOptions {
+            anchors.fill: parent
+            anchors.margins: libraryView.theme.fontSize
+            theme: libraryView.theme
+            rows: libraryView.optionRows
+            cursor: libraryView.optionsCursor
+            onPointed: function(index) { libraryView.pointOption(index, false) }
+            onChosen: function(index) { libraryView.pointOption(index, true) }
+          }
+
+          Rectangle {
+            width: 1
+            height: parent.height
+            color: theme.panelBorder
+          }
+        }
+
         MangaDetail {
           id: mangaDetail
           anchors.fill: parent
@@ -1109,6 +1357,7 @@ Scope {
           onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
+          onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
           skipFiltered: root.settingsState.values.skipFiltered
         }
 
@@ -1127,10 +1376,10 @@ Scope {
           theme: theme
           config: root.config
           configPath: root.configPath
-          active: mangaDetail.open
+          active: mangaDetail.open || root.paneFocused
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
-          onChaptersChanged: mangaDetail.reload()
+          onChaptersChanged: root.reloadDetails()
         }
 
         MigrateView {
@@ -1203,6 +1452,20 @@ Scope {
         }
       }
 
+      // Over the views and the hint bar, under the reader.
+      ContextMenu {
+        id: contextMenu
+        anchors.fill: parent
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        onChosen: function(ids) {
+          ids.forEach(function(id) {
+            libraryView.keyed(id)
+            root.run(id)
+          })
+        }
+      }
+
       ReaderView {
         id: reader
         anchors.fill: parent
@@ -1216,10 +1479,11 @@ Scope {
         onSetting: function(row, value) { root.saveSetting(row, value) }
         onClosed: function(chapterId) {
           mangaDetail.reread(chapterId)
+          if (root.paneDetail) root.paneDetail.reread(chapterId)
           updatesView.load()
           root.fetchLibrary()
         }
-        onDeleted: mangaDetail.reload()
+        onDeleted: root.reloadDetails()
         onCaughtUpOn: function(mangaId) { root.lookUpNext(mangaId) }
         onNextManga: root.peek(true)
       }
@@ -1234,6 +1498,7 @@ Scope {
         lastRun: nextChapters.lastRun
         onLeftQueue: function(items) {
           mangaDetail.downloadsLeft(items)
+          if (root.paneDetail) root.paneDetail.downloadsLeft(items)
           updatesView.load()
         }
         onKey: function(event) { root.handleKey(event) }

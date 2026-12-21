@@ -176,6 +176,26 @@ _Avoid_: tab, page, mode
 A screen that shows over a view and takes the keys until it closes: the manga detail, the reader, the download queue, the reading card and the rest. When several are open, only the top one takes the keys. A panel, such as the **reader settings panel**, is one kind of overlay.
 _Avoid_: modal, dialog, sheet
 
+**Pane**:
+The strip beside the Library's cover grid that shows the manga under the cursor: its cover, details, a Resume button and its chapter list. It is a second manga detail, laid out narrow, and it takes the keys only after Ctrl+Right. It is not an **overlay**: the grid stays in view.
+_Avoid_: sidebar, preview, split view
+
+**Context menu**:
+The small list that opens at the pointer on a right click, or from the keyboard with Shift+F10 or the Menu key, on a Library cover or a chapter row. It lists commands the window already has, each with its key, and runs one as that key would. It adds no action. It is an **overlay** while open.
+_Avoid_: popup, dropdown, long-press menu
+
+**Toolbar**:
+The Library's second row: the category tabs and the summary on the left, and on the right the search, Filter and Sort controls, each a click on the key it names (`/`, `F`). While manga are selected the **selection bar** takes the controls' place. Under 700 px the controls show their keys only.
+_Avoid_: header, action bar
+
+**Selection bar**:
+The part of the **toolbar** that replaces its controls while manga are selected. It shows how many are selected and the bulk commands, each labeled with its key; a click runs the key.
+_Avoid_: action bar
+
+**Docked panel**:
+The sort and filter panel (`F`) shown in the **pane**'s column, over the pane, when the pane shows beside the grid at 1000 px or more. The pane keeps its state under it and returns when the panel closes. Under 1000 px, or with the pane off, the panel is the popup over the grid.
+_Avoid_: sidebar, drawer
+
 **Setup**:
 The window screen that checks and prepares what Miharchy needs, one confirmed step at a time. It is not one of the views.
 _Avoid_: onboarding, wizard, installer
