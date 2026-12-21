@@ -59,7 +59,11 @@ Scope {
   property bool paneReady: false
   readonly property int windowWidth: window.width
   readonly property bool paneSupported: Pane.supportsPane(view, libraryView.screen)
-  readonly property bool paneShown: paneReady && paneSupported && Pane.visible(paneState)
+  readonly property bool paneOpen: paneReady && Pane.visible(paneState)
+  readonly property bool paneShown: paneSupported && paneOpen
+  // View-independent right margin for Library, Updates, and History so switching
+  // views never resizes an incoming or outgoing view on the GUI thread.
+  readonly property int paneMargin: paneOpen ? paneWidth : 0
   readonly property var paneDetail: paneLoader.item
   readonly property bool paneFocused: paneShown && paneState.focus === "pane" && paneDetail !== null && paneDetail.open
   // The manga view that takes the manga.* keys: the pane once Ctrl+Right gave it
@@ -1029,11 +1033,8 @@ Scope {
           anchors.bottom: parent.bottom
           anchors.left: parent.left
           anchors.right: parent.right
+          anchors.rightMargin: root.paneMargin
           visible: root.view === "library" && screen === "grid"
-          Binding on anchors.rightMargin {
-            when: libraryView.visible
-            value: root.paneShown ? root.paneWidth : 0
-          }
           paneMode: Pane.mode(root.windowWidth)
           optionsDocked: root.optionsDocked
           hoverTracked: root.paneShown && root.followsHover
@@ -1141,11 +1142,8 @@ Scope {
           anchors.bottom: parent.bottom
           anchors.left: parent.left
           anchors.right: parent.right
+          anchors.rightMargin: root.paneMargin
           visible: root.view === "history"
-          Binding on anchors.rightMargin {
-            when: historyView.visible
-            value: root.paneShown ? root.paneWidth : 0
-          }
           paneMode: Pane.mode(root.windowWidth)
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
@@ -1166,11 +1164,8 @@ Scope {
           anchors.bottom: parent.bottom
           anchors.left: parent.left
           anchors.right: parent.right
+          anchors.rightMargin: root.paneMargin
           visible: root.view === "updates"
-          Binding on anchors.rightMargin {
-            when: updatesView.visible
-            value: root.paneShown ? root.paneWidth : 0
-          }
           paneMode: Pane.mode(root.windowWidth)
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           downloadedOnly: root.downloadedOnly
