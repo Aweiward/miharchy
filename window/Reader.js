@@ -579,6 +579,20 @@ function reduce(r, event) {
   return r
 }
 
+// Reverts only the turn/scroll state changed by a speculative single tap when
+// a fast double click arrives, preserving concurrent async updates (bookmark,
+// saved read state, chapter relist).
+function restoreTap(r, snap) {
+  if (!r || !snap || r.state !== "ok") return r
+  return copy(r, {
+    page: snap.page,
+    half: snap.half,
+    read: snap.read,
+    edge: snap.edge,
+    transition: snap.transition
+  })
+}
+
 // The read state to save, or null before the pages load (the server clamps
 // lastPageRead to a page count it only knows then) or when nothing changed.
 // isRead only ever turns on.
@@ -954,6 +968,7 @@ if (typeof module !== "undefined") {
     chapterName: chapterName,
     pagesPayload: pagesPayload,
     reduce: reduce,
+    restoreTap: restoreTap,
     savePayload: savePayload,
     trackPayload: trackPayload,
     ahead: ahead,

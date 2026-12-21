@@ -212,7 +212,13 @@ function reduce(state, event) {
     case "mode":
       return MODES.indexOf(event.mode) !== -1 && event.mode !== state.mode ? copy(state, { mode: event.mode, dwellPending: false, pendingPos: null }) : state
     case "rule":
-      return RULES.indexOf(event.rule) !== -1 && event.rule !== state.rule ? copy(state, { rule: event.rule, dwellPending: false, pendingPos: null }) : state
+      if (RULES.indexOf(event.rule) === -1 || event.rule === state.rule) return state
+      return copy(state, {
+        rule: event.rule,
+        armed: state.shown && (event.rule === "passthrough" || event.rule === "dwell") ? true : state.armed,
+        dwellPending: false,
+        pendingPos: null
+      })
     case "idleMs":
       return typeof event.ms === "number" && event.ms > 0 && event.ms !== state.idleMs ? copy(state, { idleMs: event.ms }) : state
     case "dwellMs":

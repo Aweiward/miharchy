@@ -90,6 +90,11 @@ test("cancelDwell clears pending edge dwell without hiding an already-shown HUD,
   // Changing mode clears pending dwell
   const m = Hud.reduce(s2, { type: "mode", mode: "anywhere" });
   assert.equal(m.dwellPending, false);
+  // Switching rule to passthrough/dwell while HUD is already shown & unarmed arms controls
+  const shownUnarmed = Hud.reduce(s2, { type: "dwell" });
+  assert.equal(shownUnarmed.armed, false);
+  assert.equal(Hud.reduce(shownUnarmed, { type: "rule", rule: "passthrough" }).armed, true);
+  assert.equal(Hud.reduce(shownUnarmed, { type: "rule", rule: "dwell" }).armed, true);
 });
 
 test("explicit reveal (show or toggle) arms HUD controls immediately", () => {

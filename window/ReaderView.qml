@@ -109,6 +109,7 @@ Rectangle {
   // the speculative turn/scroll and zooms with 0 ms delay on single clicks.
   property var lastTapSnap: null
   property int placeSeq: 0
+  property bool turnedBack: false
   // The auto-scroll speed while a runs it, 0 while it is off.
   property real autoSpeed: 0
   // p held: auto-scroll waits at its speed. Off whenever auto-scroll is.
@@ -424,6 +425,9 @@ Rectangle {
     stripPanX = 0
     stripPanY = 0
     lastTapSnap = null
+    turnedBack = false
+    verticalSlideAnim.stop()
+    pager.verticalSlideY = 0
     scrubbing = false
     hudEvent({ type: "close" })
     autoSpeed = 0
@@ -461,7 +465,7 @@ Rectangle {
 
   function syncHudArmTimer() {
     if (hudShown && hudState.rule === "stop-on-control" && !hudState.armed && hudControlHoverCount > 0) {
-      hudArmTimer.restart()
+      if (!hudArmTimer.running) hudArmTimer.restart()
     } else {
       hudArmTimer.stop()
     }
@@ -472,7 +476,7 @@ Rectangle {
     var prevPos = hudState.pendingPos
     var next = ReaderHud.reduce(hudState, ev)
     if (next !== hudState) hudState = next
-    if (ev.type === "tap" || ev.type === "hide") hudTapSeq++
+    if (ev.type === "tap" || ev.type === "hide" || ev.type === "toggle" || ev.type === "idle" || ev.type === "close") hudTapSeq++
     if (ev.type === "pointer" && next.dwellPending && (!prevPending || next.pendingPos !== prevPos)) {
       hudDwellTimer.restart()
     }
@@ -595,6 +599,9 @@ Rectangle {
     stripPanX = 0
     stripPanY = 0
     lastTapSnap = null
+    turnedBack = false
+    verticalSlideAnim.stop()
+    pager.verticalSlideY = 0
     autoSpeed = 0
     original = false
     note = ""
@@ -647,6 +654,9 @@ Rectangle {
     stripPanX = 0
     stripPanY = 0
     lastTapSnap = null
+    turnedBack = false
+    verticalSlideAnim.stop()
+    pager.verticalSlideY = 0
     scrubbing = false
     scrubPreview = -1
     note = ""
@@ -821,15 +831,20 @@ Rectangle {
     var prev = reader
     var next = Reader.reduce(reader, event)
     if (next.index === reader.index) {
+      turnedBack = !!(prev && (next.page < prev.page || (next.page === prev.page && next.half < prev.half)))
       reader = next
-      if (prev && prev.mode === "paged-vertical" && !inStrip && prev.page !== next.page) {
+      if (prev && prev.mode === "paged-vertical" && !inStrip && (prev.page !== next.page || prev.half !== next.half)) {
         verticalSlideAnim.stop()
-        pager.verticalSlideY = (next.page > prev.page ? 1 : -1) * Math.min(180, height * 0.22)
+        const forward = next.page > prev.page || (next.page === prev.page && next.half > prev.half)
+        pager.verticalSlideY = (forward ? 1 : -1) * Math.min(180, height * 0.22)
         verticalSlideAnim.start()
       }
       saveTimer.restart()
       return
     }
+    verticalSlideAnim.stop()
+    pager.verticalSlideY = 0
+    turnedBack = next.toEnd === true
     save()
     leave()
     reader = next
@@ -842,6 +857,7 @@ Rectangle {
   // rebuild the strip and lose the scroll position.
   function layoutStrip() {
     scrollAnimation.stop()
+    resetStripZoom()
     strip.positioned = false
     strip.model = inStrip && reader.state === "ok" ? reader.pages : []
     strip.pinToEnd = strip.count > 0 && reader.toEnd
@@ -866,6 +882,8 @@ Rectangle {
   // In the strip it moves there and track() then takes the page at
   // the middle of the view, as for any scroll.
   function jump(page) {
+    lastTapSnap = null
+    turnedBack = false
     var before = reader
     go({ type: "goto", page: page })
     if (!inStrip || reader === before) return
@@ -910,8 +928,8 @@ Rectangle {
   }
 
   function clampStripPan(px, py, z) {
-    var maxX = Math.max(0, width * (z - 1) / 2)
-    var maxY = Math.max(0, height * (z - 1) / 2)
+    var maxX = Math.max(0, (strip.width * z - view.width) / 2)
+    var maxY = Math.max(0, view.height * (z - 1) / 2)
     return {
       x: Math.max(-maxX, Math.min(maxX, px)),
       y: Math.max(-maxY, Math.min(maxY, py))
@@ -927,19 +945,22 @@ Rectangle {
   function doubleTap(x, y) {
     if (editing || !reader || reader.state !== "ok") return
     hudEvent({ type: "tap" })
-    // Revert the first click's speculative turn/scroll so a double click never turns a page.
+    // Never zoom underneath a transition page; if Click 1 left the chapter, do not zoom the new chapter.
     var snap = lastTapSnap
     lastTapSnap = null
-    if (snap && (Date.now() - snap.at) <= 600 && snap.chapterId === Reader.chapterId(reader) && snap.reader) {
+    if (snap && (Date.now() - snap.at) <= 600 && Math.hypot(x - snap.x, y - snap.y) <= 48) {
+      if (snap.chapterId !== Reader.chapterId(reader)) return
       scrollAnimation.stop()
       panAnimation.stop()
       verticalSlideAnim.stop()
       pager.verticalSlideY = 0
-      if (snap.reader !== reader) reader = snap.reader
+      turnedBack = false
+      reader = Reader.restoreTap(reader, snap)
       const f = flick()
       f.contentX = snap.contentX
       f.contentY = snap.contentY
     }
+    if (reader.transition !== null) return
     if (inStrip) {
       const nextStrip = Reader.doubleClickZoom(stripZoom)
       if (nextStrip <= 1) {
@@ -990,6 +1011,7 @@ Rectangle {
   // and any other command stops it.
   function run(id) {
     note = ""
+    if (id !== "reader.halfDown" && id !== "reader.halfUp" && id !== "reader.left" && id !== "reader.right") lastTapSnap = null
     if (id === "reader.hud") {
       hudEvent({ type: "toggle" })
       return
@@ -1108,6 +1130,8 @@ Rectangle {
         return
       case "reader.mode":
         resetStripZoom()
+        verticalSlideAnim.stop()
+        pager.verticalSlideY = 0
         reader = Reader.reduce(reader, { type: "mode" })
         saveMode()
         layoutStrip()
@@ -1365,7 +1389,8 @@ Rectangle {
 
       function place() {
         var vertical = view.reader && view.reader.mode === "paged-vertical"
-        contentY = vertical && view.reader.toEnd ? Math.max(0, contentHeight - height) : 0
+        contentY = vertical && view.turnedBack ? Math.max(0, contentHeight - height) : 0
+        view.turnedBack = false
         contentX = view.reader && view.reader.mode === "paged-rtl"
           ? Math.max(0, contentWidth - width)
           : vertical
@@ -1667,6 +1692,7 @@ Rectangle {
       scrollAnimation.stop()
       panAnimation.stop()
       verticalSlideAnim.stop()
+      pager.verticalSlideY = 0
       pressedAt = Qt.point(mouse.x, mouse.y)
       startAt = Qt.point(f.contentX, f.contentY)
       startPan = Qt.point(view.stripPanX, view.stripPanY)
@@ -1687,17 +1713,25 @@ Rectangle {
       const dy = mouse.y - pressedAt.y
       if (view.editing || (!dragged && Math.abs(dx) < dragDistance && Math.abs(dy) < dragDistance)) return
       dragged = true
+      view.lastTapSnap = null
       strip.pinToEnd = false
       const f = view.flick()
-      if (!view.inStrip && view.reader && view.reader.mode === "paged-vertical" && f.contentHeight <= f.height + 1 && Math.abs(dy) > Math.abs(dx)) {
+      if (verticalSwiping || (!view.inStrip && view.reader && view.reader.mode === "paged-vertical" && f.contentHeight <= f.height + 1 && Math.abs(dy) > Math.abs(dx))) {
         verticalSwiping = true
         pager.verticalSlideY = Math.max(-140, Math.min(140, dy * 0.35))
         return
       }
       if (view.inStrip && view.stripZoom > 1) {
-        const clamped = view.clampStripPan(startPan.x + dx, startPan.y + dy, view.stripZoom)
+        const wantY = startAt.y - dy / view.stripZoom
+        const minY = f.originY
+        const maxY = f.originY + Math.max(0, f.contentHeight - f.height)
+        const clampedY = Math.max(minY, Math.min(maxY, wantY))
+        const overflowY = (clampedY - wantY) * view.stripZoom
+        const clamped = view.clampStripPan(startPan.x + dx, startPan.y + overflowY, view.stripZoom)
         view.stripPanX = clamped.x
         view.stripPanY = clamped.y
+        f.contentY = clampedY
+        return
       }
       f.contentX = Reader.within(startAt.x - dx, f.originX, f.contentWidth, f.width)
       f.contentY = Reader.within(startAt.y - dy, f.originY, f.contentHeight, f.height)
@@ -1708,9 +1742,14 @@ Rectangle {
         verticalSwiping = false
         if (Math.abs(dy) >= 60) {
           view.go({ type: "turn", delta: dy < 0 ? 1 : -1, always: view.values.alwaysShowChapterTransition, offline: view.offline, layout: view.layout, catchUp: view.values.catchUp })
-        } else {
-          verticalSlideAnim.restart()
         }
+        if (!verticalSlideAnim.running && pager.verticalSlideY !== 0) verticalSlideAnim.restart()
+      }
+    }
+    onCanceled: {
+      if (verticalSwiping || pager.verticalSlideY !== 0) {
+        verticalSwiping = false
+        verticalSlideAnim.restart()
       }
     }
     onExited: {
@@ -1720,12 +1759,16 @@ Rectangle {
     onClicked: function(mouse) {
       if (mouse.button !== Qt.LeftButton || dragged) return
       var f = view.flick()
-      view.lastTapSnap = !view.editing && view.reader && view.reader.state === "ok" ? {
+      view.lastTapSnap = !view.editing && view.reader && view.reader.state === "ok" && view.reader.transition === null ? {
         at: Date.now(),
         x: mouse.x,
         y: mouse.y,
         chapterId: Reader.chapterId(view.reader),
-        reader: view.reader,
+        page: view.reader.page,
+        half: view.reader.half,
+        read: view.reader.read,
+        edge: view.reader.edge,
+        transition: view.reader.transition,
         contentX: f.contentX,
         contentY: f.contentY
       } : null
@@ -1733,8 +1776,15 @@ Rectangle {
     }
     // Mihon double-tap zoom: reverts the first click's speculative turn/scroll
     // and toggles 2x zoom at the click point so single clicks pay 0 ms delay.
-    onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.doubleTap(mouse.x, mouse.y) }
+    onDoubleClicked: function(mouse) {
+      if (mouse.button !== Qt.LeftButton || dragged) return
+      view.doubleTap(mouse.x, mouse.y)
+      const f = view.flick()
+      startAt = Qt.point(f.contentX, f.contentY)
+      startPan = Qt.point(view.stripPanX, view.stripPanY)
+    }
     onWheel: function(wheel) {
+      view.lastTapSnap = null
       view.autoSpeed = 0
       if (view.editing) return
       if (wheel.modifiers & Qt.ControlModifier) {
@@ -2109,7 +2159,7 @@ Rectangle {
 
         HudBtn {
           objectName: "hudZoomResetBtn"
-          label: view.inStrip ? view.webtoonWidth + "%" : Math.round(view.zoom * 100) + "%"
+          label: view.inStrip ? (view.stripZoom > 1 ? Math.round(view.stripZoom * 100) + "%" : view.webtoonWidth + "%") : Math.round(view.zoom * 100) + "%"
           onClicked: view.run("reader.zoomReset")
         }
 
@@ -2147,7 +2197,7 @@ Rectangle {
       }
 
       HudBtn {
-        label: view.inStrip ? view.webtoonWidth + "%" : Math.round(view.zoom * 100) + "%"
+        label: view.inStrip ? (view.stripZoom > 1 ? Math.round(view.stripZoom * 100) + "%" : view.webtoonWidth + "%") : Math.round(view.zoom * 100) + "%"
         onClicked: view.run("reader.zoomReset")
       }
 

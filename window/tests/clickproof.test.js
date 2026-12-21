@@ -132,7 +132,7 @@ test("generated click proof: every mode, layout, inversion, point (grid + bounda
   assert.ok(checks >= 50000, "expected >= 50,000 generated assertions, ran " + checks);
 });
 
-test("double-click zoom toggles 1 <-> 2 and zooms around focal point", () => {
+test("double-click zoom toggles 1 <-> 2, zooms around focal point, and restoreTap preserves concurrent async updates", () => {
   assert.equal(R.doubleClickZoom(1), 2);
   assert.equal(R.doubleClickZoom(2), 1);
   assert.equal(R.doubleClickZoom(1.5), 1);
@@ -140,6 +140,20 @@ test("double-click zoom toggles 1 <-> 2 and zooms around focal point", () => {
   assert.equal(R.zoomedAt(0, 900, 900, 1800, 250), 250);
   // Default focal (omitted) preserves center (y=450)
   assert.equal(R.zoomedAt(0, 900, 900, 1800), 450);
+
+  // restoreTap restores turn fields while keeping async bookmarked/saved state intact
+  const chs = [{ id: 1, name: "Ch. 1", number: 1, read: false, bookmarked: false, lastPageRead: 0 }];
+  let r = R.reduce(R.open(1, chs, 1, "paged-rtl"), {
+    type: "pages",
+    reply: { state: "ok", data: { chapter: chs[0], pages: ["/api/page/1/0", "/api/page/1/1", "/api/page/1/2"] } },
+    config: { url: "http://127.0.0.1:4591", secret: "s" },
+  });
+  const snap = { page: r.page, half: r.half, read: r.read, edge: r.edge, transition: r.transition };
+  r = R.reduce(r, { type: "turn", delta: 1, always: true, offline: false });
+  r = R.reduce(r, { type: "bookmarked", chapterId: 1, bookmarked: true });
+  const reverted = R.restoreTap(r, snap);
+  assert.equal(reverted.page, 0, "page reverted");
+  assert.equal(reverted.chapters[0].bookmarked, true, "concurrent bookmark preserved");
 });
 
 test("vertical paged spread reports vertical axis and stacks items top to bottom", () => {
