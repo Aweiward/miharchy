@@ -51,11 +51,11 @@
           }
           B.series(steps, n)
         },
-        // Phase 2: Deliberately move to top edge and click bookmark -> 1 click input
+        // Phase 2: Deliberately pause at top edge and click bookmark -> 1 click input
         function(n) {
           phase = "reach"
           hover(reader, Math.round(reader.width / 2), 10)
-          B.later(120, function() {
+          B.later(320, function() {
             var btn = find(reader, function(i) { return i.objectName === "hudBookmarkBtn" && i.visible })
             if (btn) {
               var before = reader.reader.chapters[reader.reader.index].bookmarked
@@ -120,7 +120,7 @@
       reader.setHudMode("edges")
       reader.setHudIdleMs(ms)
       hover(reader, Math.round(reader.width / 2), 10)
-      B.later(100, function() {
+      B.later(320, function() {
         var t0 = B.now()
         // Move pointer to center (leaving the top bar)
         hover(reader, Math.round(reader.width / 2), Math.round(reader.height / 2))

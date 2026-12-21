@@ -76,9 +76,9 @@
                 next()
               })
             } else {
-              // Trigger HUD via pointer move to top edge and measure coverage + hide duration
+              // Trigger HUD via deliberate pause at top edge (past 250ms dwell) and measure coverage + hide duration
               hover(reader, reader.width / 2, 10)
-              B.later(100, function() {
+              B.later(320, function() {
                 res.coverage.shown = measureCoverage()
                 var t0 = B.now()
                 // Move pointer away from edge to center so idle timer starts
@@ -166,8 +166,8 @@
               return
             }
             B.series([
-              // Reveal HUD by moving pointer to top edge
-              function(n) { hover(reader, reader.width / 2, 8); B.later(150, n) },
+              // Reveal HUD by pausing pointer at top edge (past 250ms dwell)
+              function(n) { hover(reader, reader.width / 2, 8); B.later(320, n) },
               // Mouse: chapter list button
               function(n) {
                 var btn = hudBtn("hudChaptersBtn")
@@ -182,7 +182,7 @@
               // Mouse: bookmark button
               function(n) {
                 hover(reader, reader.width / 2, 8)
-                B.later(100, function() {
+                B.later(320, function() {
                   var btn = hudBtn("hudBookmarkBtn")
                   if (!btn) { res.mouse.bookmark = { inputs: null, ok: false }; return n() }
                   var before = reader.reader.chapters[reader.reader.index].bookmarked
@@ -197,7 +197,7 @@
               // Mouse: settings button
               function(n) {
                 hover(reader, reader.width / 2, 8)
-                B.later(100, function() {
+                B.later(320, function() {
                   var btn = hudBtn("hudSettingsBtn")
                   if (!btn) { res.mouse.settings = { inputs: null, ok: false }; return n() }
                   click(btn)
@@ -211,7 +211,7 @@
               // Mouse: next chapter button
               function(n) {
                 hover(reader, reader.width / 2, reader.height - 8)
-                B.later(100, function() {
+                B.later(320, function() {
                   var btn = hudBtn("hudNextChapterBtn")
                   if (!btn) { res.mouse.nextChapter = { inputs: null, ok: false }; return n() }
                   var idx0 = reader.reader.index
@@ -226,7 +226,7 @@
               // Mouse: jump to page via scrubber click
               function(n) {
                 hover(reader, reader.width / 2, reader.height - 8)
-                B.later(100, function() {
+                B.later(320, function() {
                   var sc = hudBtn("hudScrubber")
                   if (!sc) { res.mouse.jumpToPage = { inputs: null, ok: false }; return n() }
                   click(sc, Math.round(sc.width * 0.5), Math.round(sc.height / 2))
