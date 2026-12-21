@@ -648,11 +648,11 @@ Scope {
     keyRoot.forceActiveFocus()
   }
 
-  // The context menu (Menus.js) on the Library's cursor manga ("cover") or
-  // the keyed manga view's cursor chapter ("chapter"), at point (window
-  // coordinates), or at the cursor's item from the keyboard.
+  // The context menu (Menus.js) on the Library's cursor manga ("cover"),
+  // the keyed manga view's cursor chapter ("chapter"), or the reader's shown
+  // page ("page"), at point (window coordinates), or at the cursor's item.
   function showMenu(kind, point) {
-    var from = kind === "cover" ? libraryView : keyedDetail
+    var from = kind === "cover" ? libraryView : kind === "page" ? reader : keyedDetail
     var state = from.menuContext()
     if (!state) return
     var at = point || from.cursorCorner()
@@ -1452,20 +1452,6 @@ Scope {
         }
       }
 
-      // Over the views and the hint bar, under the reader.
-      ContextMenu {
-        id: contextMenu
-        anchors.fill: parent
-        // Not "theme: theme": the id shadows the property, and qmllint says so.
-        theme: libraryView.theme
-        onChosen: function(ids) {
-          ids.forEach(function(id) {
-            libraryView.keyed(id)
-            root.run(id)
-          })
-        }
-      }
-
       ReaderView {
         id: reader
         anchors.fill: parent
@@ -1474,6 +1460,12 @@ Scope {
         configPath: root.configPath
         downloadsOff: false
         values: root.settingsState.values
+        menuOpen: contextMenu.open && contextMenu.kind === "page"
+        onMenuRequested: function(x, y) { root.showMenu("page", Qt.point(x, y)) }
+        onCoverSet: {
+          root.fetchLibrary()
+          root.reloadDetails()
+        }
         onKey: function(event) { event.accepted = root.handleKey(event) }
         onEditEnded: keyRoot.forceActiveFocus()
         onSetting: function(row, value) { root.saveSetting(row, value) }
@@ -1486,6 +1478,20 @@ Scope {
         onDeleted: root.reloadDetails()
         onCaughtUpOn: function(mangaId) { root.lookUpNext(mangaId) }
         onNextManga: root.peek(true)
+      }
+
+      // Over the views, the hint bar, and the reader (for page right-click).
+      ContextMenu {
+        id: contextMenu
+        anchors.fill: parent
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        onChosen: function(ids) {
+          ids.forEach(function(id) {
+            libraryView.keyed(id)
+            root.run(id)
+          })
+        }
       }
 
       DownloadsView {

@@ -17,7 +17,10 @@ var COVER = ["library.continue", "library.open", "library.select", SEP, "library
 // under the cursor, the last three on the manga.
 var CHAPTER = ["manga.read", SEP, "manga.markRead", "manga.markUnread", "manga.markPrevious", "manga.bookmark", "manga.download", SEP, "manga.categories", "manga.migrate", "manga.library"]
 
-var TABLES = { cover: COVER, chapter: CHAPTER }
+// What a click on a reader page offers: save, copy, set as cover.
+var PAGE = ["reader.savePage", "reader.copyPage", "reader.setAsCover"]
+
+var TABLES = { cover: COVER, chapter: CHAPTER, page: PAGE }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -37,7 +40,10 @@ var LABELS = {
   "manga.download": "Download",
   "manga.categories": "Categories",
   "manga.migrate": "Migrate",
-  "manga.library": "Remove from library"
+  "manga.library": "Remove from library",
+  "reader.savePage": "Save page",
+  "reader.copyPage": "Copy page",
+  "reader.setAsCover": "Set as cover"
 }
 
 // The command's first key as the hint lines write it ("Space", "R").
@@ -64,7 +70,10 @@ var ENABLED = {
   "manga.markPrevious": function(c) { return c.previous },
   "manga.bookmark": function(c) { return c.chapter },
   "manga.download": function(c) { return c.chapter && c.offered },
-  "manga.migrate": function(c) { return c.inLibrary }
+  "manga.migrate": function(c) { return c.inLibrary },
+  "reader.savePage": function(c) { return c.ready },
+  "reader.copyPage": function(c) { return c.ready },
+  "reader.setAsCover": function(c) { return c.ready }
 }
 
 function label(id, ctx) {
@@ -124,6 +133,7 @@ if (typeof module !== "undefined") {
   module.exports = {
     COVER: COVER,
     CHAPTER: CHAPTER,
+    PAGE: PAGE,
     LABELS: LABELS,
     keyOf: keyOf,
     items: items,

@@ -45,7 +45,7 @@ var ROWS = [
   { open: function(s) { return s.downloadsView.open },
     scope: function() { return "downloads" } },
   { open: function(s) { return s.reader.open },
-    scope: function(s) { return s.reader.panelOpen ? "reader-settings" : "reader" } },
+    scope: function(s) { return s.reader.chaptersOpen ? "reader-chapters" : s.reader.panelOpen ? "reader-settings" : "reader" } },
   { open: function(s) { return s.migrateView.open },
     scope: function(s) { return "migrate-" + s.migrateView.step },
     hint: own(function(s) { return s.migrateView.hint }) },

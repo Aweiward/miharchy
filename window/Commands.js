@@ -170,6 +170,7 @@ var commands = [
   { id: "reader.retry", title: "Load again", keys: ["r"], view: "reader", hidden: true },
   // q too: in the reader, q never quits the window.
   { id: "reader.settingsClose", title: "Close reader settings", keys: ["Esc", "Backspace", "s", "q"], view: "reader-settings", hidden: true },
+  { id: "reader.chaptersClose", title: "Close chapter list", keys: ["Esc", "Backspace", "t", "q"], view: "reader-chapters", hidden: true },
   { id: "history.reload", title: "Reload history", keys: ["r"], view: "history", hidden: true },
   // With no search, Main.qml quits, as Esc does elsewhere.
   { id: "history.clearSearch", title: "Clear the search", keys: ["Esc"], view: "history", hidden: true },
@@ -304,6 +305,7 @@ var commands = [
   // Mihon's page actions. Y yanks the page as y yanks the link.
   { id: "reader.savePage", title: "Save the page to Pictures", keys: ["S"], view: "reader", hidden: true },
   { id: "reader.copyPage", title: "Copy the page image", keys: ["Y"], view: "reader", hidden: true },
+  { id: "reader.setAsCover", title: "Set the page as the manga cover", keys: ["e"], view: "reader", hidden: true },
   { id: "track.up", title: "Up", keys: ["k", "Up"], view: ["manga-track", "manga-track-pick"], hidden: true },
   { id: "track.down", title: "Down", keys: ["j", "Down"], view: ["manga-track", "manga-track-pick"], hidden: true },
   { id: "track.search", title: "Find the manga on the tracker", keys: ["Enter"], view: "manga-track", hidden: true },
@@ -341,6 +343,8 @@ var commands = [
   { id: "reader.zoomOut", title: "Zoom out, or a narrower strip", keys: ["-"], view: "reader", hidden: true },
   { id: "reader.zoomReset", title: "Reset the zoom", keys: ["0"], view: "reader", hidden: true },
   { id: "reader.settings", title: "Reader settings", keys: ["s"], view: "reader", hidden: true },
+  { id: "reader.chapters", title: "Chapter list", keys: ["t"], view: "reader", hidden: true },
+  { id: "reader.hud", title: "Show or hide reader controls", keys: ["i"], view: "reader", hidden: true },
   // x moves the two-page pairs by one page for the chapter; x again undoes it.
   { id: "reader.shiftPairs", title: "Shift the two-page pairs by one page", keys: ["x"], view: "reader", hidden: true },
   // Held: p pauses auto-scroll, and letting go resumes it (Main.qml reads the release).
@@ -353,6 +357,9 @@ var commands = [
   { id: "reader.settingsUp", title: "Previous setting", keys: ["k", "Up"], view: "reader-settings", hidden: true },
   { id: "reader.settingsDown", title: "Next setting", keys: ["j", "Down"], view: "reader-settings", hidden: true },
   { id: "reader.settingsChoose", title: "Change setting", keys: ["Enter", "Space"], view: "reader-settings", hidden: true },
+  { id: "reader.chaptersUp", title: "Previous chapter", keys: ["k", "Up"], view: "reader-chapters", hidden: true },
+  { id: "reader.chaptersDown", title: "Next chapter", keys: ["j", "Down"], view: "reader-chapters", hidden: true },
+  { id: "reader.chaptersChoose", title: "Open chapter", keys: ["Enter", "Space"], view: "reader-chapters", hidden: true },
   // The pane (Pane.js). Ctrl+Right before library.right, which takes Right
   // with Ctrl held too; p opens the drawer, i the pane (Main.qml run).
   { id: "library.paneFocus", title: "Move to the pane", keys: ["Ctrl+Right"], view: "library", hidden: true },

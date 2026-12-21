@@ -12,6 +12,7 @@ import "Model.js" as Model
 import "Session.js" as Session
 import "Prefs.js" as Prefs
 import "Reader.js" as Reader
+import "ReaderHud.js" as ReaderHud
 import "Scan.js" as Scan
 import "Settings.js" as Settings
 
@@ -48,6 +49,19 @@ Rectangle {
   property bool panelOpen: false
   property int panelCursor: 0
   readonly property var panelRows: reader && panelOpen ? Reader.panelRows(reader, values) : []
+  // The in-reader chapter list (t) and its cursor.
+  property bool chaptersOpen: false
+  property int chaptersCursor: 0
+  readonly property var chapterRows: reader && chaptersOpen ? ReaderHud.chapterEntries(reader.chapters, reader.index) : []
+  // Auto-hiding HUD controls (ReaderHud.js): hidden while reading so nothing covers the page.
+  property var hudState: ReaderHud.initial()
+  readonly property bool hudShown: open && hudState.shown
+  property bool topBarHovered: false
+  property bool bottomBarHovered: false
+  property bool scrubbing: false
+  property bool menuOpen: false
+  readonly property bool hudPinned: ReaderHud.isPinned({ barHovered: topBarHovered || bottomBarHovered, scrubbing: scrubbing, panelOpen: panelOpen, chaptersOpen: chaptersOpen, editing: editing, menuOpen: menuOpen })
+  onHudPinnedChanged: syncHudTimer()
   // No default route, checked as each chapter loads: the transition page
   // then warns of a chapter not downloaded.
   property bool offline: false
@@ -344,6 +358,10 @@ Rectangle {
   signal caughtUpOn(int mangaId)
   // n on a Catch-up stop: Main.qml runs the next key, peek(true).
   signal nextManga()
+  // Right-click on a page: Main.qml opens the page context menu at x, y (window coords).
+  signal menuRequested(real x, real y)
+  // Set page as cover succeeded: Main.qml refreshes library and detail covers.
+  signal coverSet()
 
   visible: open
   // Smart background: the shown page's edge color once it is analyzed, else
@@ -371,12 +389,84 @@ Rectangle {
   onConfigChanged: {
     endEdit()
     panelOpen = false
+    chaptersOpen = false
+    topBarHovered = false
+    bottomBarHovered = false
+    scrubbing = false
+    hudEvent({ type: "close" })
     autoSpeed = 0
     saveTimer.stop()
     pagesSeq++
     reader = null
     layoutStrip()
     if (pageSurface && config) pageSurface.setCore(config.url, config.secret)
+  }
+
+  Timer {
+    id: hudIdleTimer
+    interval: view.hudState.idleMs
+    onTriggered: view.hudEvent({ type: "idle", pinned: view.hudPinned })
+  }
+
+  function syncHudTimer() {
+    if (hudShown && !hudPinned) hudIdleTimer.restart()
+    else hudIdleTimer.stop()
+  }
+
+  function hudEvent(ev) {
+    var next = ReaderHud.reduce(hudState, ev)
+    if (next !== hudState) hudState = next
+    syncHudTimer()
+  }
+
+  function showHud() {
+    hudEvent({ type: "show" })
+  }
+
+  function setHudMode(mode) {
+    hudEvent({ type: "mode", mode: mode })
+  }
+
+  function setHudIdleMs(ms) {
+    hudEvent({ type: "idleMs", ms: ms })
+  }
+
+  function pointerMoved(x, y, movedPx) {
+    var was = hudState.shown
+    hudEvent({ type: "pointer", y: y, height: height, movedPx: movedPx })
+    if (was && hudState.shown && !hudPinned) hudIdleTimer.restart()
+  }
+
+  function openPageMenu(x, y) {
+    autoSpeed = 0
+    showHud()
+    var pt = mapToItem(null, x, y)
+    menuRequested(pt.x, pt.y)
+  }
+
+  function menuContext() {
+    return { ready: !!(reader && reader.state === "ok" && reader.transition === null) }
+  }
+
+  function openChapters() {
+    if (!reader) return
+    panelOpen = false
+    chaptersOpen = true
+    chaptersCursor = ReaderHud.currentEntryIndex(chapterRows)
+    showHud()
+  }
+
+  function chooseChapter(idx) {
+    var entry = chapterRows[idx]
+    chaptersOpen = false
+    if (!entry || !reader) return
+    if (entry.readerIndex !== reader.index) go({ type: "chapter", delta: entry.readerIndex - reader.index })
+  }
+
+  function scrubTo(x, w) {
+    if (!reader || reader.state !== "ok" || !reader.pages.length) return
+    var p = ReaderHud.scrubberPage(x, w, reader.pages.length)
+    if (p !== reader.page) jump(p)
   }
 
   function send(payload, done) {
@@ -408,6 +498,12 @@ Rectangle {
     zoom = 1
     autoSpeed = 0
     original = false
+    panelOpen = false
+    chaptersOpen = false
+    topBarHovered = false
+    bottomBarHovered = false
+    scrubbing = false
+    hudEvent({ type: "open" })
     upNext = undefined
     reader = Reader.open(manga.id, Chapters.readingOrder(chapters, defaults, chapterId, skip), chapterId, Reader.mode(manga, setting), values.incognito, manga.title, peek)
     pageSizes = {}
@@ -438,6 +534,11 @@ Rectangle {
   function close() {
     endEdit()
     panelOpen = false
+    chaptersOpen = false
+    topBarHovered = false
+    bottomBarHovered = false
+    scrubbing = false
+    hudEvent({ type: "close" })
     autoSpeed = 0
     save()
     leave()
@@ -718,13 +819,21 @@ Rectangle {
   // and any other command stops it.
   function run(id) {
     note = ""
+    if (id === "reader.hud") {
+      hudEvent({ type: "toggle" })
+      return
+    }
     if (id === "reader.autoScroll") {
       autoSpeed = autoSpeed > 0 ? 0 : Number(values.autoScrollSpeed) || 1
+      showHud()
       return
     }
     // x does nothing outside two-page view, and leaves auto-scroll running.
     if (id === "reader.shiftPairs") {
-      if (layout.dual) go({ type: "shift", layout: layout })
+      if (layout.dual) {
+        go({ type: "shift", layout: layout })
+        showHud()
+      }
       return
     }
     if (id === "reader.pause") {
@@ -735,12 +844,15 @@ Rectangle {
       autoSpeed = Reader.autoSpeedStep(autoSpeed, id === "reader.zoomIn" ? 1 : -1)
       speedSave.speed = autoSpeed
       speedSave.restart()
+      showHud()
       return
     }
     autoSpeed = 0
     switch (id) {
       case "reader.settings":
+        chaptersOpen = false
         panelOpen = true
+        showHud()
         return
       case "reader.settingsClose":
         panelOpen = false
@@ -752,11 +864,27 @@ Rectangle {
       case "reader.settingsChoose":
         choose()
         return
+      case "reader.chapters":
+        if (chaptersOpen) chaptersOpen = false
+        else openChapters()
+        return
+      case "reader.chaptersClose":
+        chaptersOpen = false
+        return
+      case "reader.chaptersUp":
+      case "reader.chaptersDown":
+        chaptersCursor = Commands.moveCursor(chaptersCursor, id === "reader.chaptersUp" ? -1 : 1, chapterRows.length)
+        return
+      case "reader.chaptersChoose":
+        chooseChapter(chaptersCursor)
+        return
       case "reader.original":
         original = !original
+        showHud()
         return
       case "reader.savePage":
       case "reader.copyPage":
+      case "reader.setAsCover":
         pageAction(id)
         return
       case "reader.bookmark":
@@ -765,10 +893,12 @@ Rectangle {
         send(payload, function(reply) {
           if (reply.state !== "ok") {
             view.note = "Bookmark failed: " + (reply.message || reply.state)
+            view.showHud()
             return
           }
           // The chapter line then says "bookmarked" while it is.
           if (view.reader) view.reader = Reader.reduce(view.reader, { type: "bookmarked", chapterId: chapter.id, bookmarked: payload.body ? payload.body.isBookmarked : payload.variables.bookmarked })
+          view.showHud()
         })
         return
       case "reader.openWeb":
@@ -780,6 +910,7 @@ Rectangle {
           Quickshell.execDetached(["wl-copy", "--", url])
           note = "Link copied"
         }
+        showHud()
         return
       case "reader.catchUpContinue":
         go({ type: "continue" })
@@ -804,10 +935,12 @@ Rectangle {
         reader = Reader.reduce(reader, { type: "mode" })
         saveMode()
         layoutStrip()
+        showHud()
         return
       case "reader.nextChapter":
       case "reader.previousChapter":
         go({ type: "chapter", delta: id === "reader.nextChapter" ? 1 : -1 })
+        if (reader && reader.edge) showHud()
         return
       case "reader.first":
         jump(0)
@@ -827,17 +960,22 @@ Rectangle {
         endEdit()
         return
       case "reader.fit":
-        if (!inStrip) setting(row("pageFit"), Settings.activate(row("pageFit"), pageFit).save)
+        if (!inStrip) {
+          setting(row("pageFit"), Settings.activate(row("pageFit"), pageFit).save)
+          showHud()
+        }
         return
       case "reader.zoomIn":
       case "reader.zoomOut":
         var dir = id === "reader.zoomIn" ? 1 : -1
         if (inStrip) setting(row("webtoonWidth"), Reader.step(row("webtoonWidth").options, webtoonWidth, dir))
         else zoomTo(Reader.zoomStep(zoom, dir))
+        showHud()
         return
       case "reader.zoomReset":
         if (inStrip) setting(row("webtoonWidth"), row("webtoonWidth").default)
         else zoomTo(1)
+        showHud()
         return
     }
     act(id, values.alwaysShowChapterTransition)
@@ -921,6 +1059,21 @@ Rectangle {
     }
     if (!image || !image.filePath) {
       note = "The page has not loaded yet"
+      showHud()
+      return
+    }
+    if (id === "reader.setAsCover") {
+      const mid = reader.mangaId
+      send({ route: "manga.setCover", body: { id: mid, path: image.filePath } }, function(reply) {
+        if (reply.state === "ok") {
+          view.note = "Cover set"
+          view.showHud()
+          view.coverSet()
+        } else {
+          view.note = "Cover failed: " + (reply.message || reply.state)
+          view.showHud()
+        }
+      })
       return
     }
     if (pageProcess.running) return
@@ -961,7 +1114,10 @@ Rectangle {
     property string done: ""
     property string failed: ""
     stdout: StdioCollector {
-      onStreamFinished: view.note = Reader.pageResult(text, pageProcess.done, pageProcess.failed)
+      onStreamFinished: {
+        view.note = Reader.pageResult(text, pageProcess.done, pageProcess.failed)
+        view.showHud()
+      }
     }
   }
 
@@ -1278,13 +1434,20 @@ Rectangle {
     property real wheelRest: 0
     property point pressedAt
     property point startAt
+    property point lastHover: Qt.point(-1, -1)
     property bool dragged: false
     // Qt's default start drag distance.
     readonly property real dragDistance: 10
     anchors.fill: parent
     enabled: view.open
+    hoverEnabled: true
+    acceptedButtons: Qt.LeftButton | Qt.RightButton
     // A click, a drag or the wheel stops auto-scroll, as a key does.
     onPressed: function(mouse) {
+      if (mouse.button === Qt.RightButton) {
+        view.openPageMenu(mouse.x, mouse.y)
+        return
+      }
       view.autoSpeed = 0
       var f = view.flick()
       scrollAnimation.stop()
@@ -1294,18 +1457,27 @@ Rectangle {
       dragged = false
     }
     onPositionChanged: function(mouse) {
-      var dx = mouse.x - pressedAt.x
-      var dy = mouse.y - pressedAt.y
+      if (!pressed) {
+        if (!view.editing) {
+          const md = lastHover.x < 0 ? 0 : Math.hypot(mouse.x - lastHover.x, mouse.y - lastHover.y)
+          lastHover = Qt.point(mouse.x, mouse.y)
+          view.pointerMoved(mouse.x, mouse.y, md)
+        }
+        return
+      }
+      const dx = mouse.x - pressedAt.x
+      const dy = mouse.y - pressedAt.y
       if (view.editing || (!dragged && Math.abs(dx) < dragDistance && Math.abs(dy) < dragDistance)) return
       dragged = true
       strip.pinToEnd = false
-      var f = view.flick()
+      const f = view.flick()
       f.contentX = Reader.within(startAt.x - dx, f.originX, f.contentWidth, f.width)
       f.contentY = Reader.within(startAt.y - dy, f.originY, f.contentHeight, f.height)
     }
-    onClicked: function(mouse) { if (!dragged) view.tap(mouse.x, mouse.y) }
+    onExited: lastHover = Qt.point(-1, -1)
+    onClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.tap(mouse.x, mouse.y) }
     // Each click of a quick pair turns, as each tap does in Mihon.
-    onDoubleClicked: function(mouse) { if (!dragged) view.tap(mouse.x, mouse.y) }
+    onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.tap(mouse.x, mouse.y) }
     onWheel: function(wheel) {
       view.autoSpeed = 0
       if (view.editing) return
@@ -1339,10 +1511,11 @@ Rectangle {
     easing.type: Easing.OutQuad
   }
 
-  // Under the open panel: a click outside it never turns a page.
+  // Under the open panel: a click outside it closes it and never turns a page.
   MouseArea {
     anchors.fill: parent
     visible: view.panelOpen
+    onClicked: view.panelOpen = false
   }
 
   // The settings panel, drawn as a manga's chapter filter and sort.
@@ -1350,9 +1523,11 @@ Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 32
-    height: panel.implicitHeight + view.theme.fontSize * 2
+    anchors.topMargin: topBar.visible ? topBar.height + view.theme.fontSize : view.theme.fontSize * 2
+    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
+    height: Math.min(parent.height - anchors.topMargin - view.theme.fontSize * 2, panel.implicitHeight + view.theme.fontSize * 2)
     visible: view.panelOpen
+    clip: true
     color: Qt.alpha(view.theme.panel, 1)
     border.width: 1
     border.color: view.theme.panelBorder
@@ -1443,44 +1618,434 @@ Rectangle {
     font.pixelSize: view.theme.fontSize
   }
 
-  Text {
-    id: incognitoMark
-    textFormat: Text.PlainText
+  // In-reader chapter list overlay (t or top bar Chapters button): instantiated only while open.
+  Loader {
+    id: chaptersLoader
+    anchors.fill: parent
+    active: view.chaptersOpen
+    sourceComponent: Item {
+      anchors.fill: parent
+
+      MouseArea {
+        anchors.fill: parent
+        onClicked: view.chaptersOpen = false
+      }
+
+      Rectangle {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: view.theme.fontSize * 2
+        anchors.topMargin: topBar.visible ? topBar.height + view.theme.fontSize : view.theme.fontSize * 2
+        width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
+        height: Math.min(parent.height - anchors.topMargin - view.theme.fontSize * 4, Math.max(view.theme.fontSize * 8, view.chapterRows.length * view.theme.fontSize * 2 + view.theme.fontSize * 5))
+        color: Qt.alpha(view.theme.panel, 1)
+        border.width: 1
+        border.color: view.theme.panelBorder
+
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.AllButtons
+        }
+
+        Text {
+          id: chaptersHead
+          textFormat: Text.PlainText
+          x: view.theme.fontSize
+          y: view.theme.fontSize * 0.8
+          text: "Chapters (" + view.chapterRows.length + ")"
+          color: view.theme.muted
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+        }
+
+        ListView {
+          id: chaptersList
+          anchors.top: chaptersHead.bottom
+          anchors.bottom: chaptersHint.top
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.margins: view.theme.fontSize
+          anchors.topMargin: view.theme.fontSize * 0.6
+          anchors.bottomMargin: view.theme.fontSize * 0.6
+          clip: true
+          model: view.chapterRows
+          currentIndex: view.chaptersCursor
+          onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+          Component.onCompleted: positionViewAtIndex(view.chaptersCursor, ListView.Center)
+
+          delegate: Rectangle {
+            id: chRow
+            required property var modelData
+            required property int index
+            readonly property bool selected: index === view.chaptersCursor
+            width: chaptersList.width
+            height: view.theme.fontSize * 2
+            color: selected ? view.theme.selected : "transparent"
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.left: parent.left
+              anchors.leftMargin: view.theme.fontSize * 0.5
+              anchors.right: parent.right
+              anchors.rightMargin: view.theme.fontSize * 0.5
+              anchors.verticalCenter: parent.verticalCenter
+              elide: Text.ElideRight
+              text: (chRow.modelData.current ? "● " : "  ") + (chRow.modelData.bookmarked ? "★ " : "") + view.chapterLabel(chRow.modelData) + (chRow.modelData.downloaded ? "  ↓" : "")
+              color: chRow.selected ? view.theme.selectedText : chRow.modelData.current ? view.theme.accent : chRow.modelData.read ? view.theme.muted : view.theme.foreground
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.fontSize
+            }
+
+            MouseArea {
+              anchors.fill: parent
+              hoverEnabled: true
+              onEntered: view.chaptersCursor = chRow.index
+              onClicked: view.chooseChapter(chRow.index)
+            }
+          }
+        }
+
+        HintBar {
+          id: chaptersHint
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.bottom: parent.bottom
+          anchors.margins: view.theme.fontSize
+          theme: view.theme
+          scope: "reader-chapters"
+          text: "j k move   enter open   esc close"
+          onKey: function(event) { view.key(event) }
+        }
+      }
+    }
+  }
+
+  component HudBtn: Rectangle {
+    id: btn
+    property string label: ""
+    property bool active: false
+    property bool disabled: false
+    signal clicked()
+    implicitWidth: btnText.implicitWidth + view.theme.fontSize * 1.1
+    implicitHeight: view.theme.fontSize * 1.9
+    color: !disabled && btnMouse.containsMouse ? view.theme.selected : "transparent"
+    border.width: 1
+    border.color: active ? view.theme.accent : !disabled && btnMouse.containsMouse ? view.theme.panelBorder : "transparent"
+
+    Text {
+      id: btnText
+      textFormat: Text.PlainText
+      anchors.centerIn: parent
+      text: btn.label
+      color: btn.disabled ? view.theme.muted : btn.active ? view.theme.accent : btnMouse.containsMouse ? view.theme.selectedText : view.theme.foreground
+      opacity: btn.disabled ? 0.45 : 1
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSmall
+    }
+
+    MouseArea {
+      id: btnMouse
+      anchors.fill: parent
+      enabled: !btn.disabled
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: btn.clicked()
+    }
+  }
+
+  // Auto-hiding HUD top bar: back, manga & chapter title, chapters, bookmark, settings.
+  Rectangle {
+    id: topBar
+    objectName: "readerTopBar"
+    anchors.top: parent.top
     anchors.left: parent.left
-    anchors.bottom: parent.bottom
-    anchors.margins: view.theme.fontSize
-    visible: view.reader !== null && view.reader.incognito
-    text: visible ? "incognito" : ""
-    color: view.theme.accent
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
-  }
-
-  Text {
-    textFormat: Text.PlainText
-    anchors.left: incognitoMark.visible ? incognitoMark.right : parent.left
-    anchors.bottom: parent.bottom
-    anchors.margins: view.theme.fontSize
-    text: view.reader ? view.chapterLabel(view.reader.chapters[view.reader.index]) + (view.reader.chapters[view.reader.index].bookmarked ? "   bookmarked" : "") + ({ first: "   no previous chapter", last: "   no next chapter" }[view.reader.edge] || "") + (view.original ? "   original page" : "") + (view.note ? "   " + view.note : "") : ""
-    color: view.theme.muted
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
-  }
-
-  Text {
-    textFormat: Text.PlainText
     anchors.right: parent.right
+    height: view.theme.fontSize * 3
+    visible: view.hudShown
+    color: Qt.alpha(view.theme.panel, 0.96)
+
+    HoverHandler {
+      onHoveredChanged: view.topBarHovered = hovered
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.AllButtons
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      height: 1
+      color: view.theme.panelBorder
+    }
+
+    readonly property bool compact: width < 700
+    readonly property var curChapter: view.reader ? view.reader.chapters[view.reader.index] : null
+
+    HudBtn {
+      id: backBtn
+      objectName: "hudBackBtn"
+      anchors.left: parent.left
+      anchors.leftMargin: view.theme.fontSize
+      anchors.verticalCenter: parent.verticalCenter
+      label: topBar.compact ? "←" : "← Back"
+      onClicked: view.run("reader.close")
+    }
+
+    Text {
+      id: titleText
+      textFormat: Text.PlainText
+      anchors.left: backBtn.right
+      anchors.leftMargin: view.theme.fontSize * 0.8
+      anchors.right: topRightRow.left
+      anchors.rightMargin: view.theme.fontSize * 0.8
+      anchors.verticalCenter: parent.verticalCenter
+      elide: Text.ElideRight
+      text: !view.reader ? "" : (view.reader.mangaTitle ? view.reader.mangaTitle + " · " : "") + view.chapterLabel(topBar.curChapter) + (view.reader.incognito ? "   incognito" : "") + (view.original ? "   original page" : "") + ({ first: "   no previous chapter", last: "   no next chapter" }[view.reader.edge] || "") + (view.note ? "   " + view.note : "")
+      color: view.note ? view.theme.accent : view.theme.foreground
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSmall
+    }
+
+    Row {
+      id: topRightRow
+      anchors.right: parent.right
+      anchors.rightMargin: view.theme.fontSize
+      anchors.verticalCenter: parent.verticalCenter
+      spacing: view.theme.fontSize * 0.4
+
+      HudBtn {
+        objectName: "hudChaptersBtn"
+        label: topBar.compact ? "Ch." : "Chapters"
+        active: view.chaptersOpen
+        onClicked: view.run("reader.chapters")
+      }
+
+      HudBtn {
+        objectName: "hudBookmarkBtn"
+        readonly property bool marked: !!(topBar.curChapter && topBar.curChapter.bookmarked)
+        label: topBar.compact ? (marked ? "★" : "☆") : (marked ? "★ Bookmarked" : "☆ Bookmark")
+        active: marked
+        onClicked: view.run("reader.bookmark")
+      }
+
+      HudBtn {
+        objectName: "hudSettingsBtn"
+        label: topBar.compact ? "Set" : "Settings"
+        active: view.panelOpen
+        onClicked: view.run("reader.settings")
+      }
+    }
+  }
+
+  // Auto-hiding HUD bottom bar: prev chapter, page scrubber + count, next chapter, reading mode, fit, zoom.
+  Rectangle {
+    id: bottomBar
+    objectName: "readerBottomBar"
+    readonly property bool compact: width < 820
     anchors.bottom: parent.bottom
-    anchors.margins: view.theme.fontSize
-    text: view.reader ? Reader.indicator(view.reader, view.pageFit, view.webtoonWidth, view.zoom, view.autoSpeed, view.paused) : ""
-    color: view.theme.muted
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+    anchors.left: parent.left
+    anchors.right: parent.right
+    height: compact ? view.theme.fontSize * 5.2 : view.theme.fontSize * 3.2
+    visible: view.hudShown && view.reader !== null && view.reader.state === "ok"
+    color: Qt.alpha(view.theme.panel, 0.96)
+
+    HoverHandler {
+      onHoveredChanged: view.bottomBarHovered = hovered
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.AllButtons
+    }
+
+    Rectangle {
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.top: parent.top
+      height: 1
+      color: view.theme.panelBorder
+    }
+
+    Item {
+      id: scrubRow
+      anchors.top: parent.top
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.leftMargin: view.theme.fontSize
+      anchors.rightMargin: view.theme.fontSize
+      height: bottomBar.compact ? view.theme.fontSize * 2.6 : parent.height
+
+      HudBtn {
+        id: prevChBtn
+        objectName: "hudPrevChapterBtn"
+        anchors.left: parent.left
+        anchors.verticalCenter: parent.verticalCenter
+        label: bottomBar.compact ? "‹" : "‹ Prev"
+        disabled: !view.reader || view.reader.index <= 0
+        onClicked: view.run("reader.previousChapter")
+      }
+
+      Item {
+        id: scrubber
+        objectName: "hudScrubber"
+        anchors.left: prevChBtn.right
+        anchors.leftMargin: view.theme.fontSize * 0.8
+        anchors.right: pageCountText.left
+        anchors.rightMargin: view.theme.fontSize * 0.8
+        anchors.verticalCenter: parent.verticalCenter
+        height: parent.height
+        readonly property real ratio: view.reader && view.reader.state === "ok" ? ReaderHud.scrubberRatio(view.reader.page, view.reader.pages.length) : 0
+
+        Rectangle {
+          id: scrubTrack
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          height: 3
+          color: view.theme.panelBorder
+
+          Rectangle {
+            width: Math.max(0, Math.min(parent.width, parent.width * scrubber.ratio))
+            height: parent.height
+            color: view.theme.accent
+          }
+        }
+
+        Rectangle {
+          width: 10
+          height: 10
+          x: Math.max(0, Math.min(parent.width - width, parent.width * scrubber.ratio - width / 2))
+          anchors.verticalCenter: parent.verticalCenter
+          color: view.theme.accent
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onPressed: function(mouse) {
+            view.scrubbing = true
+            view.scrubTo(mouse.x, width)
+          }
+          onPositionChanged: function(mouse) {
+            if (pressed) view.scrubTo(mouse.x, width)
+          }
+          onReleased: view.scrubbing = false
+          onCanceled: view.scrubbing = false
+        }
+      }
+
+      Text {
+        id: pageCountText
+        textFormat: Text.PlainText
+        anchors.right: nextChBtn.left
+        anchors.rightMargin: view.theme.fontSize * 0.8
+        anchors.verticalCenter: parent.verticalCenter
+        text: view.reader && view.reader.state === "ok" ? (view.reader.page + 1) + " / " + view.reader.pages.length : ""
+        color: view.theme.foreground
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+
+        MouseArea {
+          anchors.fill: parent
+          cursorShape: Qt.PointingHandCursor
+          onClicked: view.run("reader.goto")
+        }
+      }
+
+      HudBtn {
+        id: nextChBtn
+        objectName: "hudNextChapterBtn"
+        anchors.right: bottomBar.compact ? parent.right : modeRowWide.left
+        anchors.rightMargin: bottomBar.compact ? 0 : view.theme.fontSize
+        anchors.verticalCenter: parent.verticalCenter
+        label: bottomBar.compact ? "›" : "Next ›"
+        disabled: !view.reader || view.reader.index + 1 >= view.reader.chapters.length
+        onClicked: view.run("reader.nextChapter")
+      }
+
+      Row {
+        id: modeRowWide
+        visible: !bottomBar.compact
+        anchors.right: parent.right
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.fontSize * 0.4
+
+        HudBtn {
+          objectName: "hudModeBtn"
+          label: view.reader ? ReaderHud.modeShort(view.reader.mode, false) : ""
+          onClicked: view.run("reader.mode")
+        }
+
+        HudBtn {
+          objectName: "hudFitBtn"
+          visible: !view.inStrip
+          label: ReaderHud.fitShort(view.pageFit, false)
+          onClicked: view.run("reader.fit")
+        }
+
+        HudBtn {
+          objectName: "hudZoomOutBtn"
+          label: "-"
+          onClicked: view.run("reader.zoomOut")
+        }
+
+        HudBtn {
+          objectName: "hudZoomResetBtn"
+          label: view.inStrip ? view.webtoonWidth + "%" : Math.round(view.zoom * 100) + "%"
+          onClicked: view.run("reader.zoomReset")
+        }
+
+        HudBtn {
+          objectName: "hudZoomInBtn"
+          label: "+"
+          onClicked: view.run("reader.zoomIn")
+        }
+      }
+    }
+
+    Row {
+      visible: bottomBar.compact
+      anchors.bottom: parent.bottom
+      anchors.bottomMargin: view.theme.fontSize * 0.4
+      anchors.horizontalCenter: parent.horizontalCenter
+      spacing: view.theme.fontSize * 0.4
+
+      HudBtn {
+        objectName: "hudModeBtnCompact"
+        label: view.reader ? ReaderHud.modeShort(view.reader.mode, true) : ""
+        onClicked: view.run("reader.mode")
+      }
+
+      HudBtn {
+        objectName: "hudFitBtnCompact"
+        visible: !view.inStrip
+        label: ReaderHud.fitShort(view.pageFit, true)
+        onClicked: view.run("reader.fit")
+      }
+
+      HudBtn {
+        label: "-"
+        onClicked: view.run("reader.zoomOut")
+      }
+
+      HudBtn {
+        label: view.inStrip ? view.webtoonWidth + "%" : Math.round(view.zoom * 100) + "%"
+        onClicked: view.run("reader.zoomReset")
+      }
+
+      HudBtn {
+        label: "+"
+        onClicked: view.run("reader.zoomIn")
+      }
+    }
   }
 
   Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: parent.bottom
+    anchors.bottom: bottomBar.visible ? bottomBar.top : parent.bottom
     anchors.margins: view.theme.fontSize
     width: goTo.width + view.theme.fontSize * 2
     height: goTo.height + view.theme.fontSize

@@ -149,7 +149,7 @@ test("every overlay or screen scope in Commands.js is one the stack returns", ()
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];
   const states = [
-    [menu], [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
+    [menu], [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)], [reader, set("reader.chaptersOpen", true)],
     [track], [track, set("trackPanel.picking", true)],
     ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting", "relatedFocus"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
     ...views.map((v) => [set("view", v)]),
