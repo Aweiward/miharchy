@@ -128,6 +128,19 @@ function target(manga, cursor, hoverId, followsHover) {
   return manga[cursor] ? manga[cursor].id : null
 }
 
+// The views that host the detail pane: Library (grid screen), Updates, History.
+function supportsPane(view, libraryScreen) {
+  return view === "updates" || view === "history" || (view === "library" && libraryScreen === "grid")
+}
+
+// The manga the pane shows across the views that host it, or null.
+function viewTarget(view, libTarget, updatesRows, updatesCursor, historyEntries, historyCursor) {
+  if (view === "library") return libTarget
+  if (view === "updates") return updatesRows && updatesRows[updatesCursor] ? updatesRows[updatesCursor].mangaId : null
+  if (view === "history") return historyEntries && historyEntries[historyCursor] ? historyEntries[historyCursor].mangaId : null
+  return null
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     PREFS: PREFS,
@@ -144,6 +157,8 @@ if (typeof module !== "undefined") {
     visible: visible,
     reduce: reduce,
     refusal: refusal,
-    target: target
+    target: target,
+    supportsPane: supportsPane,
+    viewTarget: viewTarget
   }
 }

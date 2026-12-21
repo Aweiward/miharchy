@@ -37,12 +37,23 @@ Item {
   property bool editing: false
   readonly property alias searchField: field
 
+  // Pane.mode of the window: the pane's key shows in the hint.
+  property string paneMode: "none"
+  property string paneNote: ""
+
   readonly property var entries: History.search(history.entries, query)
   readonly property var notice: History.notice(history, configPath, query)
-  readonly property string hint: "j k move   enter resume   x remove   X clear all   c reading card   s statistics   " + (query ? "esc clear search   " : "/ search   ")
+  readonly property string paneHint: paneMode === "docked" ? "i pane   " : paneMode === "drawer" ? "p pane   " : ""
+  readonly property string hint: "j k move   enter open manga   space resume   x remove   X clear all   " + paneHint + "c reading card   s statistics   " + (query ? "esc clear search   " : "/ search   ")
 
   // chapters: newest first, as the manga detail holds them.
   signal resume(var manga, var chapters, int chapterId)
+  // Enter opens the manga's full page, matching Library.
+  signal openManga(int mangaId)
+  // A click on a history row returns focus from the pane.
+  signal poked()
+  // Right-click on a history row opens the context menu at x, y (window coords).
+  signal menuRequested(real x, real y)
   // A double click sends Enter, as typed.
   signal key(var event)
   signal editEnded()
@@ -110,6 +121,18 @@ Item {
     step()
   }
 
+  function menuContext() {
+    const entry = entries[cursor]
+    if (!entry) return null
+    return { config: !!config }
+  }
+
+  function cursorCorner() {
+    const item = list.itemAtIndex(cursor)
+    const fs = theme.fontSize
+    return item ? item.mapToItem(null, fs, fs) : view.mapToItem(null, fs * 2, fs * 4)
+  }
+
   function run(id) {
     var entry = entries[cursor] || null
     var wasArmed = armed
@@ -123,6 +146,9 @@ Item {
         reload()
         break
       case "history.open":
+        if (entry) openManga(entry.mangaId)
+        break
+      case "history.resume":
         if (entry && !opening) open(entry)
         break
       case "history.remove":
@@ -195,7 +221,7 @@ Item {
     anchors.margins: view.theme.fontSize * 2
     wrapMode: Text.Wrap
     visible: text !== ""
-    text: view.armed === "clear" ? "X again to clear all history. Read state stays." : view.error ? view.error : view.opening ? "Opening " + view.entries[view.cursor].title : ""
+    text: view.armed === "clear" ? "X again to clear all history. Read state stays." : view.error ? view.error : view.opening ? "Opening " + view.entries[view.cursor].title : view.paneNote
     color: view.armed === "clear" || view.error ? view.theme.urgent : view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSmall
@@ -247,8 +273,22 @@ Item {
           anchors.fill: parent
           // Not while the search field types, as the keys do.
           enabled: !view.editing
-          onClicked: view.cursor = entry.index
-          onDoubleClicked: {
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onPressed: function(mouse) {
+            if (mouse.button !== Qt.RightButton) return
+            view.poked()
+            view.cursor = entry.index
+            const pt = mapToItem(null, mouse.x, mouse.y)
+            view.menuRequested(pt.x, pt.y)
+          }
+          onClicked: function(mouse) {
+            if (mouse.button !== Qt.LeftButton) return
+            view.poked()
+            view.cursor = entry.index
+          }
+          onDoubleClicked: function(mouse) {
+            if (mouse.button !== Qt.LeftButton) return
+            view.poked()
             view.cursor = entry.index
             view.key(Commands.enter())
           }

@@ -162,3 +162,23 @@ test("the sort and filter panel docks from 1000 px while the pane shows, else it
   assert.equal(P.panelMode(1440, true), "docked");
   assert.equal(P.panelMode(1440, false), "popup", "the pane is off: no column to dock in");
 });
+
+test("supportsPane enables the shared detail pane on Library grid, Updates, and History", () => {
+  assert.equal(P.supportsPane("library", "grid"), true);
+  assert.equal(P.supportsPane("library", "categories"), false);
+  assert.equal(P.supportsPane("updates", "grid"), true);
+  assert.equal(P.supportsPane("history", "grid"), true);
+  assert.equal(P.supportsPane("browse", "grid"), false);
+  assert.equal(P.supportsPane("settings", "grid"), false);
+});
+
+test("viewTarget resolves the cursor manga across Library, Updates, and History", () => {
+  const upd = [{ id: 100, mangaId: 11 }, { id: 101, mangaId: 22 }];
+  const hist = [{ mangaId: 33, chapterId: 300 }, { mangaId: 44, chapterId: 400 }];
+  assert.equal(P.viewTarget("library", 7, upd, 0, hist, 0), 7);
+  assert.equal(P.viewTarget("updates", 7, upd, 1, hist, 0), 22);
+  assert.equal(P.viewTarget("updates", 7, [], 0, hist, 0), null);
+  assert.equal(P.viewTarget("history", 7, upd, 0, hist, 1), 44);
+  assert.equal(P.viewTarget("history", 7, upd, 0, [], 0), null);
+  assert.equal(P.viewTarget("browse", 7, upd, 0, hist, 0), null);
+});

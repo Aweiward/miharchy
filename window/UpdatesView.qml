@@ -46,21 +46,30 @@ Item {
   readonly property var prefs: Prefs.force(store.values, "updatesFilterDownloaded", "include", downloadedOnly)
   readonly property var filterRows: Updates.filterRows(prefs, categories)
 
+  // Pane.mode of the window: the pane's key shows in the hint.
+  property string paneMode: "none"
+  property string paneNote: ""
+
   readonly property var rows: updates.rows
   readonly property int cursor: Math.max(0, rows.findIndex(function(r) { return r.id === view.cursorId }))
   readonly property var notice: Updates.notice(updates, configPath)
   readonly property var targets: Updates.chosen(rows, selected, cursor)
+  readonly property string paneHint: paneMode === "docked" ? "i pane   " : paneMode === "drawer" ? "p pane   " : ""
   readonly property string hint: armed ? "x again to delete the downloads, any other key keeps them   "
-    : (selected.length ? selected.length + " selected   space select   A all   I invert   " : "j k move   " + (rows[cursor] && rows[cursor].failed ? "enter open manga   " : "enter read   ") + "space select   A all   ")
-      + "R read   U unread   b bookmark   d download   x delete download   " + (selected.length ? "esc clear   " : "F filter   " + (updates.running || updates.checking ? "C stop   " : "u check   ") + "s sync   c upcoming   ")
+    : (selected.length ? selected.length + " selected   space select   A all   I invert   " : "j k move   enter open manga   " + (rows[cursor] && rows[cursor].failed ? "" : "o read   ") + "space select   A all   ")
+      + "R read   U unread   b bookmark   d download   x delete download   " + (selected.length ? "esc clear   " : "F filter   " + paneHint + (updates.running || updates.checking ? "C stop   " : "u check   ") + "s sync   c upcoming   ")
 
   signal read(var manga, var chapters, int chapterId, bool peek)
   // action: "read", "unread" or "bookmark".
   signal mark(var chapters, string action, var mangaIds)
-  // Enter on a failed manga's row.
+  // Enter on an update row opens the manga's full page.
   signal openManga(int mangaId)
   // A download request's reply, which carries the queue.
   signal downloads(var reply)
+  // A click on an update row returns focus from the pane.
+  signal poked()
+  // Right-click on an update row opens the context menu at x, y (window coords).
+  signal menuRequested(real x, real y)
   // A double click sends Enter, as typed.
   signal key(var event)
 
@@ -158,13 +167,31 @@ Item {
     })
   }
 
-  // The reader needs the manga's reading mode and every chapter, which the
-  // manga detail's first read brings; no source fetch.
+  // Enter opens the manga's full page, matching Library.
   function open() {
-    var target = Updates.enter(rows[cursor])
+    const row = rows[cursor]
+    if (!row) return
+    openManga(row.mangaId)
+  }
+
+  // o reads the update's chapter directly (or opens manga on a failed row).
+  function readCurrent() {
+    const target = Updates.enter(rows[cursor])
     if (!target) return
     if (target.manga !== undefined) openManga(target.manga)
     else openChapter(target.mangaId, target.chapterId)
+  }
+
+  function menuContext() {
+    const row = rows[cursor]
+    if (!row) return null
+    return { config: !!config, failed: !!row.failed, chosen: selected.indexOf(row.id) !== -1, downloaded: !!row.downloaded }
+  }
+
+  function cursorCorner() {
+    const item = list.itemAtIndex(cursor)
+    const fs = theme.fontSize
+    return item ? item.mapToItem(null, fs, fs) : view.mapToItem(null, fs * 2, fs * 4)
   }
 
   // Also the mark's way in: Main.qml calls it for the launcher's
@@ -218,6 +245,9 @@ Item {
         break
       case "updates.open":
         open()
+        break
+      case "updates.read":
+        readCurrent()
         break
       case "updates.check":
         check()
@@ -286,7 +316,7 @@ Item {
     textFormat: Text.PlainText
     x: view.theme.fontSize * 2
     y: view.theme.fontSize
-    text: Updates.progress(view.updates, Date.now()) + (view.error ? "   " + view.error : "")
+    text: Updates.progress(view.updates, Date.now()) + (view.error ? "   " + view.error : "") + (view.paneNote ? "   " + view.paneNote : "")
     color: view.error ? view.theme.urgent : view.updates.running || view.updates.checking ? view.theme.accent : view.theme.muted
     font.family: view.theme.fontFamily
     font.pixelSize: view.theme.fontSmall
@@ -331,8 +361,22 @@ Item {
 
         MouseArea {
           anchors.fill: parent
-          onClicked: view.cursorId = entry.modelData.id
-          onDoubleClicked: {
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onPressed: function(mouse) {
+            if (mouse.button !== Qt.RightButton) return
+            view.poked()
+            view.cursorId = entry.modelData.id
+            const pt = mapToItem(null, mouse.x, mouse.y)
+            view.menuRequested(pt.x, pt.y)
+          }
+          onClicked: function(mouse) {
+            if (mouse.button !== Qt.LeftButton) return
+            view.poked()
+            view.cursorId = entry.modelData.id
+          }
+          onDoubleClicked: function(mouse) {
+            if (mouse.button !== Qt.LeftButton) return
+            view.poked()
             view.cursorId = entry.modelData.id
             view.key(Commands.enter())
           }

@@ -52,12 +52,14 @@ Scope {
   readonly property var overlay: Overlays.top({ trackAsk: trackAsk, contextMenu: contextMenu, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, pane: paneDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
 
-  // The Library's pane (Pane.js): its state, and its choices once core
-  // has sent them (paneReady), so a pane stored as off never flashes.
+  // The detail pane (Pane.js), shared across Library (grid), Updates, and History:
+  // its state, and its choices once core has sent them (paneReady), so a pane
+  // stored as off never flashes.
   property var paneState: Pane.initial()
   property bool paneReady: false
   readonly property int windowWidth: window.width
-  readonly property bool paneShown: paneReady && view === "library" && libraryView.screen === "grid" && Pane.visible(paneState)
+  readonly property bool paneSupported: Pane.supportsPane(view, libraryView.screen)
+  readonly property bool paneShown: paneReady && paneSupported && Pane.visible(paneState)
   readonly property var paneDetail: paneLoader.item
   readonly property bool paneFocused: paneShown && paneState.focus === "pane" && paneDetail !== null && paneDetail.open
   // The manga view that takes the manga.* keys: the pane once Ctrl+Right gave it
@@ -68,11 +70,11 @@ Scope {
   readonly property int paneGridMin: Pane.gridMin(Library.cellWidth(libraryView.prefs, theme.fontSize), theme.fontSize)
   readonly property int paneWidth: paneDrag || Pane.width(Pane.storedWidth(paneStore.values.paneWidth), windowWidth, paneGridMin)
   readonly property bool followsHover: paneStore.values.paneFollowsHover === "on"
-  // The manga the pane shows, or null.
-  readonly property var paneTarget: Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover)
+  // The manga the pane shows across Library, Updates, and History, or null.
+  readonly property var paneTarget: Pane.viewTarget(view, Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover), updatesView.rows, updatesView.cursor, historyView.entries, historyView.cursor)
   readonly property bool paneOn: paneState.on
   // The sort and filter panel sits in the pane's column, over the pane.
-  readonly property bool optionsDocked: libraryView.optionsOpen && Pane.panelMode(windowWidth, paneShown) === "docked"
+  readonly property bool optionsDocked: view === "library" && libraryView.optionsOpen && Pane.panelMode(windowWidth, paneShown) === "docked"
   onWindowWidthChanged: paneState = Pane.reduce(paneState, { type: "width", width: windowWidth })
   onPaneTargetChanged: paneDebounce.restart()
   onPaneShownChanged: {
@@ -621,6 +623,8 @@ Scope {
     // Every key, even one no command takes, clears the Library's note; all
     // but x and X also disarm and clear its error (Library.reduce "key").
     libraryView.keyed(id)
+    updatesView.paneNote = ""
+    historyView.paneNote = ""
     if (id !== "updates.deleteDownload") updatesView.armed = false
     if (id !== "downloads.clear") downloadsView.armed = false
     if (id !== null) run(id)
@@ -649,10 +653,11 @@ Scope {
   }
 
   // The context menu (Menus.js) on the Library's cursor manga ("cover"),
-  // the keyed manga view's cursor chapter ("chapter"), or the reader's shown
-  // page ("page"), at point (window coordinates), or at the cursor's item.
+  // an Updates row ("update"), a History row ("history"), the keyed manga
+  // view's cursor chapter ("chapter"), or the reader's shown page ("page"),
+  // at point (window coordinates), or at the cursor's item.
   function showMenu(kind, point) {
-    var from = kind === "cover" ? libraryView : kind === "page" ? reader : keyedDetail
+    var from = kind === "cover" ? libraryView : kind === "update" ? updatesView : kind === "history" ? historyView : kind === "page" ? reader : keyedDetail
     var state = from.menuContext()
     if (!state) return
     var at = point || from.cursorCorner()
@@ -664,12 +669,13 @@ Scope {
       contextMenu.run(id)
       return
     }
-    if (id === "library.menu" || id === "manga.menu") {
-      showMenu(id === "library.menu" ? "cover" : "chapter")
+    if (id === "library.menu" || id === "manga.menu" || id === "updates.menu" || id === "history.menu") {
+      showMenu(id === "library.menu" ? "cover" : id === "updates.menu" ? "update" : id === "history.menu" ? "history" : "chapter")
       return
     }
     if (id.indexOf("view.") === 0) {
       closeOverlays()
+      paneState = Pane.reduce(paneState, { type: "focusGrid" })
       view = id.slice(5)
       return
     }
@@ -687,18 +693,23 @@ Scope {
       browseView.run(id)
       return
     }
-    if (id === "library.paneFocus") {
-      // Refused, it moves right, as Ctrl+Right did before the pane.
+    if (id === "library.paneFocus" || id === "updates.paneFocus" || id === "history.paneFocus") {
+      // On Library, refused moves right, as Ctrl+Right did before the pane.
       const focused = Pane.reduce(paneState, { type: "focusPane" })
-      if (focused === paneState || !paneDetail || !paneDetail.open) run("library.right")
-      else paneState = focused
+      if (focused === paneState || !paneDetail || !paneDetail.open) {
+        if (id === "library.paneFocus") run("library.right")
+      } else paneState = focused
       return
     }
-    if (id === "library.paneToggle" || id === "library.paneDrawer") {
-      const kind = id === "library.paneToggle" ? "toggle" : "drawer"
+    if (id === "library.paneToggle" || id === "library.paneDrawer" || id === "updates.paneToggle" || id === "updates.paneDrawer" || id === "history.paneToggle" || id === "history.paneDrawer") {
+      const kind = id.indexOf("Toggle") !== -1 ? "toggle" : "drawer"
       const changed = Pane.reduce(paneState, { type: kind })
-      if (changed === paneState) libraryView.reduce({ type: "note", text: Pane.refusal(paneState, kind) })
-      else paneState = changed
+      if (changed === paneState) {
+        const msg = Pane.refusal(paneState, kind)
+        if (id.indexOf("library.") === 0) libraryView.reduce({ type: "note", text: msg })
+        else if (id.indexOf("updates.") === 0) updatesView.paneNote = msg
+        else historyView.paneNote = msg
+      } else paneState = changed
       return
     }
     if ((id.indexOf("library.") === 0 || id === "categories.back") && libraryView.run(id)) return
@@ -1017,8 +1028,12 @@ Scope {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           anchors.left: parent.left
-          anchors.right: paneBox.left
+          anchors.right: parent.right
           visible: root.view === "library" && screen === "grid"
+          Binding on anchors.rightMargin {
+            when: libraryView.visible
+            value: root.paneShown ? root.paneWidth : 0
+          }
           paneMode: Pane.mode(root.windowWidth)
           optionsDocked: root.optionsDocked
           hoverTracked: root.paneShown && root.followsHover
@@ -1122,22 +1137,42 @@ Scope {
 
         HistoryView {
           id: historyView
-          anchors.fill: parent
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
           visible: root.view === "history"
+          Binding on anchors.rightMargin {
+            when: historyView.visible
+            value: root.paneShown ? root.paneWidth : 0
+          }
+          paneMode: Pane.mode(root.windowWidth)
+          onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
           config: root.config
           configPath: root.configPath
           // Off while the reader shows, so closing it reloads what it read.
           active: root.view === "history" && !reader.open
           onResume: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
+          onMenuRequested: function(x, y) { root.showMenu("history", Qt.point(x, y)) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
         }
 
         UpdatesView {
           id: updatesView
-          anchors.fill: parent
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
           visible: root.view === "updates"
+          Binding on anchors.rightMargin {
+            when: updatesView.visible
+            value: root.paneShown ? root.paneWidth : 0
+          }
+          paneMode: Pane.mode(root.windowWidth)
+          onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           downloadedOnly: root.downloadedOnly
           theme: theme
           config: root.config
@@ -1149,6 +1184,7 @@ Scope {
           onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloads: function(reply) { downloadsView.apply(reply) }
+          onMenuRequested: function(x, y) { root.showMenu("update", Qt.point(x, y)) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
         }
 

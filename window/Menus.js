@@ -17,10 +17,16 @@ var COVER = ["library.continue", "library.open", "library.select", SEP, "library
 // under the cursor, the last three on the manga.
 var CHAPTER = ["manga.read", SEP, "manga.markRead", "manga.markUnread", "manga.markPrevious", "manga.bookmark", "manga.download", SEP, "manga.categories", "manga.migrate", "manga.library"]
 
+// What a click on an Updates row offers.
+var UPDATE = ["updates.read", "updates.open", "updates.select", SEP, "updates.markRead", "updates.markUnread", "updates.bookmark", "updates.download", "updates.deleteDownload"]
+
+// What a click on a History row offers.
+var HISTORY = ["history.resume", "history.open", SEP, "history.remove"]
+
 // What a click on a reader page offers: save, copy, set as cover.
 var PAGE = ["reader.savePage", "reader.copyPage", "reader.setAsCover"]
 
-var TABLES = { cover: COVER, chapter: CHAPTER, page: PAGE }
+var TABLES = { cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -43,7 +49,18 @@ var LABELS = {
   "manga.library": "Remove from library",
   "reader.savePage": "Save page",
   "reader.copyPage": "Copy page",
-  "reader.setAsCover": "Set as cover"
+  "reader.setAsCover": "Set as cover",
+  "updates.read": "Read chapter",
+  "updates.open": "Open full page",
+  "updates.select": "Select",
+  "updates.markRead": "Mark read",
+  "updates.markUnread": "Mark unread",
+  "updates.bookmark": "Bookmark",
+  "updates.download": "Download",
+  "updates.deleteDownload": "Delete download",
+  "history.resume": "Resume",
+  "history.open": "Open full page",
+  "history.remove": "Remove from history"
 }
 
 // The command's first key as the hint lines write it ("Space", "R").
@@ -73,11 +90,22 @@ var ENABLED = {
   "manga.migrate": function(c) { return c.inLibrary },
   "reader.savePage": function(c) { return c.ready },
   "reader.copyPage": function(c) { return c.ready },
-  "reader.setAsCover": function(c) { return c.ready }
+  "reader.setAsCover": function(c) { return c.ready },
+  "updates.read": function(c) { return c.config && !c.failed },
+  "updates.open": function(c) { return c.config },
+  "updates.select": function(c) { return !c.failed },
+  "updates.markRead": function(c) { return c.config && !c.failed },
+  "updates.markUnread": function(c) { return c.config && !c.failed },
+  "updates.bookmark": function(c) { return c.config && !c.failed },
+  "updates.download": function(c) { return c.config && !c.failed },
+  "updates.deleteDownload": function(c) { return c.config && c.downloaded },
+  "history.resume": function(c) { return c.config },
+  "history.open": function(c) { return c.config },
+  "history.remove": function(c) { return c.config }
 }
 
 function label(id, ctx) {
-  if (id === "library.select" && ctx.chosen) return "Deselect"
+  if ((id === "library.select" || id === "updates.select") && ctx.chosen) return "Deselect"
   if (id === "manga.library" && !ctx.inLibrary) return "Add to library"
   return LABELS[id]
 }
@@ -133,6 +161,8 @@ if (typeof module !== "undefined") {
   module.exports = {
     COVER: COVER,
     CHAPTER: CHAPTER,
+    UPDATE: UPDATE,
+    HISTORY: HISTORY,
     PAGE: PAGE,
     LABELS: LABELS,
     keyOf: keyOf,

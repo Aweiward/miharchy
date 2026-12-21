@@ -150,3 +150,37 @@ test("Shift+F10 rebinds from keys.json; a Shift+ key that names no key is refuse
     C.bind("");
   }
 });
+
+test("update, history, and page menus map every row to Commands.js with valid keys and predicates", () => {
+  const updCtx = { config: true, failed: false, chosen: false, downloaded: true };
+  const histCtx = { config: true };
+  const pageCtx = { ready: true };
+  for (const [kind, table, ctx] of [["update", Menus.UPDATE, updCtx], ["history", Menus.HISTORY, histCtx], ["page", Menus.PAGE, pageCtx]]) {
+    const rows = Menus.items(kind, ctx);
+    assert.equal(rows.length, table.length);
+    rows.filter((r) => !r.separator).forEach((r) => {
+      const command = C.commands.find((c) => c.id === r.id);
+      assert.ok(command, r.id + " is no command");
+      assert.ok(command.keys.length > 0, r.id + " has no key to show");
+      assert.equal(r.key, command.keys[0], r.id);
+      assert.equal(r.enabled, true, r.id);
+    });
+  }
+  const failedUpd = byId(Menus.items("update", { config: true, failed: true, chosen: false, downloaded: false }));
+  assert.equal(failedUpd["updates.open"].enabled, true);
+  assert.equal(failedUpd["updates.read"].enabled, false);
+  assert.equal(failedUpd["updates.deleteDownload"].enabled, false);
+  assert.equal(byId(Menus.items("update", { config: true, failed: false, chosen: true, downloaded: false }))["updates.select"].label, "Deselect");
+  const shiftF10 = C.keyEvent(C.KEY.F10, "", 0x02000000);
+  const ctrlRight = C.keyEvent(C.KEY.Right, "", 0x04000000);
+  assert.equal(C.dispatch({ view: "updates" }, shiftF10), "updates.menu");
+  assert.equal(C.dispatch({ view: "history" }, shiftF10), "history.menu");
+  assert.equal(C.dispatch({ view: "updates" }, ctrlRight), "updates.paneFocus");
+  assert.equal(C.dispatch({ view: "history" }, ctrlRight), "history.paneFocus");
+  assert.equal(C.dispatch({ view: "updates" }, C.keyEvent(105, "i", 0)), "updates.paneToggle");
+  assert.equal(C.dispatch({ view: "updates" }, C.keyEvent(112, "p", 0)), "updates.paneDrawer");
+  assert.equal(C.dispatch({ view: "history" }, C.keyEvent(105, "i", 0)), "history.paneToggle");
+  assert.equal(C.dispatch({ view: "history" }, C.keyEvent(112, "p", 0)), "history.paneDrawer");
+  assert.equal(C.dispatch({ view: "history" }, C.keyEvent(C.KEY.Space, " ", 0)), "history.resume");
+  assert.equal(C.dispatch({ view: "updates" }, C.keyEvent(111, "o", 0)), "updates.read");
+});
