@@ -1071,10 +1071,10 @@ Item {
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    height: item ? Math.min(item.implicitHeight, view.height - view.theme.fontSize * 4) : 0
     active: view.optionsOpen && !view.optionsDocked
     sourceComponent: Rectangle {
-      implicitHeight: popup.contentHeight + view.theme.fontSize * 2
+      width: view.theme.fontSize * 22
+      height: Math.min(popup.contentHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
       color: view.theme.background
       border.width: 1
       border.color: view.theme.muted
