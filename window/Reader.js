@@ -684,6 +684,31 @@ function tapZone(readingMode, x, y, w, h, values) {
   return zone ? (inStrip ? TAP_STRIP : TAP_PAGED)[zone[4]] : null
 }
 
+// 3x3 summary of the active tap-zone layout and inversion for the reader
+// settings legend, computed from tapZone() so it always matches real clicks.
+// Each cell carries { code: "N" | "P" | "·", kind: "next" | "prev" | "none" }.
+function tapZoneGrid(readingMode, values) {
+  var v = values || {}
+  var inStrip = strip(readingMode)
+  var layout = (inStrip ? v.tapZonesWebtoon : v.tapZonesPaged) || "default"
+  var effective = layout === "default" ? (readingMode === "paged-rtl" || readingMode === "paged-ltr" ? "rightLeft" : "l") : layout
+  var invert = (inStrip ? v.tapInvertWebtoon : v.tapInvertPaged) || "none"
+  var centers = [1 / 6, 3 / 6, 5 / 6]
+  var cells = []
+  for (var r = 0; r < 3; r++) {
+    for (var c = 0; c < 3; c++) {
+      var id = tapZone(readingMode, centers[c] * 300, centers[r] * 300, 300, 300, v)
+      var kind = "none"
+      if (id === "reader.halfDown") kind = "next"
+      else if (id === "reader.halfUp") kind = "prev"
+      else if (id === "reader.left") kind = delta(readingMode, "left") > 0 ? "next" : "prev"
+      else if (id === "reader.right") kind = delta(readingMode, "right") > 0 ? "next" : "prev"
+      cells.push({ code: kind === "next" ? "N" : kind === "prev" ? "P" : "·", kind: kind })
+    }
+  }
+  return { layout: layout, effective: effective, invert: invert, inStrip: inStrip, cells: cells }
+}
+
 // A paged wheel moves one notch (120 in Qt's angleDelta) at a time; a
 // touchpad sends small deltas that add up. acc: the delta not used yet.
 // Returns { steps, acc }: steps > 0 reads on, < 0 back.
@@ -809,12 +834,20 @@ function settingRow(key) {
   return Settings.ROWS.filter(function(row) { return row.key === key })[0]
 }
 
-// values: the Settings values. -> [{ key, label, text, manga }], manga true
-// for the row stored in the manga's meta.
+var TAP_OPTION_KEYS = { tapZonesPaged: true, tapInvertPaged: true, tapZonesWebtoon: true, tapInvertWebtoon: true }
+
+// values: the Settings values. -> [{ key, label, text, manga, options?, value? }],
+// manga true for the row stored in the manga's meta; options/value set on
+// tap-zone rows so the reader settings panel renders 1-click choices.
 function panelRows(r, values) {
   return [{ key: "readingMode", label: "Reading mode", text: MODE_LABELS[r.mode], manga: true }].concat(PANEL_KEYS.map(function(key) {
     var row = settingRow(key)
-    return { key: key, label: row.label, text: Settings.display(row, values[key]), manga: false }
+    var entry = { key: key, label: row.label, text: Settings.display(row, values[key]), manga: false }
+    if (TAP_OPTION_KEYS[key]) {
+      entry.options = row.options
+      entry.value = values[key]
+    }
+    return entry
   }))
 }
 
@@ -908,6 +941,7 @@ if (typeof module !== "undefined") {
     bookmarkPayload: bookmarkPayload,
     action: action,
     tapZone: tapZone,
+    tapZoneGrid: tapZoneGrid,
     wheel: wheel,
     pageNumber: pageNumber,
     fit: fit,

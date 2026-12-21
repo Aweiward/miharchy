@@ -1269,6 +1269,7 @@ Scope {
             sourceComponent: MangaDetail {
               id: paneItem
               pane: true
+              paneBack: root.view === "updates" ? "updates" : root.view === "history" ? "history" : "grid"
               focused: root.paneFocused
               theme: theme
               config: root.config

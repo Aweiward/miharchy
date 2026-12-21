@@ -399,13 +399,14 @@ test("f toggles fullscreen everywhere, but types in an edit field or the palette
   assert.ok(C.paletteRows("full").some((c) => c.id === "window.fullscreen"));
 });
 
-test("on History, j/k move, Enter resumes, x removes an entry, X clears it all and r reloads", () => {
+test("on History, j/k move, Enter opens the manga, Space resumes, x removes an entry, X clears it all and r reloads", () => {
   const h = screen("history");
   assert.equal(C.dispatch(h, text("j")), "history.down");
   assert.equal(C.dispatch(h, key(C.KEY.Down)), "history.down");
   assert.equal(C.dispatch(h, text("k")), "history.up");
   assert.equal(C.dispatch(h, key(C.KEY.Up)), "history.up");
   assert.equal(C.dispatch(h, key(C.KEY.Return)), "history.open");
+  assert.equal(C.dispatch(h, C.keyEvent(C.KEY.Space, " ", 0)), "history.resume");
   assert.equal(C.dispatch(h, text("x")), "history.remove");
   assert.equal(C.dispatch(h, text("X")), "history.clear");
   assert.equal(C.dispatch(h, text("r")), "history.reload");
@@ -436,13 +437,14 @@ test("in each view a key has one command, and a view's own command comes before 
   }
 });
 
-test("on Updates, j/k move, Enter reads the chapter, u checks for updates and r reloads", () => {
+test("on Updates, j/k move, Enter opens the manga, o reads the chapter, u checks for updates and r reloads", () => {
   const updates = screen("updates");
   assert.equal(C.dispatch(updates, text("j")), "updates.down");
   assert.equal(C.dispatch(updates, key(C.KEY.Down)), "updates.down");
   assert.equal(C.dispatch(updates, text("k")), "updates.up");
   assert.equal(C.dispatch(updates, key(C.KEY.Up)), "updates.up");
   assert.equal(C.dispatch(updates, key(C.KEY.Return)), "updates.open");
+  assert.equal(C.dispatch(updates, text("o")), "updates.read");
   assert.equal(C.dispatch(updates, text("u")), "updates.check");
   assert.equal(C.dispatch(updates, text("r")), "library.reload");
   assert.equal(C.dispatch(updates, key(C.KEY.Escape)), "updates.clearSelection", "Esc ends a selection, else quits");
@@ -802,7 +804,7 @@ test("Ctrl+Right moves from the Library's grid to the pane, Ctrl+Left back; plai
   assert.equal(C.dispatch({ view: "reader" }, key(C.KEY.Right, CTRL)), "reader.right", "no pane in the reader");
 });
 
-test("i toggles the pane and p its drawer on the Library only; elsewhere they keep their meaning", () => {
+test("i toggles the pane and p its drawer on Library, Updates and History; elsewhere they keep their meaning", () => {
   assert.equal(C.dispatch({ view: "library" }, text("i")), "library.paneToggle");
   assert.equal(C.dispatch({ view: "library" }, text("p")), "library.paneDrawer");
   assert.equal(C.dispatch({ view: "library" }, C.keyEvent(0x49, "i", CTRL)), null, "Ctrl-i is not i");

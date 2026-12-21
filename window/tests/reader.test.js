@@ -1198,6 +1198,82 @@ test("C: the held pick bridges pending pages and chapters, and a failed page or 
   assert.equal(R.pickOf(undefined, undefined, "background", false), undefined, "an unread page is pending");
 });
 
+test("every Mihon tap-zone layout and inversion matches Mihon geometry for paged and webtoon, including top/bottom 48px edges", () => {
+  const W = 1440, H = 900;
+  const grid = (mode, layout, invert = "none") =>
+    R.tapZoneGrid(mode, { tapZonesPaged: layout, tapInvertPaged: invert, tapZonesWebtoon: layout, tapInvertWebtoon: invert })
+      .cells.map((c) => c.code).join("");
+
+  // Default: Right & Left for RTL/LTR, L for vertical pager and webtoon/continuous-vertical
+  assert.equal(grid("paged-rtl", "default"), "N·PN·PN·P");
+  assert.equal(grid("paged-ltr", "default"), "P·NP·NP·N");
+  assert.equal(grid("paged-vertical", "default"), "PPPP·NNNN");
+  assert.equal(grid("webtoon", "default"), "PPPP·NNNN");
+  assert.equal(grid("continuous-vertical", "default"), "PPPP·NNNN");
+
+  // L layout and all 4 inversions
+  assert.equal(grid("paged-rtl", "l", "none"), "PPPP·NNNN");
+  assert.equal(grid("paged-rtl", "l", "horizontal"), "PPPN·PNNN");
+  assert.equal(grid("paged-rtl", "l", "vertical"), "NNNP·NPPP");
+  assert.equal(grid("paged-rtl", "l", "both"), "NNNN·PPPP");
+  assert.equal(grid("webtoon", "l", "both"), "NNNN·PPPP");
+
+  // Kindle layout and inversions
+  assert.equal(grid("paged-rtl", "kindle", "none"), "···PNNPNN");
+  assert.equal(grid("paged-rtl", "kindle", "horizontal"), "···NNPNNP");
+  assert.equal(grid("paged-rtl", "kindle", "vertical"), "PNNPNN···");
+  assert.equal(grid("paged-rtl", "kindle", "both"), "NNPNNP···");
+
+  // Edge layout and inversions
+  assert.equal(grid("paged-rtl", "edge", "none"), "N·NN·NNPN");
+  assert.equal(grid("paged-rtl", "edge", "vertical"), "NPNN·NN·N");
+  assert.equal(grid("webtoon", "edge", "none"), "N·NN·NNPN");
+
+  // Right & left layout (RTL vs LTR vs vertical vs webtoon + horizontal invert)
+  assert.equal(grid("paged-rtl", "rightLeft", "none"), "N·PN·PN·P");
+  assert.equal(grid("paged-rtl", "rightLeft", "horizontal"), "P·NP·NP·N");
+  assert.equal(grid("paged-ltr", "rightLeft", "none"), "P·NP·NP·N");
+  assert.equal(grid("paged-ltr", "rightLeft", "horizontal"), "N·PN·PN·P");
+  assert.equal(grid("webtoon", "rightLeft", "none"), "P·NP·NP·N");
+  assert.equal(grid("webtoon", "rightLeft", "horizontal"), "N·PN·PN·P");
+
+  // Disabled: never turns a page anywhere, including edges and every inversion
+  for (const mode of ["paged-rtl", "paged-ltr", "paged-vertical", "webtoon", "continuous-vertical"]) {
+    for (const inv of ["none", "horizontal", "vertical", "both"]) {
+      assert.equal(grid(mode, "disabled", inv), "·········", `${mode} disabled ${inv}`);
+      for (const y of [0, 14, 48, 450, 852, 886, 899]) {
+        for (const x of [10, 230, 720, 1210, 1430]) {
+          assert.equal(R.tapZone(mode, x, y, W, H, { tapZonesPaged: "disabled", tapInvertPaged: inv, tapZonesWebtoon: "disabled", tapInvertWebtoon: inv }), null);
+        }
+      }
+    }
+  }
+
+  // Top and bottom 48px edges act according to layout
+  assert.equal(R.tapZone("paged-rtl", 230, 14, W, H, { tapZonesPaged: "default" }), "reader.left");
+  assert.equal(R.tapZone("paged-rtl", 1210, 14, W, H, { tapZonesPaged: "default" }), "reader.right");
+  assert.equal(R.tapZone("paged-rtl", 720, 886, W, H, { tapZonesPaged: "l" }), "reader.halfDown");
+  assert.equal(R.tapZone("paged-rtl", 720, 14, W, H, { tapZonesPaged: "l" }), "reader.halfUp");
+  assert.equal(R.tapZone("webtoon", 720, 886, W, H, { tapZonesWebtoon: "default" }), "reader.halfDown");
+  assert.equal(R.tapZone("webtoon", 720, 14, W, H, { tapZonesWebtoon: "default" }), "reader.halfUp");
+});
+
+test("reader settings panelRows carries direct 1-click options for all four tap-zone rows", () => {
+  const r = loaded(12, 5);
+  const rows = R.panelRows(r, { tapZonesPaged: "l", tapInvertPaged: "horizontal", tapZonesWebtoon: "edge", tapInvertWebtoon: "vertical" });
+  const byKey = Object.fromEntries(rows.map((x) => [x.key, x]));
+  assert.deepEqual(byKey.tapZonesPaged.options.map((o) => o.value), ["default", "l", "kindle", "edge", "rightLeft", "disabled"]);
+  assert.equal(byKey.tapZonesPaged.value, "l");
+  assert.deepEqual(byKey.tapInvertPaged.options.map((o) => o.value), ["none", "horizontal", "vertical", "both"]);
+  assert.equal(byKey.tapInvertPaged.value, "horizontal");
+  assert.deepEqual(byKey.tapZonesWebtoon.options.map((o) => o.value), ["default", "l", "kindle", "edge", "rightLeft", "disabled"]);
+  assert.equal(byKey.tapZonesWebtoon.value, "edge");
+  assert.deepEqual(byKey.tapInvertWebtoon.options.map((o) => o.value), ["none", "horizontal", "vertical", "both"]);
+  assert.equal(byKey.tapInvertWebtoon.value, "vertical");
+  assert.equal(byKey.pageFit.options, undefined, "non-tap-zone rows keep plain display");
+});
+
+
 test("D: a failed scan gives no pick, so the theme shows", () => {
   assert.equal(R.pickOf({ failed: true, ms: 5 }, undefined, "background", false), "");
   assert.equal(R.pickOf({ failed: true }, { background: "#fff" }, "sideBackground", false), "", "failed wins over a stale edge");

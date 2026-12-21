@@ -167,6 +167,8 @@ Rectangle {
   readonly property bool relatedShown: related.state === "ok"
 
   readonly property bool open: detail !== null
+  // Set by Main.qml for the Library/Updates/History pane: names the view Esc returns to.
+  property string paneBack: "grid"
   readonly property var manga: detail ? detail.manga : null
   // A local manga has nothing to download or delete.
   readonly property bool offered: Downloads.offered(manga)
@@ -187,7 +189,7 @@ Rectangle {
     : downloadsOpen ? "j k move   enter download   esc close   "
     : relatedFocus ? "h l move   enter open   esc chapters   "
     : selecting ? "j k extend   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
-    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc " + (pane ? "grid" : "back") + "   "
+    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc " + (pane ? paneBack : "back") + "   "
 
   // A click in the pane: Main.qml gives it the keys.
   signal poked()

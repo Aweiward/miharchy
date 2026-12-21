@@ -24,17 +24,58 @@ test("edgeHit detects top and bottom edge bands and ignores center", () => {
   assert.equal(Hud.edgeHit(20, 120, 48), "top");
 });
 
-test("edges mode shows HUD only on top/bottom edge, never on center movement", () => {
+test("edges mode waits for edge dwell before showing HUD, never shows on center movement, and tap cancels dwell", () => {
   let s = Hud.initial({ mode: "edges" });
   assert.equal(s.shown, false);
-  s = Hud.reduce(s, { type: "pointer", y: 450, height: 900, movedPx: 40 });
+  s = Hud.reduce(s, { type: "pointer", x: 720, y: 450, height: 900, movedPx: 40 });
   assert.equal(s.shown, false, "center pointer movement does not reveal HUD in edges mode");
-  s = Hud.reduce(s, { type: "pointer", y: 12, height: 900, movedPx: 4 });
-  assert.equal(s.shown, true, "top edge reveals HUD");
+  assert.equal(s.dwellPending, false);
+  // Entering top edge starts dwell without showing immediately so quick edge taps never meet a bar
+  s = Hud.reduce(s, { type: "pointer", x: 230, y: 12, height: 900, movedPx: 4 });
+  assert.equal(s.shown, false, "entering top edge does not show immediately");
+  assert.equal(s.dwellPending, true, "dwell is pending while pointer pauses in top band");
+  // A page tap cancels pending dwell
+  s = Hud.reduce(s, { type: "tap" });
+  assert.equal(s.dwellPending, false, "tap cancels pending edge dwell");
+  assert.equal(s.shown, false);
+  // Pausing in top band until dwell fires reveals HUD unarmed at showPos
+  s = Hud.reduce(s, { type: "pointer", x: 230, y: 12, height: 900, movedPx: 4 });
+  s = Hud.reduce(s, { type: "dwell" });
+  assert.equal(s.shown, true, "top edge dwell reveals HUD");
+  assert.equal(s.armed, false, "dwell-revealed HUD starts unarmed so a parked cursor click turns the page");
+  assert.equal(Hud.controlReady(s, 230, 12), false, "clicking at the parked dwell spot passes through to tap zone");
+  // Moving pointer >= ARM_PX arms controls for first-try clicks
+  assert.equal(Hud.controlReady(s, 1210, 12), true, "clicking a control away from parked dwell spot works on first try");
+  s = Hud.reduce(s, { type: "pointer", x: 240, y: 12, height: 900, movedPx: 10 });
+  assert.equal(s.armed, true, "moving pointer after dwell arms controls");
+  assert.equal(Hud.controlReady(s, 240, 12), true);
+  // Idle hides HUD when unpinned
   s = Hud.reduce(s, { type: "idle", pinned: false });
   assert.equal(s.shown, false, "idle hides HUD when unpinned");
-  s = Hud.reduce(s, { type: "pointer", y: 890, height: 900, movedPx: 2 });
-  assert.equal(s.shown, true, "bottom edge reveals HUD");
+  // Bottom edge dwell reveals HUD; moving out of edge before dwell cancels it
+  s = Hud.reduce(s, { type: "pointer", x: 720, y: 890, height: 900, movedPx: 2 });
+  assert.equal(s.dwellPending, true);
+  s = Hud.reduce(s, { type: "pointer", x: 720, y: 450, height: 900, movedPx: 440 });
+  assert.equal(s.dwellPending, false, "leaving edge band cancels pending dwell");
+  s = Hud.reduce(s, { type: "dwell" });
+  assert.equal(s.shown, false);
+  s = Hud.reduce(s, { type: "pointer", x: 720, y: 890, height: 900, movedPx: 2 });
+  s = Hud.reduce(s, { type: "dwell" });
+  assert.equal(s.shown, true, "bottom edge dwell reveals HUD");
+  // Explicit tap dismisses shown HUD even if pointer rested in the band
+  s = Hud.reduce(s, { type: "tap" });
+  assert.equal(s.shown, false, "page tap dismisses shown HUD");
+});
+
+test("explicit reveal (show or toggle) arms HUD controls immediately", () => {
+  let s = Hud.reduce(Hud.initial(), { type: "show" });
+  assert.equal(s.shown, true);
+  assert.equal(s.armed, true);
+  assert.equal(Hud.controlReady(s, 10, 10), true);
+  s = Hud.reduce(Hud.initial(), { type: "toggle" });
+  assert.equal(s.shown, true);
+  assert.equal(s.armed, true);
+  assert.equal(Hud.controlReady(s, 10, 10), true);
 });
 
 test("anywhere mode shows HUD on pointer movement past threshold", () => {

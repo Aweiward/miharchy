@@ -49,14 +49,19 @@ Rectangle {
   property bool panelOpen: false
   property int panelCursor: 0
   readonly property var panelRows: reader && panelOpen ? Reader.panelRows(reader, values) : []
+  readonly property var tapLegend: reader && panelOpen ? Reader.tapZoneGrid(reader.mode, values) : null
   // The in-reader chapter list (t) and its cursor.
   property bool chaptersOpen: false
   property int chaptersCursor: 0
   readonly property var chapterRows: reader && chaptersOpen ? ReaderHud.chapterEntries(reader.chapters, reader.index) : []
   onChapterRowsChanged: if (chaptersOpen && chapterRows.length > 0 && chaptersCursor >= chapterRows.length) chaptersCursor = chapterRows.length - 1
   // Auto-hiding HUD controls (ReaderHud.js): hidden while reading so nothing covers the page.
+  // hudLoaded flips on the first HUD reveal of a reader session so opening the reader pays 0 ms for HUD widgets.
   property var hudState: ReaderHud.initial()
+  property bool hudLoaded: false
   readonly property bool hudShown: open && hudState.shown
+  readonly property bool hudArmed: hudShown && hudState.armed
+  onHudShownChanged: if (hudShown && !hudLoaded) hudLoaded = true
   readonly property real topBarHeight: hudShown ? theme.fontSize * 3 : 0
   readonly property real bottomBarHeight: hudShown && reader && reader.state === "ok" ? (width < 820 ? theme.fontSize * 5.2 : theme.fontSize * 3.2) : 0
   property bool topBarHovered: false
@@ -396,6 +401,7 @@ Rectangle {
     chaptersOpen = false
     topBarHovered = false
     bottomBarHovered = false
+    hudLoaded = false
     scrubbing = false
     hudEvent({ type: "close" })
     autoSpeed = 0
@@ -412,14 +418,25 @@ Rectangle {
     onTriggered: view.hudEvent({ type: "idle", pinned: view.hudPinned })
   }
 
+  Timer {
+    id: hudDwellTimer
+    interval: view.hudState.dwellMs
+    onTriggered: view.hudEvent({ type: "dwell" })
+  }
+
   function syncHudTimer() {
     if (hudShown && !hudPinned) hudIdleTimer.restart()
     else hudIdleTimer.stop()
+    if (!hudState.dwellPending || hudShown) hudDwellTimer.stop()
+    else if (!hudDwellTimer.running) hudDwellTimer.restart()
   }
 
   function hudEvent(ev) {
+    var prevPending = hudState.dwellPending
     var next = ReaderHud.reduce(hudState, ev)
     if (next !== hudState) hudState = next
+    if (ev.type === "pointer" && next.dwellPending && !prevPending) hudDwellTimer.restart()
+    else if (ev.type === "pointer" && next.dwellPending && (ev.movedPx || 0) >= ReaderHud.ARM_PX) hudDwellTimer.restart()
     syncHudTimer()
   }
 
@@ -435,8 +452,25 @@ Rectangle {
     hudEvent({ type: "idleMs", ms: ms })
   }
 
+  function setHudDwellMs(ms) {
+    hudEvent({ type: "dwellMs", ms: ms })
+  }
+
   function pointerMoved(x, y, movedPx) {
-    hudEvent({ type: "pointer", y: y, height: height, movedPx: movedPx })
+    hudEvent({ type: "pointer", x: x, y: y, height: height, movedPx: movedPx })
+  }
+
+  function hudControlReady(item, localX, localY) {
+    var p = item.mapToItem(view, localX, localY)
+    var ok = ReaderHud.controlReady(hudState, p.x, p.y)
+    if (ok && !hudState.armed) hudEvent({ type: "arm" })
+    return ok
+  }
+
+  function hudControlMotion(item, localX, localY) {
+    if (!hudShown || hudState.armed) return
+    var p = item.mapToItem(view, localX, localY)
+    hudEvent({ type: "pointer", x: p.x, y: p.y, height: height, movedPx: ReaderHud.ARM_PX })
   }
 
   function openPageMenu(x, y) {
@@ -512,6 +546,7 @@ Rectangle {
     chaptersOpen = false
     topBarHovered = false
     bottomBarHovered = false
+    hudLoaded = false
     scrubbing = false
     scrubPreview = -1
     hudEvent({ type: "open" })
@@ -549,6 +584,7 @@ Rectangle {
     chaptersOpen = false
     topBarHovered = false
     bottomBarHovered = false
+    hudLoaded = false
     scrubbing = false
     scrubPreview = -1
     note = ""
@@ -829,6 +865,11 @@ Rectangle {
     else setting(row(p.key), Settings.activate(row(p.key), values[p.key]).save)
   }
 
+  function chooseValue(key, value) {
+    var r = row(key)
+    if (r) setting(r, value)
+  }
+
   // a starts and stops auto-scroll; while it runs + and - change its speed
   // and any other command stops it.
   function run(id) {
@@ -1049,6 +1090,7 @@ Rectangle {
 
   function tap(x, y) {
     if (editing) return
+    hudEvent({ type: "tap" })
     var id = Reader.tapZone(reader.mode, x, y, width, height, values)
     if (id) run(id)
   }
@@ -1545,19 +1587,20 @@ Rectangle {
     property string label: ""
     property bool active: false
     property bool disabled: false
+    readonly property bool hot: !disabled && btnMouse.containsMouse && view.hudArmed
     signal clicked()
     implicitWidth: btnText.implicitWidth + view.theme.fontSize * 1.1
     implicitHeight: view.theme.fontSize * 1.9
-    color: !disabled && btnMouse.containsMouse ? view.theme.selected : "transparent"
+    color: hot ? view.theme.selected : "transparent"
     border.width: 1
-    border.color: active ? view.theme.accent : !disabled && btnMouse.containsMouse ? view.theme.panelBorder : "transparent"
+    border.color: active ? view.theme.accent : hot ? view.theme.panelBorder : "transparent"
 
     Text {
       id: btnText
       textFormat: Text.PlainText
       anchors.centerIn: parent
       text: btn.label
-      color: btn.disabled ? view.theme.muted : btn.active ? view.theme.accent : btnMouse.containsMouse ? view.theme.selectedText : view.theme.foreground
+      color: btn.disabled ? view.theme.muted : btn.active ? view.theme.accent : btn.hot ? view.theme.selectedText : view.theme.foreground
       opacity: btn.disabled ? 0.45 : 1
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
@@ -1568,21 +1611,31 @@ Rectangle {
       anchors.fill: parent
       enabled: !btn.disabled
       hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
+      acceptedButtons: Qt.LeftButton
+      cursorShape: view.hudArmed ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onPositionChanged: function(mouse) { view.hudControlMotion(btnMouse, mouse.x, mouse.y) }
+      onPressed: function(mouse) {
+        if (!view.hudControlReady(btnMouse, mouse.x, mouse.y)) {
+          mouse.accepted = false
+          return
+        }
+      }
       onClicked: btn.clicked()
     }
   }
 
-  // Auto-hiding HUD bars: instantiated only while the reader is open so cold start pays nothing for them.
-  // Declared before settings and chapters overlays so panels draw cleanly above the HUD bars.
+  // Auto-hiding HUD bars: instantiated on first HUD reveal of a reader session
+  // so cold start and reader open pay 0 ms for them. Declared before settings
+  // and chapters overlays so panels draw cleanly above the HUD bars.
   Loader {
     id: hudLoader
     anchors.fill: parent
-    active: view.open
+    active: view.open && view.hudLoaded
     sourceComponent: Item {
       anchors.fill: parent
 
   // Auto-hiding HUD top bar: back, manga & chapter title, chapters, bookmark, settings.
+  // No full-bar MouseArea: empty bar space passes clicks straight through to the page tap zone.
   Rectangle {
     id: topBar
     objectName: "readerTopBar"
@@ -1596,11 +1649,7 @@ Rectangle {
 
     HoverHandler {
       onHoveredChanged: view.topBarHovered = hovered
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      acceptedButtons: Qt.AllButtons
+      onPointChanged: if (hovered) view.hudControlMotion(topBar, point.position.x, point.position.y)
     }
 
     Rectangle {
@@ -1671,6 +1720,7 @@ Rectangle {
   }
 
   // Auto-hiding HUD bottom bar: prev chapter, page scrubber + count, next chapter, reading mode, fit, zoom.
+  // No full-bar MouseArea: empty bar space passes clicks straight through to the page tap zone.
   Rectangle {
     id: bottomBar
     objectName: "readerBottomBar"
@@ -1685,11 +1735,7 @@ Rectangle {
 
     HoverHandler {
       onHoveredChanged: view.bottomBarHovered = hovered
-    }
-
-    MouseArea {
-      anchors.fill: parent
-      acceptedButtons: Qt.AllButtons
+      onPointChanged: if (hovered) view.hudControlMotion(bottomBar, point.position.x, point.position.y)
     }
 
     Rectangle {
@@ -1755,15 +1801,23 @@ Rectangle {
         }
 
         MouseArea {
+          id: scrubMouse
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          hoverEnabled: true
+          acceptedButtons: Qt.LeftButton
+          cursorShape: view.hudArmed ? Qt.PointingHandCursor : Qt.ArrowCursor
           onPressed: function(mouse) {
+            if (!view.hudControlReady(scrubMouse, mouse.x, mouse.y)) {
+              mouse.accepted = false
+              return
+            }
             view.autoSpeed = 0
             view.scrubbing = true
             view.scrubMove(mouse.x, width)
           }
           onPositionChanged: function(mouse) {
             if (pressed) view.scrubMove(mouse.x, width)
+            else view.hudControlMotion(scrubMouse, mouse.x, mouse.y)
           }
           onReleased: view.scrubCommit()
           onCanceled: {
@@ -1785,8 +1839,18 @@ Rectangle {
         font.pixelSize: view.theme.fontSmall
 
         MouseArea {
+          id: pageCountMouse
           anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
+          hoverEnabled: true
+          acceptedButtons: Qt.LeftButton
+          cursorShape: view.hudArmed ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onPositionChanged: function(mouse) { view.hudControlMotion(pageCountMouse, mouse.x, mouse.y) }
+          onPressed: function(mouse) {
+            if (!view.hudControlReady(pageCountMouse, mouse.x, mouse.y)) {
+              mouse.accepted = false
+              return
+            }
+          }
           onClicked: view.run("reader.goto")
         }
       }
@@ -1889,7 +1953,9 @@ Rectangle {
   }
 
   // The settings panel, drawn as a manga's chapter filter and sort.
+  // Scrolls on shorter windows; tap-zone rows show 1-click choices and a live 3x3 legend.
   Rectangle {
+    id: panelBox
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
@@ -1902,75 +1968,210 @@ Rectangle {
     border.width: 1
     border.color: view.theme.panelBorder
 
-    Column {
-      id: panel
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
+    Flickable {
+      id: panelFlick
+      anchors.fill: parent
+      anchors.margins: view.theme.fontSize
+      clip: true
+      contentWidth: width
+      contentHeight: panel.implicitHeight
+      boundsBehavior: Flickable.StopAtBounds
 
-      Repeater {
-        model: view.panelRows
+      function followCursor() {
+        var item = panelRep.itemAt(view.panelCursor)
+        if (!item) return
+        var top = item.y
+        var bot = item.y + item.height
+        if (top < contentY) contentY = top
+        else if (bot > contentY + height) contentY = Math.max(0, bot - height)
+      }
 
-        Column {
-          id: panelRow
-          required property var modelData
-          required property int index
-          readonly property bool current: index === view.panelCursor
-          width: panel.width
+      Connections {
+        target: view
+        function onPanelCursorChanged() { if (view.panelOpen) panelFlick.followCursor() }
+        function onPanelOpenChanged() { if (view.panelOpen) panelFlick.contentY = 0 }
+      }
 
-          Text {
-            textFormat: Text.PlainText
-            visible: panelRow.index < 2
-            topPadding: panelRow.index === 0 ? 0 : view.theme.fontSize * 0.8
-            text: panelRow.modelData.manga ? "This manga" : "Every manga"
-            color: view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
-          }
+      Column {
+        id: panel
+        width: panelFlick.width
 
-          Item {
-            width: parent.width
-            height: rowLabel.implicitHeight
+        Repeater {
+          id: panelRep
+          model: view.panelRows
+
+          Column {
+            id: panelRow
+            required property var modelData
+            required property int index
+            readonly property bool current: index === view.panelCursor
+            readonly property bool showLegend: view.tapLegend !== null && ((panelRow.modelData.key === "tapInvertPaged" && !view.inStrip) || (panelRow.modelData.key === "tapInvertWebtoon" && view.inStrip))
+            width: panel.width
 
             Text {
-              id: rowLabel
               textFormat: Text.PlainText
-              width: parent.width - rowValue.implicitWidth - view.theme.fontSize
-              elide: Text.ElideRight
-              text: panelRow.modelData.label
-              color: panelRow.current ? view.theme.accent : view.theme.foreground
+              visible: panelRow.index < 2
+              topPadding: panelRow.index === 0 ? 0 : view.theme.fontSize * 0.8
+              text: panelRow.modelData.manga ? "This manga" : "Every manga"
+              color: view.theme.muted
               font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSize
+              font.pixelSize: view.theme.fontSmall
             }
 
-            Text {
-              id: rowValue
-              textFormat: Text.PlainText
-              anchors.right: parent.right
-              text: panelRow.modelData.text
-              color: panelRow.current ? view.theme.accent : view.theme.muted
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSize
+            Item {
+              width: parent.width
+              height: rowLabel.implicitHeight
+
+              Text {
+                id: rowLabel
+                textFormat: Text.PlainText
+                width: parent.width - rowValue.implicitWidth - view.theme.fontSize
+                elide: Text.ElideRight
+                text: panelRow.modelData.label
+                color: panelRow.current ? view.theme.accent : view.theme.foreground
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.fontSize
+              }
+
+              Text {
+                id: rowValue
+                textFormat: Text.PlainText
+                anchors.right: parent.right
+                text: panelRow.modelData.text
+                color: panelRow.current ? view.theme.accent : view.theme.muted
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.fontSize
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                onClicked: view.panelCursor = panelRow.index
+                onDoubleClicked: {
+                  view.panelCursor = panelRow.index
+                  view.key(Commands.enter())
+                }
+              }
             }
 
-            MouseArea {
-              anchors.fill: parent
-              onClicked: view.panelCursor = panelRow.index
-              onDoubleClicked: {
-                view.panelCursor = panelRow.index
-                view.key(Commands.enter())
+            // Direct 1-click option buttons for tap-zone layout and inversion rows.
+            Flow {
+              visible: panelRow.modelData.options !== undefined
+              width: parent.width
+              topPadding: view.theme.fontSize * 0.2
+              bottomPadding: view.theme.fontSize * 0.35
+              spacing: view.theme.fontSize * 0.35
+
+              Repeater {
+                model: panelRow.modelData.options || []
+
+                Rectangle {
+                  id: optChip
+                  required property var modelData
+                  readonly property bool chosen: optChip.modelData.value === panelRow.modelData.value
+                  objectName: "tapOpt_" + panelRow.modelData.key + "_" + optChip.modelData.value
+                  width: optText.implicitWidth + view.theme.fontSize * 0.7
+                  height: optText.implicitHeight + view.theme.fontSize * 0.3
+                  color: chosen ? Qt.alpha(view.theme.accent, 0.14) : optMouse.containsMouse ? view.theme.selected : "transparent"
+                  border.width: 1
+                  border.color: chosen ? view.theme.accent : view.theme.panelBorder
+
+                  Text {
+                    id: optText
+                    textFormat: Text.PlainText
+                    anchors.centerIn: parent
+                    text: optChip.modelData.label
+                    color: optChip.chosen ? view.theme.accent : optMouse.containsMouse ? view.theme.selectedText : view.theme.muted
+                    font.family: view.theme.fontFamily
+                    font.pixelSize: view.theme.fontSmall
+                  }
+
+                  MouseArea {
+                    id: optMouse
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                      view.panelCursor = panelRow.index
+                      view.chooseValue(panelRow.modelData.key, optChip.modelData.value)
+                    }
+                  }
+                }
+              }
+            }
+
+            // Compact 3x3 tap-zone map for the active reading mode.
+            Row {
+              visible: panelRow.showLegend
+              objectName: "tapZoneLegend"
+              topPadding: view.theme.fontSize * 0.1
+              bottomPadding: view.theme.fontSize * 0.45
+              spacing: view.theme.fontSize * 0.9
+
+              Grid {
+                columns: 3
+                spacing: 2
+
+                Repeater {
+                  model: panelRow.showLegend && view.tapLegend ? view.tapLegend.cells : []
+
+                  Rectangle {
+                    id: tzCell
+                    required property var modelData
+                    width: view.theme.fontSize * 1.9
+                    height: view.theme.fontSize * 1.25
+                    color: tzCell.modelData.kind === "next" ? Qt.alpha(view.theme.accent, 0.16) : tzCell.modelData.kind === "prev" ? Qt.alpha(view.theme.foreground, 0.08) : "transparent"
+                    border.width: 1
+                    border.color: tzCell.modelData.kind === "next" ? view.theme.accent : view.theme.panelBorder
+
+                    Text {
+                      textFormat: Text.PlainText
+                      anchors.centerIn: parent
+                      text: tzCell.modelData.code
+                      color: tzCell.modelData.kind === "next" ? view.theme.accent : tzCell.modelData.kind === "prev" ? view.theme.foreground : view.theme.muted
+                      font.family: view.theme.fontFamily
+                      font.pixelSize: view.theme.fontSmall
+                    }
+                  }
+                }
+              }
+
+              Column {
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: 2
+
+                Text {
+                  textFormat: Text.PlainText
+                  text: "N  next"
+                  color: view.theme.accent
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.fontSmall
+                }
+                Text {
+                  textFormat: Text.PlainText
+                  text: "P  previous"
+                  color: view.theme.foreground
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.fontSmall
+                }
+                Text {
+                  textFormat: Text.PlainText
+                  text: "·  no turn"
+                  color: view.theme.muted
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.fontSmall
+                }
               }
             }
           }
         }
-      }
 
-      HintBar {
-        topPadding: view.theme.fontSize * 0.8
-        theme: view.theme
-        scope: "reader-settings"
-        text: "j k move   enter change   esc close"
-        onKey: function(event) { view.key(event) }
+        HintBar {
+          topPadding: view.theme.fontSize * 0.8
+          theme: view.theme
+          scope: "reader-settings"
+          text: "j k move   enter change   esc close"
+          onKey: function(event) { view.key(event) }
+        }
       }
     }
   }
