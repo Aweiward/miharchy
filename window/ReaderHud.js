@@ -4,7 +4,7 @@
 // tests/reader-hud.test.js pins its show/hide rules, edge detection, dwell-aim
 // tap passthrough, and scrubber math; ReaderView.qml wires it to the UI.
 //
-// Taps win over the HUD (dwell-aim rule):
+// Taps win over the HUD (default "dwell-aim" rule):
 //   - Moving into the top/bottom EDGE_PX band starts a DWELL_MS pause before
 //     the bars appear, so quick edge taps never meet a shown bar.
 //   - Empty bar space has no blocking MouseArea and always passes clicks to
@@ -14,13 +14,17 @@
 //     to aim at a control, so a stationary cursor resting in a band never has
 //     a pop-up control steal its tap.
 //   - Any page tap cancels pending dwell and dismisses the HUD immediately.
+// Alternate rules ("passthrough", "dwell", "stop-on-control") stay selectable
+// via setHudRule() so the HUD rule benchmark remains rerunnable on clean trees.
 
 var EDGE_PX = 48
 var MOVE_PX = 8
 var ARM_PX = 4
 var IDLE_MS = 1500
 var DWELL_MS = 250
+var ARM_MS = 250
 var MODES = ["edges", "anywhere"]
+var RULES = ["passthrough", "dwell", "dwell-aim", "stop-on-control"]
 
 // Commands that surface a brief HUD confirmation (bookmark, mode/fit/zoom
 // changes, page actions, toggle). Page turns and scroll keys stay silent so
@@ -51,8 +55,10 @@ function initial(opts) {
     dwellPending: false,
     pendingPos: null,
     mode: MODES.indexOf(o.mode) !== -1 ? o.mode : "edges",
+    rule: RULES.indexOf(o.rule) !== -1 ? o.rule : "dwell-aim",
     idleMs: typeof o.idleMs === "number" && o.idleMs > 0 ? o.idleMs : IDLE_MS,
-    dwellMs: typeof o.dwellMs === "number" && o.dwellMs > 0 ? o.dwellMs : DWELL_MS
+    dwellMs: typeof o.dwellMs === "number" && o.dwellMs > 0 ? o.dwellMs : DWELL_MS,
+    armMs: typeof o.armMs === "number" && o.armMs > 0 ? o.armMs : ARM_MS
   }
 }
 
@@ -94,7 +100,7 @@ function isPinned(hold) {
 function controlReady(state, x, y) {
   if (!state || !state.shown) return false
   if (state.armed) return true
-  if (state.showPos && typeof x === "number" && typeof y === "number") {
+  if (state.rule === "dwell-aim" && state.showPos && typeof x === "number" && typeof y === "number") {
     return dist({ x: x, y: y }, state.showPos) >= ARM_PX
   }
   return false
@@ -114,20 +120,23 @@ function scrubberRatio(page, count) {
 }
 
 // event.type:
-//   "open"     reader opened: starts hidden so the page is uncovered
-//   "close"    reader closed: hidden
-//   "show"     explicit reveal (right-click, note, feedback command): armed at once
-//   "hide"     explicit hide (unless pinned)
-//   "toggle"   i key: flips shown (armed at once when shown)
-//   "idle"     idle timer fired: hides unless event.pinned
+//   "open"        reader opened: starts hidden so the page is uncovered
+//   "close"       reader closed: hidden
+//   "show"        explicit reveal (right-click, note, feedback command): armed at once
+//   "hide"        explicit hide (unless pinned)
+//   "toggle"      i key: flips shown (armed at once when shown)
+//   "idle"        idle timer fired: hides unless event.pinned
 //   "tap"         page tap landed: cancels pending dwell and dismisses the HUD
 //   "cancelDwell" pointer exited window, pressed, or go-to opened: cancels pending dwell only
 //   "pointer"     { x, y, height, movedPx, edgePx? }: pointer moved while not dragging
-//   "dwell"    edge dwell timer fired: reveals HUD unarmed until pointer aims
-//   "arm"      marks controls armed once the user aimed onto a control
-//   "mode"     { mode }: "edges" | "anywhere"
-//   "idleMs"   { ms }: idle timeout in ms
-//   "dwellMs"  { ms }: edge dwell timeout in ms
+//   "dwell"       edge dwell timer fired: reveals HUD (armed in "dwell", unarmed in "dwell-aim")
+//   "arm"         marks controls armed once the user aimed/stopped onto a control
+//   "disarm"      pointer left a control in "stop-on-control"
+//   "mode"        { mode }: "edges" | "anywhere"
+//   "rule"        { rule }: "passthrough" | "dwell" | "dwell-aim" | "stop-on-control"
+//   "idleMs"      { ms }: idle timeout in ms
+//   "dwellMs"     { ms }: edge dwell timeout in ms
+//   "armMs"       { ms }: stop-on-control arm timeout in ms
 function reduce(state, event) {
   var pos
   switch (event.type) {
@@ -151,28 +160,49 @@ function reduce(state, event) {
       if (!state.dwellPending || state.shown) return state
       return copy(state, {
         shown: true,
-        armed: false,
+        armed: state.rule === "dwell",
         showPos: state.pendingPos,
         dwellPending: false,
         pendingPos: null
       })
     case "arm":
       return !state.shown || state.armed ? state : copy(state, { armed: true })
+    case "disarm":
+      if (!state.shown || !state.armed || state.rule !== "stop-on-control" || state.showPos === null) return state
+      return copy(state, { armed: false })
     case "pointer":
       pos = typeof event.x === "number" && typeof event.y === "number" ? { x: event.x, y: event.y } : null
       if (state.shown) {
-        if (!state.armed && state.showPos && pos && dist(pos, state.showPos) >= ARM_PX) {
+        if (!state.armed && state.rule === "dwell-aim" && state.showPos && pos && dist(pos, state.showPos) >= ARM_PX) {
           return copy(state, { armed: true })
+        }
+        if (state.armed && state.rule === "stop-on-control" && state.showPos !== null && (event.movedPx || 0) >= ARM_PX) {
+          return copy(state, { armed: false })
         }
         return state
       }
       if (state.mode === "anywhere") {
         if ((event.movedPx || 0) >= MOVE_PX) {
-          return copy(state, { shown: true, armed: true, showPos: pos, dwellPending: false, pendingPos: null })
+          return copy(state, {
+            shown: true,
+            armed: state.rule !== "stop-on-control",
+            showPos: pos,
+            dwellPending: false,
+            pendingPos: null
+          })
         }
         return state
       }
       if (edgeHit(event.y, event.height, event.edgePx) !== null) {
+        if (state.rule === "passthrough" || state.rule === "stop-on-control") {
+          return copy(state, {
+            shown: true,
+            armed: state.rule === "passthrough",
+            showPos: pos,
+            dwellPending: false,
+            pendingPos: null
+          })
+        }
         if (state.dwellPending && state.pendingPos && pos && dist(pos, state.pendingPos) < ARM_PX) {
           return state
         }
@@ -181,10 +211,14 @@ function reduce(state, event) {
       return state.dwellPending ? copy(state, { dwellPending: false, pendingPos: null }) : state
     case "mode":
       return MODES.indexOf(event.mode) !== -1 && event.mode !== state.mode ? copy(state, { mode: event.mode, dwellPending: false, pendingPos: null }) : state
+    case "rule":
+      return RULES.indexOf(event.rule) !== -1 && event.rule !== state.rule ? copy(state, { rule: event.rule, dwellPending: false, pendingPos: null }) : state
     case "idleMs":
       return typeof event.ms === "number" && event.ms > 0 && event.ms !== state.idleMs ? copy(state, { idleMs: event.ms }) : state
     case "dwellMs":
       return typeof event.ms === "number" && event.ms > 0 && event.ms !== state.dwellMs ? copy(state, { dwellMs: event.ms }) : state
+    case "armMs":
+      return typeof event.ms === "number" && event.ms > 0 && event.ms !== state.armMs ? copy(state, { armMs: event.ms }) : state
   }
   return state
 }
@@ -241,7 +275,9 @@ if (typeof module !== "undefined") {
     ARM_PX: ARM_PX,
     IDLE_MS: IDLE_MS,
     DWELL_MS: DWELL_MS,
+    ARM_MS: ARM_MS,
     MODES: MODES,
+    RULES: RULES,
     SHOW_COMMANDS: SHOW_COMMANDS,
     initial: initial,
     edgeHit: edgeHit,

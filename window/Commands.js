@@ -118,7 +118,7 @@ var commands = [
   { id: "menu.down", title: "Next entry", keys: ["j", "Down"], view: "menu", hidden: true },
   { id: "menu.run", title: "Run the entry", keys: ["Enter", "Space"], view: "menu", hidden: true },
   { id: "menu.close", title: "Close the menu", keys: ["Esc"], view: "menu", hidden: true },
-  { id: "manga.paneBack", title: "Back to the grid", keys: ["Ctrl+Left"], view: "manga", hidden: true },
+  { id: "manga.paneBack", title: "Back from pane", keys: ["Ctrl+Left"], view: "manga", hidden: true },
   { id: "manga.back", title: "Back", keys: ["Esc", "Backspace"], view: "manga", hidden: true },
   { id: "manga.categoriesClose", title: "Close categories", keys: ["Esc", "Backspace", "c"], view: "manga-categories", hidden: true },
   { id: "track.close", title: "Close tracking", keys: ["Esc", "Backspace", "t"], view: "manga-track", hidden: true },

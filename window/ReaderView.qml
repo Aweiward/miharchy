@@ -59,18 +59,24 @@ Rectangle {
   // hudLoaded flips on the first HUD reveal of a reader session so opening the reader pays 0 ms for HUD widgets.
   property var hudState: ReaderHud.initial()
   property bool hudLoaded: false
+  property int hudTapSeq: 0
   readonly property bool hudShown: open && hudState.shown
   readonly property bool hudArmed: hudShown && hudState.armed
-  onHudShownChanged: if (hudShown && !hudLoaded) hudLoaded = true
+  onHudShownChanged: {
+    if (hudShown && !hudLoaded) hudLoaded = true
+    if (!hudShown) hudControlHoverCount = 0
+  }
   readonly property real topBarHeight: hudShown ? theme.fontSize * 3 : 0
   readonly property real bottomBarHeight: hudShown && reader && reader.state === "ok" ? (width < 820 ? theme.fontSize * 5.2 : theme.fontSize * 3.2) : 0
   property bool topBarHovered: false
   property bool bottomBarHovered: false
+  property int hudControlHoverCount: 0
   property bool scrubbing: false
   property int scrubPreview: -1
   property bool menuOpen: false
   readonly property bool hudPinned: ReaderHud.isPinned({ barHovered: topBarHovered || bottomBarHovered, scrubbing: scrubbing, panelOpen: panelOpen, chaptersOpen: chaptersOpen, editing: editing, menuOpen: menuOpen })
   onHudPinnedChanged: syncHudTimer()
+  onHudControlHoverCountChanged: syncHudArmTimer()
   // No default route, checked as each chapter loads: the transition page
   // then warns of a chapter not downloaded.
   property bool offline: false
@@ -95,6 +101,14 @@ Rectangle {
   // The paged zoom on top of the page fit (Reader.ZOOMS). It holds across
   // pages and chapters, and starts at 1 as the reader opens.
   property real zoom: 1
+  // Webtoon double-click zoom (1 or 2) and pan offsets around the click point.
+  property real stripZoom: 1
+  property real stripPanX: 0
+  property real stripPanY: 0
+  // Snapshot taken right before a single click so a fast double click reverts
+  // the speculative turn/scroll and zooms with 0 ms delay on single clicks.
+  property var lastTapSnap: null
+  property int placeSeq: 0
   // The auto-scroll speed while a runs it, 0 while it is off.
   property real autoSpeed: 0
   // p held: auto-scroll waits at its speed. Off whenever auto-scroll is.
@@ -149,7 +163,10 @@ Rectangle {
   // turning on start the page over at its start; a zoom keeps the spot
   // (zoomTo).
   readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual, layout.split, layout.splitTall].join() : ""
-  onPlaceKeyChanged: if (shown) Qt.callLater(pager.place)
+  onPlaceKeyChanged: if (shown) {
+    var seq = ++placeSeq
+    Qt.callLater(function() { if (seq === view.placeSeq) pager.place() })
+  }
 
   // The native page surface (the MiharchyNative module, which Setup builds
   // and window/native.sh puts on QML_IMPORT_PATH), or null: the pager's
@@ -401,7 +418,12 @@ Rectangle {
     chaptersOpen = false
     topBarHovered = false
     bottomBarHovered = false
+    hudControlHoverCount = 0
     hudLoaded = false
+    stripZoom = 1
+    stripPanX = 0
+    stripPanY = 0
+    lastTapSnap = null
     scrubbing = false
     hudEvent({ type: "close" })
     autoSpeed = 0
@@ -424,6 +446,12 @@ Rectangle {
     onTriggered: view.hudEvent({ type: "dwell" })
   }
 
+  Timer {
+    id: hudArmTimer
+    interval: view.hudState.armMs
+    onTriggered: view.hudEvent({ type: "arm" })
+  }
+
   function syncHudTimer() {
     if (hudShown && !hudPinned) hudIdleTimer.restart()
     else hudIdleTimer.stop()
@@ -431,15 +459,25 @@ Rectangle {
     else if (!hudDwellTimer.running) hudDwellTimer.restart()
   }
 
+  function syncHudArmTimer() {
+    if (hudShown && hudState.rule === "stop-on-control" && !hudState.armed && hudControlHoverCount > 0) {
+      hudArmTimer.restart()
+    } else {
+      hudArmTimer.stop()
+    }
+  }
+
   function hudEvent(ev) {
     var prevPending = hudState.dwellPending
     var prevPos = hudState.pendingPos
     var next = ReaderHud.reduce(hudState, ev)
     if (next !== hudState) hudState = next
+    if (ev.type === "tap" || ev.type === "hide") hudTapSeq++
     if (ev.type === "pointer" && next.dwellPending && (!prevPending || next.pendingPos !== prevPos)) {
       hudDwellTimer.restart()
     }
     syncHudTimer()
+    syncHudArmTimer()
   }
 
   function showHud() {
@@ -450,12 +488,20 @@ Rectangle {
     hudEvent({ type: "mode", mode: mode })
   }
 
+  function setHudRule(rule) {
+    hudEvent({ type: "rule", rule: rule })
+  }
+
   function setHudIdleMs(ms) {
     hudEvent({ type: "idleMs", ms: ms })
   }
 
   function setHudDwellMs(ms) {
     hudEvent({ type: "dwellMs", ms: ms })
+  }
+
+  function setHudArmMs(ms) {
+    hudEvent({ type: "armMs", ms: ms })
   }
 
   function pointerMoved(x, y, movedPx) {
@@ -472,7 +518,11 @@ Rectangle {
   function hudControlMotion(item, localX, localY) {
     if (!hudShown || hudState.armed) return
     var p = item.mapToItem(view, localX, localY)
-    hudEvent({ type: "pointer", x: p.x, y: p.y, height: height, movedPx: ReaderHud.ARM_PX })
+    if (hudState.rule === "dwell-aim") {
+      hudEvent({ type: "pointer", x: p.x, y: p.y, height: height, movedPx: ReaderHud.ARM_PX })
+    } else if (hudState.rule === "stop-on-control" && hudControlHoverCount > 0) {
+      hudArmTimer.restart()
+    }
   }
 
   function openPageMenu(x, y) {
@@ -541,6 +591,10 @@ Rectangle {
     var defaults = Prefs.defaults(table)
     source = { chapters: chapters, prefs: defaults }
     zoom = 1
+    stripZoom = 1
+    stripPanX = 0
+    stripPanY = 0
+    lastTapSnap = null
     autoSpeed = 0
     original = false
     note = ""
@@ -548,6 +602,7 @@ Rectangle {
     chaptersOpen = false
     topBarHovered = false
     bottomBarHovered = false
+    hudControlHoverCount = 0
     hudLoaded = false
     scrubbing = false
     scrubPreview = -1
@@ -586,7 +641,12 @@ Rectangle {
     chaptersOpen = false
     topBarHovered = false
     bottomBarHovered = false
+    hudControlHoverCount = 0
     hudLoaded = false
+    stripZoom = 1
+    stripPanX = 0
+    stripPanY = 0
+    lastTapSnap = null
     scrubbing = false
     scrubPreview = -1
     note = ""
@@ -758,9 +818,15 @@ Rectangle {
 
   // A page change saves after a pause; leaving the chapter saves it first.
   function go(event) {
+    var prev = reader
     var next = Reader.reduce(reader, event)
     if (next.index === reader.index) {
       reader = next
+      if (prev && prev.mode === "paged-vertical" && !inStrip && prev.page !== next.page) {
+        verticalSlideAnim.stop()
+        pager.verticalSlideY = (next.page > prev.page ? 1 : -1) * Math.min(180, height * 0.22)
+        verticalSlideAnim.start()
+      }
       saveTimer.restart()
       return
     }
@@ -830,16 +896,63 @@ Rectangle {
     anim.start()
   }
 
-  // The spot at the middle of the view stays there.
-  function zoomTo(z) {
+  // Keeps focalX/focalY (default: center of the view) fixed under the pointer.
+  function zoomTo(z, focalX, focalY) {
     if (z === zoom) return
     panAnimation.stop()
     scrollAnimation.stop()
+    placeSeq++
     var before = shown
     zoom = z
-    if (!before) return
-    pager.contentX = Reader.within(Reader.zoomedAt(pager.contentX, pager.width, before.pagesWidth, shown.pagesWidth), 0, pager.contentWidth, pager.width)
-    pager.contentY = Reader.within(Reader.zoomedAt(pager.contentY, pager.height, before.pagesHeight, shown.pagesHeight), 0, pager.contentHeight, pager.height)
+    if (!before || !shown) return
+    pager.contentX = Reader.within(Reader.zoomedAt(pager.contentX, pager.width, before.pagesWidth, shown.pagesWidth, focalX), 0, pager.contentWidth, pager.width)
+    pager.contentY = Reader.within(Reader.zoomedAt(pager.contentY, pager.height, before.pagesHeight, shown.pagesHeight, focalY), 0, pager.contentHeight, pager.height)
+  }
+
+  function clampStripPan(px, py, z) {
+    var maxX = Math.max(0, width * (z - 1) / 2)
+    var maxY = Math.max(0, height * (z - 1) / 2)
+    return {
+      x: Math.max(-maxX, Math.min(maxX, px)),
+      y: Math.max(-maxY, Math.min(maxY, py))
+    }
+  }
+
+  function resetStripZoom() {
+    stripZoom = 1
+    stripPanX = 0
+    stripPanY = 0
+  }
+
+  function doubleTap(x, y) {
+    if (editing || !reader || reader.state !== "ok") return
+    hudEvent({ type: "tap" })
+    // Revert the first click's speculative turn/scroll so a double click never turns a page.
+    var snap = lastTapSnap
+    lastTapSnap = null
+    if (snap && (Date.now() - snap.at) <= 600 && snap.chapterId === Reader.chapterId(reader) && snap.reader) {
+      scrollAnimation.stop()
+      panAnimation.stop()
+      verticalSlideAnim.stop()
+      pager.verticalSlideY = 0
+      if (snap.reader !== reader) reader = snap.reader
+      const f = flick()
+      f.contentX = snap.contentX
+      f.contentY = snap.contentY
+    }
+    if (inStrip) {
+      const nextStrip = Reader.doubleClickZoom(stripZoom)
+      if (nextStrip <= 1) {
+        resetStripZoom()
+      } else {
+        const clamped = clampStripPan((width / 2 - x) * (nextStrip - 1), (height / 2 - y) * (nextStrip - 1), nextStrip)
+        stripZoom = nextStrip
+        stripPanX = clamped.x
+        stripPanY = clamped.y
+      }
+      return
+    }
+    zoomTo(Reader.doubleClickZoom(zoom), x, y)
   }
 
   function openEdit() {
@@ -948,18 +1061,19 @@ Rectangle {
         return
       case "reader.bookmark":
         const bseq = startSeq
+        const btseq = hudTapSeq
         var chapter = reader.chapters[reader.index]
         var payload = Reader.bookmarkPayload(reader)
         send(payload, function(reply) {
           if (bseq !== view.startSeq || !view.open) return
           if (reply.state !== "ok") {
             view.note = "Bookmark failed: " + (reply.message || reply.state)
-            view.showHud()
+            if (btseq === view.hudTapSeq) view.showHud()
             return
           }
           // The chapter line then says "bookmarked" while it is.
           if (view.reader) view.reader = Reader.reduce(view.reader, { type: "bookmarked", chapterId: chapter.id, bookmarked: payload.body ? payload.body.isBookmarked : payload.variables.bookmarked })
-          view.showHud()
+          if (btseq === view.hudTapSeq) view.showHud()
         })
         return
       case "reader.openWeb":
@@ -993,6 +1107,7 @@ Rectangle {
         close()
         return
       case "reader.mode":
+        resetStripZoom()
         reader = Reader.reduce(reader, { type: "mode" })
         saveMode()
         layoutStrip()
@@ -1037,8 +1152,10 @@ Rectangle {
         showHud()
         return
       case "reader.zoomReset":
-        if (inStrip) setting(row("webtoonWidth"), row("webtoonWidth").default)
-        else zoomTo(1)
+        if (inStrip) {
+          resetStripZoom()
+          setting(row("webtoonWidth"), row("webtoonWidth").default)
+        } else zoomTo(1)
         showHud()
         return
     }
@@ -1232,9 +1349,11 @@ Rectangle {
 
     // The page shown, sized by the page fit. A page larger than the view
     // scrolls; a new page starts at its top, and on the side the reading
-    // starts from (Mihon's automatic zoom start).
+    // starts from (Mihon's automatic zoom start: right for RTL, center for
+    // vertical, left for LTR).
     Flickable {
       id: pager
+      property real verticalSlideY: 0
       anchors.fill: parent
       visible: view.open && !view.inStrip
       contentWidth: view.shown ? view.shown.width : width
@@ -1242,9 +1361,16 @@ Rectangle {
       boundsBehavior: Flickable.StopAtBounds
       clip: true
 
+      contentItem.transform: Translate { y: pager.verticalSlideY }
+
       function place() {
-        contentY = 0
-        contentX = view.reader && view.reader.mode === "paged-rtl" ? contentWidth - width : 0
+        var vertical = view.reader && view.reader.mode === "paged-vertical"
+        contentY = vertical && view.reader.toEnd ? Math.max(0, contentHeight - height) : 0
+        contentX = view.reader && view.reader.mode === "paged-rtl"
+          ? Math.max(0, contentWidth - width)
+          : vertical
+            ? Math.max(0, (contentWidth - width) / 2)
+            : 0
       }
 
       // Each slot keeps its page while that page stays within the two before
@@ -1335,6 +1461,18 @@ Rectangle {
       width: Reader.stripWidth(view.webtoonWidth, parent.width)
       visible: view.inStrip
       spacing: view.reader ? Reader.stripGap(view.reader.mode) : 0
+      transform: [
+        Scale {
+          xScale: view.stripZoom
+          yScale: view.stripZoom
+          origin.x: strip.width / 2
+          origin.y: strip.height / 2
+        },
+        Translate {
+          x: view.stripPanX
+          y: view.stripPanY
+        }
+      ]
       // The native surface fetches up to four views ahead: its pages need places that far.
       cacheBuffer: view.nativeInStrip ? height * 4 : height
       boundsBehavior: Flickable.StopAtBounds
@@ -1506,8 +1644,10 @@ Rectangle {
     property real wheelRest: 0
     property point pressedAt
     property point startAt
+    property point startPan: Qt.point(0, 0)
     property point lastHover: Qt.point(-1, -1)
     property bool dragged: false
+    property bool verticalSwiping: false
     // Qt's default start drag distance.
     readonly property real dragDistance: 10
     anchors.fill: parent
@@ -1526,9 +1666,12 @@ Rectangle {
       var f = view.flick()
       scrollAnimation.stop()
       panAnimation.stop()
+      verticalSlideAnim.stop()
       pressedAt = Qt.point(mouse.x, mouse.y)
       startAt = Qt.point(f.contentX, f.contentY)
+      startPan = Qt.point(view.stripPanX, view.stripPanY)
       dragged = false
+      verticalSwiping = false
     }
     onPositionChanged: function(mouse) {
       if (!pressed) {
@@ -1546,16 +1689,51 @@ Rectangle {
       dragged = true
       strip.pinToEnd = false
       const f = view.flick()
+      if (!view.inStrip && view.reader && view.reader.mode === "paged-vertical" && f.contentHeight <= f.height + 1 && Math.abs(dy) > Math.abs(dx)) {
+        verticalSwiping = true
+        pager.verticalSlideY = Math.max(-140, Math.min(140, dy * 0.35))
+        return
+      }
+      if (view.inStrip && view.stripZoom > 1) {
+        const clamped = view.clampStripPan(startPan.x + dx, startPan.y + dy, view.stripZoom)
+        view.stripPanX = clamped.x
+        view.stripPanY = clamped.y
+      }
       f.contentX = Reader.within(startAt.x - dx, f.originX, f.contentWidth, f.width)
       f.contentY = Reader.within(startAt.y - dy, f.originY, f.contentHeight, f.height)
+    }
+    onReleased: function(mouse) {
+      if (verticalSwiping) {
+        const dy = mouse.y - pressedAt.y
+        verticalSwiping = false
+        if (Math.abs(dy) >= 60) {
+          view.go({ type: "turn", delta: dy < 0 ? 1 : -1, always: view.values.alwaysShowChapterTransition, offline: view.offline, layout: view.layout, catchUp: view.values.catchUp })
+        } else {
+          verticalSlideAnim.restart()
+        }
+      }
     }
     onExited: {
       lastHover = Qt.point(-1, -1)
       view.hudEvent({ type: "cancelDwell" })
     }
-    onClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.tap(mouse.x, mouse.y) }
-    // Each click of a quick pair turns, as each tap does in Mihon.
-    onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.tap(mouse.x, mouse.y) }
+    onClicked: function(mouse) {
+      if (mouse.button !== Qt.LeftButton || dragged) return
+      var f = view.flick()
+      view.lastTapSnap = !view.editing && view.reader && view.reader.state === "ok" ? {
+        at: Date.now(),
+        x: mouse.x,
+        y: mouse.y,
+        chapterId: Reader.chapterId(view.reader),
+        reader: view.reader,
+        contentX: f.contentX,
+        contentY: f.contentY
+      } : null
+      view.tap(mouse.x, mouse.y)
+    }
+    // Mihon double-tap zoom: reverts the first click's speculative turn/scroll
+    // and toggles 2x zoom at the click point so single clicks pay 0 ms delay.
+    onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton && !dragged) view.doubleTap(mouse.x, mouse.y) }
     onWheel: function(wheel) {
       view.autoSpeed = 0
       if (view.editing) return
@@ -1589,6 +1767,15 @@ Rectangle {
     easing.type: Easing.OutQuad
   }
 
+  NumberAnimation {
+    id: verticalSlideAnim
+    target: pager
+    property: "verticalSlideY"
+    to: 0
+    duration: 140
+    easing.type: Easing.OutCubic
+  }
+
   component HudBtn: Rectangle {
     id: btn
     property string label: ""
@@ -1620,6 +1807,13 @@ Rectangle {
       hoverEnabled: true
       acceptedButtons: Qt.LeftButton
       cursorShape: view.hudArmed ? Qt.PointingHandCursor : Qt.ArrowCursor
+      onContainsMouseChanged: {
+        if (containsMouse) view.hudControlHoverCount++
+        else {
+          view.hudControlHoverCount = Math.max(0, view.hudControlHoverCount - 1)
+          view.hudEvent({ type: "disarm" })
+        }
+      }
       onPositionChanged: function(mouse) { view.hudControlMotion(btnMouse, mouse.x, mouse.y) }
       onPressed: function(mouse) {
         if (!view.hudControlReady(btnMouse, mouse.x, mouse.y)) {
@@ -1813,6 +2007,13 @@ Rectangle {
           hoverEnabled: true
           acceptedButtons: Qt.LeftButton
           cursorShape: view.hudArmed ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onContainsMouseChanged: {
+            if (containsMouse) view.hudControlHoverCount++
+            else {
+              view.hudControlHoverCount = Math.max(0, view.hudControlHoverCount - 1)
+              view.hudEvent({ type: "disarm" })
+            }
+          }
           onPressed: function(mouse) {
             if (!view.hudControlReady(scrubMouse, mouse.x, mouse.y)) {
               mouse.accepted = false
@@ -1851,6 +2052,13 @@ Rectangle {
           hoverEnabled: true
           acceptedButtons: Qt.LeftButton
           cursorShape: view.hudArmed ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onContainsMouseChanged: {
+            if (containsMouse) view.hudControlHoverCount++
+            else {
+              view.hudControlHoverCount = Math.max(0, view.hudControlHoverCount - 1)
+              view.hudEvent({ type: "disarm" })
+            }
+          }
           onPositionChanged: function(mouse) { view.hudControlMotion(pageCountMouse, mouse.x, mouse.y) }
           onPressed: function(mouse) {
             if (!view.hudControlReady(pageCountMouse, mouse.x, mouse.y)) {

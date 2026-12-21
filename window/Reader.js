@@ -462,17 +462,31 @@ function spread(r, layout, fitMode, view, zoom) {
     it.levels = levelsAt(r, r.page + i, layout, half)
     items.push(it)
   }
-  var pagesWidth = items.reduce(function(sum, it) { return sum + it.width }, 0)
-  var pagesHeight = Math.max.apply(null, items.map(function(it) { return it.height }))
+  var vertical = r.mode === "paged-vertical"
+  var pagesWidth = vertical
+    ? Math.max.apply(null, items.map(function(it) { return it.width }))
+    : items.reduce(function(sum, it) { return sum + it.width }, 0)
+  var pagesHeight = vertical
+    ? items.reduce(function(sum, it) { return sum + it.height }, 0)
+    : Math.max.apply(null, items.map(function(it) { return it.height }))
   var width = Math.max(view.width, pagesWidth)
   var height = Math.max(view.height, pagesHeight)
-  var x = (width - pagesWidth) / 2
-  ;(rtl ? items.slice().reverse() : items).forEach(function(it) {
-    it.x = x
-    it.y = (height - it.height) / 2
-    x += it.width
-  })
-  return { width: width, height: height, pagesWidth: pagesWidth, pagesHeight: pagesHeight, items: items }
+  if (vertical) {
+    var y = (height - pagesHeight) / 2
+    items.forEach(function(it) {
+      it.x = (width - it.width) / 2
+      it.y = y
+      y += it.height
+    })
+  } else {
+    var x = (width - pagesWidth) / 2
+    ;(rtl ? items.slice().reverse() : items).forEach(function(it) {
+      it.x = x
+      it.y = (height - it.height) / 2
+      x += it.width
+    })
+  }
+  return { width: width, height: height, pagesWidth: pagesWidth, pagesHeight: pagesHeight, axis: vertical ? "vertical" : "horizontal", items: items }
 }
 
 // event.type:
@@ -747,12 +761,17 @@ function fit(mode, page, view, zoom) {
 }
 
 // The zoom levels + and - step through in the paged modes, on top of the
-// page fit; 0 goes back to 1. Mihon zooms with a pinch or a double tap.
+// page fit; 0 goes back to 1. Double click toggles between 1 and 2, as in Mihon.
 var ZOOMS = [1, 1.25, 1.5, 2, 3, 4]
+var DOUBLE_CLICK_ZOOM = 2
 
 function zoomStep(zoom, dir) {
   var i = Math.max(0, ZOOMS.indexOf(zoom))
   return ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, i + dir))]
+}
+
+function doubleClickZoom(zoom) {
+  return zoom > 1 ? 1 : DOUBLE_CLICK_ZOOM
 }
 
 // Auto-scroll (a): the speeds + and - step through while it runs, the
@@ -777,13 +796,15 @@ function within(pos, origin, content, view) {
   return Math.max(origin, Math.min(origin + Math.max(0, content - view), pos))
 }
 
-// Where a zoom moves the scroll position along one axis, so the spot of
-// the page at the middle of the view stays there. before, after: the
-// page's size; a page smaller than the view sits in its middle. The
-// caller keeps the result within().
-function zoomedAt(pos, view, before, after) {
-  var spot = (pos + view / 2 - Math.max(0, (view - before) / 2)) / before
-  return spot * after + Math.max(0, (view - after) / 2) - view / 2
+// Where a zoom moves the scroll position along one axis, so the spot at focal
+// (default: middle of the view) stays under focal. before, after: the page's
+// size; a page smaller than the view sits in its middle. The caller keeps the
+// result within().
+function zoomedAt(pos, view, before, after, focal) {
+  if (!(before > 0) || !(after > 0)) return 0
+  var f = typeof focal === "number" ? focal : view / 2
+  var spot = (pos + f - Math.max(0, (view - before) / 2)) / before
+  return spot * after + Math.max(0, (view - after) / 2) - f
 }
 
 // The webtoonWidth setting: a percent of the window's width (Mihon's side
@@ -946,7 +967,9 @@ if (typeof module !== "undefined") {
     pageNumber: pageNumber,
     fit: fit,
     ZOOMS: ZOOMS,
+    DOUBLE_CLICK_ZOOM: DOUBLE_CLICK_ZOOM,
     zoomStep: zoomStep,
+    doubleClickZoom: doubleClickZoom,
     AUTO_SPEEDS: AUTO_SPEEDS,
     autoPlan: autoPlan,
     autoSpeedStep: autoSpeedStep,
