@@ -97,7 +97,7 @@ Item {
   // Whether the search field is open.
   property bool editing: false
   readonly property string summary: Library.summary(tabbed, editing ? "" : query)
-  readonly property var optionRows: Library.rows(tabbed)
+  readonly property var optionRows: optionsOpen ? Library.rows(tabbed) : []
   readonly property alias searchField: field
 
   readonly property bool listed: prefs.libraryDisplay === "list"
@@ -162,7 +162,7 @@ Item {
     Qt.callLater(show)
   }
   onHoverTrackedChanged: if (!hoverTracked) hoverGone()
-  onListedChanged: show()
+  onListedChanged: { show(); hoveredCell = null }
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
 
@@ -559,8 +559,8 @@ Item {
   // The keys as keys.json binds them now.
   readonly property string searchKey: Commands.hintText("/", visible ? "library" : "")
   readonly property string filterKey: Commands.hintText("F", visible ? "library" : "")
-  readonly property var labels: (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary])
-  readonly property var fits: Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5)
+  readonly property var labels: toolbarShown ? (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary]) : []
+  readonly property var fits: toolbarShown ? Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5) : []
 
   FontMetrics {
     id: tabFont
@@ -708,6 +708,24 @@ Item {
     onHoveredChanged: if (!hovered) view.hoverGone()
   }
 
+  // Single shared Continue overlay state for whichever grid cover the pointer
+  // is over, avoiding per-delegate HoverHandler + Rectangle + Text + MouseArea.
+  property Item hoveredCell: null
+  property int hoveredCellIndex: -1
+  property var hoveredCellManga: null
+  onVisibleChanged: if (!visible) hoveredCell = null
+  onMangaChanged: hoveredCell = null
+
+  function cellEntered(cellItem, idx, itemData) {
+    hoveredCell = cellItem
+    hoveredCellIndex = idx
+    hoveredCellManga = itemData
+  }
+
+  function cellExited(cellItem) {
+    if (hoveredCell === cellItem) hoveredCell = null
+  }
+
   GridView {
     id: grid
     anchors.top: names.bottom
@@ -721,6 +739,47 @@ Item {
     model: view.listed ? [] : rows
     cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize)
     cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize)
+    onMovingChanged: if (moving) view.hoveredCell = null
+
+    // Hovering a cover offers Continue on its foot, over the title,
+    // for a manga with an unread chapter (continueReading's own test).
+    Rectangle {
+      id: continueOverlay
+      parent: grid.contentItem
+      z: 10
+      readonly property Item host: view.hoveredCell
+      readonly property var itemData: view.hoveredCellManga
+      readonly property real coverW: host ? host.width - view.theme.fontSize : 0
+      readonly property real coverH: coverW * 1.5
+      x: host ? host.x + view.theme.fontSize / 2 + 2 : 0
+      width: Math.max(0, coverW - 4)
+      height: continueLabel.implicitHeight + view.theme.fontSize * 0.6
+      y: host ? host.y + coverH - height - 2 : 0
+      visible: (host !== null || continueMouse.containsMouse) && itemData !== null && !view.menuOpen && itemData.unread > 0 && !!view.config
+      color: Qt.alpha(view.theme.background, 0.8)
+
+      Text {
+        id: continueLabel
+        textFormat: Text.PlainText
+        anchors.centerIn: parent
+        text: "Continue"
+        color: view.theme.accent
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+      }
+
+      MouseArea {
+        id: continueMouse
+        anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+          if (!continueOverlay.itemData) return
+          view.point(view.hoveredCellIndex, false, 0)
+          view.continueReading(continueOverlay.itemData)
+        }
+      }
+    }
 
     delegate: Item {
       id: cell
@@ -740,19 +799,18 @@ Item {
 
       MouseArea {
         anchors.fill: parent
-        hoverEnabled: view.hoverTracked
-        onClicked: function(mouse) { view.point(cell.index, false, mouse.modifiers) }
-        onDoubleClicked: function(mouse) { view.point(cell.index, true, mouse.modifiers) }
-        onPositionChanged: view.hover(cell.modelData.id)
-      }
-
-      TapHandler {
-        acceptedButtons: Qt.RightButton
-        onTapped: function(eventPoint) { view.context(cell.index, eventPoint.scenePosition.x, eventPoint.scenePosition.y) }
-      }
-
-      HoverHandler {
-        id: hovering
+        hoverEnabled: true
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: function(mouse) {
+          if (mouse.button !== Qt.RightButton) return
+          const pt = mapToItem(null, mouse.x, mouse.y)
+          view.context(cell.index, pt.x, pt.y)
+        }
+        onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(cell.index, false, mouse.modifiers) }
+        onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(cell.index, true, mouse.modifiers) }
+        onEntered: view.cellEntered(cell, cell.index, cell.modelData)
+        onExited: view.cellExited(cell)
+        onPositionChanged: if (view.hoverTracked) view.hover(cell.modelData.id)
       }
 
       Cover {
@@ -799,37 +857,6 @@ Item {
             wrapMode: Text.Wrap
           }
         }
-
-        // Hovering the cover offers Continue on its foot, over the title,
-        // for a manga with an unread chapter (continueReading's own test).
-        Rectangle {
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          anchors.margins: coverBox.border.width
-          height: continueLabel.implicitHeight + view.theme.fontSize * 0.6
-          visible: hovering.hovered && !view.menuOpen && cell.modelData.unread > 0 && !!view.config
-          color: Qt.alpha(view.theme.background, 0.8)
-
-          Text {
-            id: continueLabel
-            textFormat: Text.PlainText
-            anchors.centerIn: parent
-            text: "Continue"
-            color: view.theme.accent
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
-          }
-
-          MouseArea {
-            anchors.fill: parent
-            cursorShape: Qt.PointingHandCursor
-            onClicked: {
-              view.point(cell.index, false, 0)
-              view.continueReading(cell.modelData)
-            }
-          }
-        }
       }
 
       Text {
@@ -873,14 +900,15 @@ Item {
       MouseArea {
         anchors.fill: parent
         hoverEnabled: view.hoverTracked
-        onClicked: function(mouse) { view.point(row.index, false, mouse.modifiers) }
-        onDoubleClicked: function(mouse) { view.point(row.index, true, mouse.modifiers) }
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onPressed: function(mouse) {
+          if (mouse.button !== Qt.RightButton) return
+          const pt = mapToItem(null, mouse.x, mouse.y)
+          view.context(row.index, pt.x, pt.y)
+        }
+        onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(row.index, false, mouse.modifiers) }
+        onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(row.index, true, mouse.modifiers) }
         onPositionChanged: view.hover(row.modelData.id)
-      }
-
-      TapHandler {
-        acceptedButtons: Qt.RightButton
-        onTapped: function(eventPoint) { view.context(row.index, eventPoint.scenePosition.x, eventPoint.scenePosition.y) }
       }
 
       Rectangle {
@@ -1038,26 +1066,29 @@ Item {
 
   // The sort, filter and display panel scrolls once its rows pass the
   // window's height. Docked, Main.qml shows it in the pane's column instead.
-  Rectangle {
+  Loader {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
     width: view.theme.fontSize * 22
-    height: Math.min(popup.contentHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
-    visible: view.optionsOpen && !view.optionsDocked
-    color: view.theme.background
-    border.width: 1
-    border.color: view.theme.muted
+    height: item ? Math.min(item.implicitHeight, view.height - view.theme.fontSize * 4) : 0
+    active: view.optionsOpen && !view.optionsDocked
+    sourceComponent: Rectangle {
+      implicitHeight: popup.contentHeight + view.theme.fontSize * 2
+      color: view.theme.background
+      border.width: 1
+      border.color: view.theme.muted
 
-    LibraryOptions {
-      id: popup
-      anchors.fill: parent
-      anchors.margins: view.theme.fontSize
-      theme: view.theme
-      rows: view.optionRows
-      cursor: view.optionsCursor
-      onPointed: function(index) { view.pointOption(index, false) }
-      onChosen: function(index) { view.pointOption(index, true) }
+      LibraryOptions {
+        id: popup
+        anchors.fill: parent
+        anchors.margins: view.theme.fontSize
+        theme: view.theme
+        rows: view.optionRows
+        cursor: view.optionsCursor
+        onPointed: function(index) { view.pointOption(index, false) }
+        onChosen: function(index) { view.pointOption(index, true) }
+      }
     }
   }
 }

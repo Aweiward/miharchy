@@ -179,7 +179,7 @@ Rectangle {
   readonly property var shown: detail ? Chapters.apply(detail.chapters, prefs) : []
   readonly property var next: Chapters.nextUnread(shown, prefs)
   readonly property string resume: detail ? Chapters.resumeLabel(detail.chapters, next) : ""
-  readonly property var optionRows: Chapters.rows(prefs, detail ? Chapters.scanlators(detail.chapters) : [])
+  readonly property var optionRows: optionsOpen ? Chapters.rows(prefs, detail ? Chapters.scanlators(detail.chapters) : []) : []
   readonly property var notice: detail ? Browse.notice(detail, configPath) : null
   readonly property string hint: dupesOpen ? "j k move   enter open   M migrate to this   a add anyway   esc cancel   "
     : picking ? "j k move   space in or out   esc close   "

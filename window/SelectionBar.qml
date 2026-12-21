@@ -26,7 +26,7 @@ Item {
     maxWidth: bar.maxWidth
     theme: bar.theme
     scope: "library"
-    text: bar.compact ? bar.count + " selected   R   U   d   C   M   esc" : bar.count + " selected   R read   U unread   d download   C categories   M migrate   esc clear"
+    text: bar.count > 0 ? (bar.compact ? bar.count + " selected   R   U   d   C   M   esc" : bar.count + " selected   R read   U unread   d download   C categories   M migrate   esc clear") : ""
     onKey: function(event) { bar.key(event) }
   }
 }

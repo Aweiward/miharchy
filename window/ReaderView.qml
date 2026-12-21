@@ -56,6 +56,8 @@ Rectangle {
   // Auto-hiding HUD controls (ReaderHud.js): hidden while reading so nothing covers the page.
   property var hudState: ReaderHud.initial()
   readonly property bool hudShown: open && hudState.shown
+  readonly property real topBarHeight: hudShown ? theme.fontSize * 3 : 0
+  readonly property real bottomBarHeight: hudShown && reader && reader.state === "ok" ? (width < 820 ? theme.fontSize * 5.2 : theme.fontSize * 3.2) : 0
   property bool topBarHovered: false
   property bool bottomBarHovered: false
   property bool scrubbing: false
@@ -1523,7 +1525,7 @@ Rectangle {
     anchors.top: parent.top
     anchors.right: parent.right
     anchors.margins: view.theme.fontSize * 2
-    anchors.topMargin: topBar.visible ? topBar.height + view.theme.fontSize : view.theme.fontSize * 2
+    anchors.topMargin: view.hudShown ? view.topBarHeight + view.theme.fontSize : view.theme.fontSize * 2
     width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
     height: Math.min(parent.height - anchors.topMargin - view.theme.fontSize * 2, panel.implicitHeight + view.theme.fontSize * 2)
     visible: view.panelOpen
@@ -1635,7 +1637,7 @@ Rectangle {
         anchors.top: parent.top
         anchors.right: parent.right
         anchors.margins: view.theme.fontSize * 2
-        anchors.topMargin: topBar.visible ? topBar.height + view.theme.fontSize : view.theme.fontSize * 2
+        anchors.topMargin: view.hudShown ? view.topBarHeight + view.theme.fontSize : view.theme.fontSize * 2
         width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
         height: Math.min(parent.height - anchors.topMargin - view.theme.fontSize * 4, Math.max(view.theme.fontSize * 8, view.chapterRows.length * view.theme.fontSize * 2 + view.theme.fontSize * 5))
         color: Qt.alpha(view.theme.panel, 1)
@@ -1752,6 +1754,14 @@ Rectangle {
       onClicked: btn.clicked()
     }
   }
+
+  // Auto-hiding HUD bars: instantiated only while the reader is open so cold start pays nothing for them.
+  Loader {
+    id: hudLoader
+    anchors.fill: parent
+    active: view.open
+    sourceComponent: Item {
+      anchors.fill: parent
 
   // Auto-hiding HUD top bar: back, manga & chapter title, chapters, bookmark, settings.
   Rectangle {
@@ -2042,10 +2052,13 @@ Rectangle {
       }
     }
   }
+    }
+  }
 
   Rectangle {
     anchors.horizontalCenter: parent.horizontalCenter
-    anchors.bottom: bottomBar.visible ? bottomBar.top : parent.bottom
+    anchors.bottom: parent.bottom
+    anchors.bottomMargin: view.bottomBarHeight + view.theme.fontSize
     anchors.margins: view.theme.fontSize
     width: goTo.width + view.theme.fontSize * 2
     height: goTo.height + view.theme.fontSize

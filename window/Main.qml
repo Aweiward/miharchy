@@ -1339,33 +1339,36 @@ Scope {
 
         // The sort and filter panel, docked: the pane's column and edge, over
         // the pane, which keeps its state under it. The grid keeps its width.
-        Rectangle {
+        // Loaded only while open so cold start builds none of its rows.
+        Loader {
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           anchors.right: parent.right
           width: paneBox.width
-          visible: root.optionsDocked
-          color: theme.background
+          active: root.optionsDocked
+          sourceComponent: Rectangle {
+            color: theme.background
 
-          // Under the panel: a click never reaches the pane beneath it.
-          MouseArea {
-            anchors.fill: parent
-          }
+            // Under the panel: a click never reaches the pane beneath it.
+            MouseArea {
+              anchors.fill: parent
+            }
 
-          LibraryOptions {
-            anchors.fill: parent
-            anchors.margins: libraryView.theme.fontSize
-            theme: libraryView.theme
-            rows: libraryView.optionRows
-            cursor: libraryView.optionsCursor
-            onPointed: function(index) { libraryView.pointOption(index, false) }
-            onChosen: function(index) { libraryView.pointOption(index, true) }
-          }
+            LibraryOptions {
+              anchors.fill: parent
+              anchors.margins: libraryView.theme.fontSize
+              theme: libraryView.theme
+              rows: libraryView.optionRows
+              cursor: libraryView.optionsCursor
+              onPointed: function(index) { libraryView.pointOption(index, false) }
+              onChosen: function(index) { libraryView.pointOption(index, true) }
+            }
 
-          Rectangle {
-            width: 1
-            height: parent.height
-            color: theme.panelBorder
+            Rectangle {
+              width: 1
+              height: parent.height
+              color: theme.panelBorder
+            }
           }
         }
 
