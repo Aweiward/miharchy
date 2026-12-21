@@ -5,7 +5,7 @@
 ## Sub-features
 - The window reads it once, at start (`keysFile` in Main.qml); edits apply at the next start. A missing or blank file changes nothing.
 - An unknown action or a bad key logs `miharchy: keys.json: <problem>` and is ignored; the other bindings apply. Bad JSON or a non-object keeps every default. `root.keyProblems` lists the problems, and the hint bar's first part says "keys.json: <problems> (ignored)".
-- The hint bar and the palette show the new keys (`Commands.hintParts`).
+- The hint bar and the palette show the new keys (`Commands.hintText` swaps the keys; `hintParts` only splits its result).
 
 ## How to get to it (user POV)
 Write the file, start Miharchy.

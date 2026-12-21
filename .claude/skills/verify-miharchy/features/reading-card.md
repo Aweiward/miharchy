@@ -7,7 +7,7 @@ An overlay over History: chapters read in the last 7 days, manga in progress, th
 - `Y` copies it: `wl-copy --type image/png` with the PNG on stdin.
 - `h` hides or shows the covers: global meta `miharchy.readingCardCovers` (`shown`, `hidden`).
 - Esc, `q`, `Backspace` or `c` close it; a view key (`1` to `5`) closes it and switches.
-- An empty week renders 0, 0, 0 with a line instead of covers (node test only so far).
+- An empty week renders a line instead of covers (node test only so far). The in-progress figure counts library manga with unread chapters that were read in the last 30 days (`ReadingCard.js`), so a quiet week can still show a non-zero count. With covers shown, the three figures stack in one column.
 
 ## How to get to it (user POV)
 `c` on History (`3`), or `:` → "Reading card".

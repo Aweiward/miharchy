@@ -3,7 +3,7 @@
 A peek (`GLOSSARY.md`) is the window on Hyprland's special workspace `miharchy`, shown over the current workspace. The peek key (`SUPER + M`, Setup step "Peek key") runs `window/miharchy peek`: a window already on `special:miharchy` only toggles that workspace; a window on a normal workspace gets IPC `peek` and focus, and stays where it is; with no window the launcher starts one with `MIHARCHY_PEEK=1`, moves it to `special:miharchy` and shows it. Miharchy stores no peek state.
 
 ## Sub-features
-- The resume rule (`Main.qml` `peek()`): the head of Up next (core's `upNext.list`, rules in `docs/agents/window.md`) opens through `openChapter`, so the reader shows with Updates behind it (`root.view` is `"updates"`). A manga hidden on History counts as not started (`history.md`).
+- The resume rule (`Main.qml` `peek()`): the head of Up next (core's `upNext.list`, rules in `docs/agents/window.md`) opens through `openOn`, which leaves the view alone, so the reader shows over the view the window started on (`root.view` is `"library"` unless `MIHARCHY_OPEN_VIEW` is set; checked on 2026-12-21). A manga hidden on History counts as not started (`history.md`).
 - The next key (`SUPER + CTRL + M`, `window/miharchy peek-next`, IPC `peekNext`, cold start `MIHARCHY_PEEK=next`): always shows the peek and opens `UpNext.after`, the manga after the reader's in the order Up next had at the run's first press (`root.upNextOrder`, memory only), wrapping from the last to the head. With the reader closed it opens the second manga. Opening a chapter writes `lastReadAt` and moves that manga to the head of a fresh Up next, which is why the window holds the order.
 - No target: the Library opens with its search field. A failed reply shows as the Library error.
 - Catch-up (`GLOSSARY.md`, Settings row `catchUp`): after that many chapters of one manga read on past, the reader stops on the transition page with "Caught up on N chapters" and the next manga in Up next (`reader.upNext`: the manga the next key would open, `UpNext.after` over `root.upNextOrder`). A turn on stays; `c` reads on and lifts the stop for this reader; `n` runs the next key (`peek(true)`). Every peek open, the next key included, starts the count again. A reader opened any other way (`MIHARCHY_OPEN_CHAPTER`, Updates, History, Library) never stops. Rules in `docs/agents/window.md`.
@@ -25,7 +25,7 @@ MIHARCHY_PEEK=1 .claude/skills/verify-miharchy/scripts/drive.sh steps.js 40
   [500, function() { root.run("window.quit") }]
 ]
 ```
-Proof: `peek` logs `["updates", true, [<the chapter>, 2]]`: the reader opened the head of Up next at its `lastPageRead`. With every chapter read, the same drive logs `root.view` `"library"` and `libraryView.editing` true.
+Proof: `peek` logs `["library", true, [<the chapter>, 2]]`: the reader opened the head of Up next at its `lastPageRead`. With every chapter read, the same drive logs `root.view` `"library"` and `libraryView.editing` true.
 
 Catch-up: the core seed with two library manga, pick a manga with 3 chapters as the head (`lastPageRead: 1` on its first chapter puts it in tier 1 of the rules, partly read), mark the first chapter of the other manga read, and set `miharchy.catchUp` to "2". `End` is not a driver key; `root.run("reader.last")` then `key(" ")` reads a chapter to its end and onto the transition page, and `key(" ")` again reads on. Give each chapter about 7 s to load. Reset the chapters with `core.sh api chapter.update '{"ids":[...],"isRead":false,"lastPageRead":0}'` between drives.
 ```js
