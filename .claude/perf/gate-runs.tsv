@@ -56,3 +56,4 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-21T17:39:28Z	tzf-ng	f52994a	2a490c98d7d6	a016952badc4	fail	10 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
 2026-12-21T20:23:57Z	cpf-ng	a80a126	c1b14bce3e02	701f626cee42	fail	15 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
 2026-12-21T22:03:40Z	cp2-ng	0da5e66	7e55bb4759dd	701f626cee42	fail	11 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w,strip-2000
+2026-12-22T11:36:09Z	rdp-base-ng	24a453e	7e55bb4759dd	701f626cee42	fail	11 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w,transition-2000n
