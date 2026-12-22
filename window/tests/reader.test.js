@@ -510,7 +510,8 @@ test("the settings panel shows the manga's reading mode first, then the reader's
   const S = require("./load")("Settings.js");
   const values = Object.assign({}, S.initial().values, { pageFit: "width", skipRead: true });
   const rows = R.panelRows(loaded(12, 4, {}, "paged-ltr"), values);
-  assert.deepEqual(rows[0], { key: "readingMode", label: "Reading mode", text: "left to right", manga: true });
+  assert.deepEqual([rows[0].key, rows[0].text, rows[0].manga, rows[0].value], ["readingMode", "left to right", true, "paged-ltr"]);
+  assert.deepEqual(rows[0].options.map((o) => o.value), [""].concat(R.MODES), "Default first, then every mode");
   assert.deepEqual(rows.slice(1).map((r) => r.key), R.PANEL_KEYS);
   assert.ok(rows.slice(1).every((r) => !r.manga), "every other row applies to every manga");
   assert.equal(rows.find((r) => r.key === "pageFit").text, "Fit width");
@@ -713,8 +714,8 @@ test("a page not shown decodes as it would show alone, box and all, so it shows 
   const r = loaded(12, 4, {}, "paged-ltr");
   const layout = { sizes: sized(r, []), crops: scanned(r, tenth) };
   const shown = R.spread(Object.assign({}, r, { page: 3 }), layout, "screen", square, 1).items[0];
-  const { width, height, sourceWidth, sourceHeight, clip } = shown;
-  assert.deepEqual(R.alone(r, 3, layout, "screen", square, 1), { width, height, sourceWidth, sourceHeight, clip });
+  const { width, height, sourceWidth, sourceHeight, clip, turn } = shown;
+  assert.deepEqual(R.alone(r, 3, layout, "screen", square, 1), { width, height, sourceWidth, sourceHeight, clip, turn });
 });
 
 test("the webtoon strip crops the left and right of each page at the strip's width", () => {
@@ -904,9 +905,10 @@ test("the cover saves beside the pages, to Save pages to, and copies as an image
 test("the look draws nothing by default, and each row turns on its part (#441)", () => {
   const S = require("./load")("Settings.js");
   const values = S.initial().values;
-  assert.deepEqual(R.look(values), { dim: 0, tint: "", grayscale: false, invert: false, vibrance: 0, sharpen: 0 }, "all off: no overlay, no layer");
+  const off = { dim: 0, tint: "", grayscale: false, invert: false, vibrance: 0, sharpen: 0, gain: 1, rgba: [0, 0, 0, 0], mode: 0, sat: 1, shader: false };
+  assert.deepEqual(R.look(values), off, "all off: no overlay, no layer");
   const on = Object.assign({}, values, { readerDim: "40", tintColor: "#FF9800", tintAlpha: "30", grayscale: true, invertColors: true });
-  assert.deepEqual(R.look(on), { dim: 0.4, tint: "#4dff9800", grayscale: true, invert: true, vibrance: 0, sharpen: 0 }, "Qt's #AARRGGBB, 30% is 0x4d");
+  assert.deepEqual(R.look(on), { dim: 0.4, tint: "#4dff9800", grayscale: true, invert: true, vibrance: 0, sharpen: 0, gain: 0.6, rgba: [1, 152 / 255, 0, 77 / 255], mode: 1, sat: 0, shader: true }, "Qt's #AARRGGBB, 30% is 0x4d");
   assert.equal(R.look(Object.assign({}, values, { tintColor: "#2962ff", tintAlpha: "80" })).tint, "#cc2962ff");
   for (const key of ["readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors"]) {
     assert.ok(R.PANEL_KEYS.includes(key), key + " is in the reader's settings panel");
@@ -925,8 +927,8 @@ test("vibrance, sharpen and the smart background are off by default and clamp (r
 });
 
 test("the look clamps what it cannot draw: no full black, no tint without a color or a strength", () => {
-  assert.equal(R.look({ readerDim: "100" }).dim, 0.9, "the page never goes fully black");
-  assert.equal(R.look({ readerDim: "-20" }).dim, 0);
+  assert.equal(R.look({ readerDim: "100" }).dim, 0.75, "Mihon's brightness stops at -75%");
+  assert.deepEqual([R.look({ readerDim: "-20" }).dim, R.look({ readerDim: "-20" }).gain, R.look({ readerDim: "-500" }).gain], [0, 1.2, 2], "below 0 brightens, to +100%");
   assert.equal(R.look({ readerDim: "dark" }).dim, 0);
   assert.equal(R.look({ tintColor: "off", tintAlpha: "50" }).tint, "");
   assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "0" }).tint, "");
@@ -1281,6 +1283,97 @@ test("D: a failed scan gives no pick, so the theme shows", () => {
   assert.equal(R.pickOf({ width: 5 }, { background: "#abc", sideBackground: "#def" }, "sideBackground", false), "#def", "a native scan has no color: the edge reads");
 });
 
+// Mihon's color filter, written from Skia's premultiplied blend formulas (what Android draws), not from the shader:
+// s: the filter premultiplied, d: an opaque page pixel. The result is what an opaque window then shows.
+const skia = {
+  default: (s, sa, d) => s + d * (1 - sa),
+  multiply: (s, sa, d) => s * d,
+  screen: (s, sa, d) => s + d - s * d,
+  overlay: (s, sa, d) => (2 * d <= 1 ? 2 * s * d : sa - 2 * (1 - d) * (sa - s)) + d * (1 - sa),
+  lighten: (s, sa, d) => s + d - Math.min(s, d * sa),
+  darken: (s, sa, d) => s + d - Math.max(s, d * sa),
+};
+
+test("every blend mode is Skia's, at every page value, color and strength", () => {
+  assert.deepEqual(Object.keys(skia), R.BLEND_MODES, "Mihon's order");
+  let checked = 0;
+  for (const mode of R.BLEND_MODES) for (const color of ["#000000", "#ff9800", "#2962ff", "#ffffff"]) for (const alpha of ["10", "60", "100"]) {
+    const look = R.look({ tintColor: color, tintAlpha: alpha, tintMode: mode });
+    const a = Math.round(Number(alpha) * 2.55) / 255;
+    for (let v = 0; v <= 255; v += 5) {
+      const got = R.lookColor([v / 255, v / 255, v / 255], look);
+      got.forEach((g, i) => {
+        const c = parseInt(color.substr(1 + 2 * i, 2), 16) / 255;
+        assert.ok(Math.abs(g - skia[mode](c * a, a, v / 255)) < 1.5 / 255, [mode, color, alpha, v, i, g].join(" "));
+        checked++;
+      });
+    }
+  }
+  assert.equal(checked, 6 * 4 * 3 * 52 * 3);
+});
+
+test("brightness below 0 is Mihon's black overlay, above 0 a gain that keeps black black", () => {
+  assert.deepEqual(R.lookColor([0, 0.5, 1], R.look({ readerDim: "50" })), [0, 0.25, 0.5]);
+  assert.deepEqual(R.lookColor([0, 0.25, 0.8], R.look({ readerDim: "-100" })), [0, 0.5, 1]);
+});
+
+test("only a pass that two Rectangles cannot draw asks for the shader", () => {
+  const needs = (v) => R.look(v).shader;
+  assert.equal(needs({ readerDim: "50", tintColor: "#ff0000", tintAlpha: "30", tintMode: "default" }), false);
+  for (const v of [{ grayscale: true }, { invertColors: true }, { vibrance: "10" }, { readerDim: "-10" }, { tintColor: "#ff0000", tintAlpha: "30", tintMode: "screen" }]) assert.equal(needs(v), true, JSON.stringify(v));
+  assert.equal(needs({ tintColor: "off", tintMode: "multiply" }), false, "a blend mode with no filter draws nothing");
+  assert.deepEqual(R.look({ tintColor: "custom", tintRed: "255", tintGreen: "128", tintBlue: "0", tintAlpha: "100" }).rgba, [1, 128 / 255, 0, 1]);
+});
+
+test("invert split order swaps which half reads first, in both directions", () => {
+  for (const [mode, plain] of [["paged-rtl", 0.5], ["paged-ltr", 0]]) {
+    let r = loaded(12, 4, { lastPageRead: 2 }, mode);
+    const layout = { split: true, sizes: sized(r, [2]) };
+    const x = (l, half) => R.spread(Object.assign({}, r, { half }), l, "screen", square, 1).items[0].part.x;
+    assert.deepEqual([x(layout, 0), x(layout, 1)], [plain, 0.5 - plain], mode);
+    const inverted = Object.assign({ splitInvert: true }, layout);
+    assert.deepEqual([x(inverted, 0), x(inverted, 1)], [0.5 - plain, plain], mode + " inverted");
+  }
+});
+
+test("rotate wide pages to fit turns a wide page alone, whole, and fits it sideways", () => {
+  const r = loaded(12, 4, { lastPageRead: 2 }, "paged-ltr");
+  const layout = { split: true, rotate: 90, sizes: sized(r, [2]) };
+  assert.equal(R.partsAt(r, 2, layout), 1, "rotate wins over split");
+  const it = R.spread(r, layout, "screen", { width: 500, height: 1000 }, 1).items[0];
+  const s = layout.sizes[r.pages[2]];
+  assert.equal(it.turn, 90);
+  assert.ok(Math.abs(it.width / it.height - s.height / s.width) < 1e-9, "shown tall: " + it.width + "x" + it.height);
+  assert.ok(it.width <= 500 && it.height <= 1000);
+  assert.ok(it.sourceHeight === 0 ? it.sourceWidth >= it.height - 1 : it.sourceHeight >= it.width - 1, "decoded for the size it shows");
+  assert.equal(R.spread(Object.assign({}, r, { page: 1 }), layout, "screen", square, 1).items[0].turn, 0, "a tall page stays");
+  assert.equal(R.turnAt(r, 2, Object.assign({ dual: true }, layout)), 0, "spreads show pages as they are");
+  assert.deepEqual([R.turnOf({}), R.turnOf({ rotateWide: true }), R.turnOf({ rotateWide: true, rotateWideInvert: true })], [0, 90, -90]);
+});
+
+test("the strip's wide pages: rotate wins, invert flips, and the shape follows", () => {
+  assert.equal(R.stripWide({}), "");
+  assert.equal(R.stripWide({ dualPageSplitWebtoon: true }), "splitRight");
+  assert.equal(R.stripWide({ dualPageSplitWebtoon: true, dualPageInvertWebtoon: true }), "splitLeft");
+  assert.equal(R.stripWide({ dualPageSplitWebtoon: true, rotateWideWebtoon: true }), "rotate");
+  assert.equal(R.stripWide({ rotateWideWebtoon: true, rotateWideInvertWebtoon: true }), "rotateBack");
+  const wide = { width: 1001, height: 700 }, tall = { width: 700, height: 1001 };
+  assert.deepEqual(R.stripShape(wide, "rotate"), { width: 700, height: 1001 });
+  assert.deepEqual(R.stripShape(wide, "splitLeft"), { width: 500, height: 1400 });
+  assert.equal(R.stripShape(wide, ""), wide);
+  assert.equal(R.stripShape(tall, "splitRight"), tall);
+});
+
+test("Default clears the manga's own reading mode, and it reads as the fallback again (A77)", () => {
+  let r = R.open(5, chapters, 12, "paged-ltr", false, "", false, "paged-ltr", "webtoon");
+  r = R.reduce(r, { type: "mode", own: "" });
+  assert.deepEqual([r.own, r.mode], ["", "webtoon"]);
+  assert.equal(R.modePayload(r).body.metas[0].value, "");
+  assert.equal(R.panelRows(r, require("./load")("Settings.js").initial().values)[0].text, "Default (webtoon)");
+  r = R.reduce(r, { type: "mode" });
+  assert.deepEqual([r.own, r.mode], ["continuous-vertical", "continuous-vertical"], "m cycles from what shows and saves it");
+});
+
 test("a vertical drag shows the neighbor page stacked past the content's edge, the page shown first", () => {
   const r = loaded(12, 4, { lastPageRead: 1 }, "paged-vertical");
   const layout = { sizes: sized(r, []) };
@@ -1292,5 +1385,5 @@ test("a vertical drag shows the neighbor page stacked past the content's edge, t
   assert.deepEqual(above.items.map((i) => i.page), [1, 0]);
   assert.equal(above.items[1].y, -above.items[1].height, "above it");
   assert.equal(below.height, at(0).height, "the content does not grow: the neighbor shows only mid-drag");
-  assert.equal(R.spread(Object.assign({}, r, { mode: "paged-ltr" }), Object.assign({ peek: 1 }, layout), "screen", { width: 800, height: 1000 }, 1).items.length, 1, "vertical only");
+  assert.equal(R.spread(Object.assign({}, r, { mode: "paged-ltr" }), Object.assign({ peek: 1 }, layout), "screen", square, 1).items.length, 1, "vertical only");
 });

@@ -39,6 +39,11 @@ var TAP_INVERT = [
   { value: "both", label: "Both" }
 ]
 
+// A color channel's steps, 0 to 255.
+function channelSteps() {
+  return ["0", "32", "64", "96", "128", "160", "192", "224", "255"].map(function(v) { return { value: v, label: v } })
+}
+
 var UNSORTED = [
   // Mihon's More screen toggles, also in the palette. The status bar and
   // the reader show them while on (modes()).
@@ -80,6 +85,16 @@ var UNSORTED = [
   // Mihon's split double pages: a wide page reads as two, one half at a
   // time, outside spreads.
   { key: "dualPageSplit", label: "Split wide pages", type: "bool", default: false, store: "meta" },
+  // Mihon's wide-page rows, one set for the paged modes and one for the
+  // strip. Invert swaps which half comes first; rotate wins over split.
+  { key: "dualPageInvert", label: "Invert split page order", type: "bool", default: false, store: "meta" },
+  { key: "rotateWide", label: "Rotate wide pages to fit", type: "bool", default: false, store: "meta" },
+  { key: "rotateWideInvert", label: "Flip rotated pages", type: "bool", default: false, store: "meta" },
+  { key: "dualPageSplitWebtoon", label: "Split wide pages (webtoon)", type: "bool", default: false, store: "meta" },
+  { key: "dualPageInvertWebtoon", label: "Invert split order (webtoon)", type: "bool", default: false, store: "meta" },
+  { key: "rotateWideWebtoon", label: "Rotate wide pages (webtoon)", type: "bool", default: false, store: "meta" },
+  { key: "rotateWideInvertWebtoon", label: "Flip rotated pages (webtoon)", type: "bool", default: false, store: "meta" },
+  { key: "showPageNumber", label: "Show page number", type: "bool", default: true, store: "meta" },
   // Mihon's split tall images (#447): a very tall page reads as several
   // parts, one at a time, in the paged modes outside spreads.
   { key: "splitTallImages", label: "Split tall images", type: "bool", default: false, store: "meta" },
@@ -112,30 +127,46 @@ var UNSORTED = [
       { value: "white", label: "White" }
     ]
   },
-  // Mihon's dimming (custom brightness below 0), color filter, grayscale
-  // and inverted colors (#441), every mode. Reader.look reads them; S and Y
-  // still take the page's own file.
+  // Mihon's custom brightness (-75% to +100%), color filter, grayscale and
+  // inverted colors (#441), every mode. Reader.look reads them; S and Y still
+  // take the page's own file. readerDim's value is the dimming, so below 0
+  // brightens; "80" was its top step before Mihon's -75%.
   {
-    key: "readerDim", label: "Dim pages", type: "choice", default: "0", store: "meta",
-    options: [{ value: "0", label: "Off" }].concat(["10", "20", "30", "40", "50", "60", "70", "80"].map(function(v) { return { value: v, label: v + "%" } }))
+    key: "readerDim", label: "Brightness", type: "choice", default: "0", store: "meta", legacy: { "80": "75" },
+    options: ["75", "70", "60", "50", "40", "30", "20", "10", "0", "-10", "-20", "-30", "-40", "-50", "-75", "-100"].map(function(v) { return { value: v, label: v === "0" ? "Off" : (v.charAt(0) === "-" ? "+" + v.slice(1) : "-" + v) + "%" } })
   },
-  // Mihon's color filter in its default blend: the color laid over the page
-  // at the strength below.
   {
-    key: "tintColor", label: "Color tint", type: "choice", default: "off", store: "meta",
+    key: "tintColor", label: "Color filter", type: "choice", default: "off", store: "meta",
     options: [
       { value: "off", label: "Off" },
       { value: "#ff9800", label: "Amber" },
       { value: "#704214", label: "Sepia" },
       { value: "#ff0000", label: "Red" },
       { value: "#00c853", label: "Green" },
-      { value: "#2962ff", label: "Blue" }
+      { value: "#2962ff", label: "Blue" },
+      { value: "custom", label: "Custom" }
+    ]
+  },
+  // Mihon's blend modes, in its order and by its names (Reader.BLEND_MODES).
+  {
+    key: "tintMode", label: "Filter blend mode", type: "choice", default: "default", store: "meta",
+    options: [
+      { value: "default", label: "Default" },
+      { value: "multiply", label: "Multiply" },
+      { value: "screen", label: "Screen" },
+      { value: "overlay", label: "Overlay" },
+      { value: "lighten", label: "Dodge / Lighten" },
+      { value: "darken", label: "Burn / Darken" }
     ]
   },
   {
-    key: "tintAlpha", label: "Color tint strength", type: "choice", default: "30", store: "meta",
-    options: ["10", "20", "30", "40", "50", "60", "70", "80"].map(function(v) { return { value: v, label: v + "%" } })
+    key: "tintAlpha", label: "Filter strength", type: "choice", default: "30", store: "meta",
+    options: ["10", "20", "30", "40", "50", "60", "70", "80", "90", "100"].map(function(v) { return { value: v, label: v + "%" } })
   },
+  // The Custom filter's color.
+  { key: "tintRed", label: "Custom filter red", type: "choice", default: "0", store: "meta", options: channelSteps() },
+  { key: "tintGreen", label: "Custom filter green", type: "choice", default: "0", store: "meta", options: channelSteps() },
+  { key: "tintBlue", label: "Custom filter blue", type: "choice", default: "0", store: "meta", options: channelSteps() },
   { key: "grayscale", label: "Grayscale", type: "bool", default: false, store: "meta" },
   { key: "invertColors", label: "Invert colors", type: "bool", default: false, store: "meta" },
   // Not in Mihon: a saturation boost, a sharpening pass, and the page's own
@@ -324,8 +355,8 @@ var UNSORTED = [
 var SECTIONS = [
   { title: "General", keys: ["downloadedOnly", "incognito", "coverAccent"] },
   { title: "Sources", keys: ["showNsfw", "flareSolverrEnabled", "flareSolverrUrl"] },
-  { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
-  { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
+  { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "dualPageInvert", "rotateWide", "rotateWideInvert", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "dualPageSplitWebtoon", "dualPageInvertWebtoon", "rotateWideWebtoon", "rotateWideInvertWebtoon", "showPageNumber", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
+  { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintMode", "tintAlpha", "tintRed", "tintGreen", "tintBlue", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
   { title: "Library & updates", keys: ["defaultCategory", "libraryCheck", "globalUpdateInterval", "excludeUnreadChapters", "excludeNotStarted", "excludeCompleted", "excludeOutsideReleasePeriod", "updateMangas", "refreshTracksOnUpdate"] },
   { title: "Notifications", keys: ["notifyNewChapters", "notifyExtensionUpdates", "notifyBackupFailed", "notifyUpdateFailures", "hideNotificationContent"] },
   { title: "Downloads & folders", keys: ["downloadsPath", "localSourcePath", "pageFolder", "autoDownloadNewChapters", "excludeEntryWithUnreadChapters", "autoDownloadIgnoreReUploads", "downloadAhead", "deleteAfterMarkRead", "deleteAfterRead", "deleteBookmarked"] },
@@ -423,7 +454,10 @@ function savePayload(row, value) {
 
 function fromMeta(row, text) {
   if (row.type === "bool") return text === "true"
-  if (row.type === "choice") return option(row, text) ? text : row.default
+  if (row.type === "choice") {
+    if (row.legacy && row.legacy[text]) return row.legacy[text]
+    return option(row, text) ? text : row.default
+  }
   return text
 }
 

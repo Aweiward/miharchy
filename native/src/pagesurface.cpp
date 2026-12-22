@@ -10,7 +10,7 @@
 #include <QPointer>
 #include <QQuickWindow>
 #include <QSGRendererInterface>
-#include <QSGSimpleTextureNode>
+#include <QTransform>
 #include <QUrl>
 #include <QVariantMap>
 #include <cmath>
@@ -206,6 +206,20 @@ QImage decodeJpeg(const QByteArray &b, const Want &w, int page, Scanned *sc, boo
 // refuses) through Qt's readers. *jpeg: turbojpeg decoded it. Null with *err on a bad file. Paged with Crop borders
 // or Auto levels on: *sc is the page's scan (made here if not done yet) and *baked the levels in the pixels.
 // live: the slot's flag; once false the decode stops at its next check and returns null.
+// A wide page in the strip as its pixels: turned a quarter, or cut in halves and stacked (Mihon's rotate and
+// splitAndMerge, the right half on top unless inverted).
+QImage reshape(const QImage &img, const QString &op) {
+    if (op.startsWith(QLatin1String("rotate"))) return img.transformed(QTransform().rotate(op == QLatin1String("rotate") ? 90 : -90));
+    const int half = img.width() / 2, px = img.depth() / 8;
+    QImage out = mapped(half, img.height() * 2, img.format());
+    const int left = op == QLatin1String("splitLeft") ? 0 : img.height(), right = img.height() - left;
+    for (int y = 0; y < img.height(); ++y) {
+        memcpy(out.scanLine(left + y), img.constScanLine(y), size_t(half) * px);
+        memcpy(out.scanLine(right + y), img.constScanLine(y) + size_t(half) * px, size_t(half) * px);
+    }
+    return out;
+}
+
 QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *natural, bool *jpeg, Lv *baked, QString *err, const std::atomic<bool> *live) {
     *jpeg = false;
     bool bad = false;
@@ -215,7 +229,7 @@ QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *
         if (live && !*live) return QImage();
         *baked = w.levelsFor(page, *sc, known);
         if (baked->black >= 0) bake(im, *baked);
-        return im;
+        return w.reshapes(*natural) ? reshape(im, w.wide) : im;
     };
     if (b.size() > 2 && uchar(b[0]) == 0xFF && uchar(b[1]) == 0xD8) {
         bool refused = false;
@@ -253,19 +267,35 @@ QVector<int> order(int c, int n) {   // the current page, then three forward to 
 }
 }   // namespace
 
+QSize Want::shaped(QSize raw, QSize natural) const {
+    if (!reshapes(natural)) return raw;
+    return wide.startsWith(QLatin1String("rotate")) ? raw.transposed() : QSize(raw.width() / 2, raw.height() * 2);
+}
+
 QSizeF Want::alone(QSizeF size) const {
+    if (turn && !webtoon && size.width() > size.height()) {   // fit sideways, then back to the page's own shape
+        Want upright = *this;
+        upright.turn = 0;
+        return upright.alone(size.transposed()).transposed();
+    }
     const double bw = boxW / size.width(), bh = boxH / size.height();
     const double s = (fit == QLatin1String("width") ? bw : fit == QLatin1String("height") ? bh : fit == QLatin1String("original") ? 1.0 : std::min(bw, bh)) * zoom * dpr;
     return size * s;
 }
 
 QSizeF Want::drawn(int page, QSize nat) const {
-    if (webtoon) { const double dw = strip * dpr; return {dw, dw * nat.height() / nat.width()}; }
+    if (webtoon) {
+        const double dw = strip * dpr;
+        // A wide page reshaped: its turned height, or each half, fills the strip.
+        const double k = !reshapes(nat) ? dw / nat.width() : dw / (wide.startsWith(QLatin1String("rotate")) ? nat.height() : nat.width() / 2.0);
+        return {nat.width() * k, nat.height() * k};
+    }
     const auto it = need.constFind(page);
     return it != need.cend() ? *it : alone(QSizeF(nat));
 }
 
 QSizeF Want::drawnFor(int page, QSize nat, const Scanned &sc, bool known) const {
+    if (reshapes(nat)) return drawn(page, nat);   // no crop on a reshaped page
     if (webtoon) {   // the whole page as wide as its crop fills the strip
         const double dw = strip * dpr / (crop && sc.done && !sc.strip.isNull() ? sc.strip.width() : 1.0);
         return {dw, dw * nat.height() / nat.width()};
@@ -291,23 +321,23 @@ QString NativeInfo::runtimeQt() const { return QString::fromLatin1(qVersion()); 
 struct Root : QSGNode {
     explicit Root(std::shared_ptr<RenderSide> r) : render(std::move(r)) {}
     std::shared_ptr<RenderSide> render;
-    std::unordered_map<quint64, QSGSimpleTextureNode *> nodes;   // every tile's node, attached or not
-    std::vector<QSGSimpleTextureNode *> spare;                    // evicted nodes keep their GPU texture for the next page of that size
+    std::unordered_map<quint64, TileNode *> nodes;   // every tile's node, attached or not
+    std::vector<TileNode *> spare;                    // evicted nodes keep their GPU texture for the next page of that size
     // The pages share one size, so an eviction's texture takes the next upload as it is: no allocation, no freed VRAM
     // sitting in the driver's buffer cache.
-    QSGSimpleTextureNode *take(QQuickWindow *w, QRhi *rhi, QSize s, bool alpha) {
+    TileNode *take(QQuickWindow *w, QRhi *rhi, QSize s, bool alpha) {
         for (size_t i = 0; i < spare.size(); ++i)
             if (spare[i]->texture()->textureSize() == s && spare[i]->texture()->hasAlphaChannel() == alpha) { auto *n = spare[i]; spare.erase(spare.begin() + i); return n; }
         QRhiTexture *rt = rhi->newTexture(QRhiTexture::RGBA8, s);
         if (!rt->create()) { delete rt; return nullptr; }
-        auto *n = new QSGSimpleTextureNode;
+        auto *n = new TileNode;
         n->setFlag(QSGNode::OwnedByParent, false);
         n->setTexture(w->createTextureFromRhiTexture(rt, QQuickWindow::CreateTextureOptions(alpha ? QQuickWindow::TextureHasAlphaChannel : QQuickWindow::TextureIsOpaque) | QQuickWindow::TextureOwnsGLTexture));
         n->setOwnsTexture(true);
         n->setFiltering(QSGTexture::Linear);
         return n;
     }
-    void give(QSGSimpleTextureNode *n, bool keep) {
+    void give(TileNode *n, bool keep) {
         if (n->parent()) removeChildNode(n);
         if (!keep) { delete n; return; }
         spare.push_back(n);
@@ -415,9 +445,10 @@ void PageSurface::refreshWant() {
     w.strip = stripW(); w.webtoon = m_webtoon;
     if (m_layout.isEmpty()) { w.boxW = width(); w.boxH = height(); }
     else { w.fit = m_fit; w.boxW = m_boxW; w.boxH = m_boxH; w.zoom = m_zoom; }
-    w.crop = m_crop; w.levels = m_levels;
+    w.crop = m_crop; w.levels = m_levels; w.turn = m_turn; w.wide = m_wide;
     for (const Placed &p : std::as_const(m_layout)) {
-        if (p.part.width() > 0 && p.part.height() > 0) w.need.insert(p.page, QSizeF(p.rect.width() / p.part.width() * w.dpr, p.rect.height() / p.part.height() * w.dpr));
+        const QSizeF box = p.turn ? p.rect.size().transposed() : p.rect.size();
+        if (p.part.width() > 0 && p.part.height() > 0) w.need.insert(p.page, QSizeF(box.width() / p.part.width() * w.dpr, box.height() / p.part.height() * w.dpr));
         w.lv.insert(p.page, p.levels);
     }
     QMutexLocker l(&m_wantMu);
@@ -503,6 +534,7 @@ void PageSurface::setLayout(const QVariantList &items, const QString &fit, qreal
         p.rect = QRectF(m.value(QStringLiteral("x")).toDouble(), m.value(QStringLiteral("y")).toDouble(), m.value(QStringLiteral("width")).toDouble(), m.value(QStringLiteral("height")).toDouble());
         const QVariantMap part = m.value(QStringLiteral("part")).toMap();
         if (!part.isEmpty()) p.part = QRectF(part.value(QStringLiteral("x")).toDouble(), part.value(QStringLiteral("y")).toDouble(), part.value(QStringLiteral("width")).toDouble(), part.value(QStringLiteral("height")).toDouble());
+        p.turn = m.value(QStringLiteral("turn")).toInt();
         const QVariantMap lv = m.value(QStringLiteral("levels")).toMap();
         if (!lv.isEmpty()) p.levels = Lv{lv.value(QStringLiteral("black")).toInt(), lv.value(QStringLiteral("white")).toInt()};
         next.append(p);
@@ -614,6 +646,8 @@ qreal PageSurface::pageH(int i) const {
 
 QRectF PageSurface::partOf(int i) const {
     const Scanned &sc = m_slots[i].scan;
+    const QSize n = m_slots[i].natural;
+    if (!m_wide.isEmpty() && n.width() > n.height()) return QRectF(0, 0, 1, 1);   // a reshaped page is not cropped
     return m_crop && sc.done && !sc.strip.isNull() ? sc.strip : QRectF(0, 0, 1, 1);
 }
 
@@ -665,7 +699,7 @@ static bool stale(const Slot &s, const Want &w, int page) {
     const QSize f = fitFor(w, page, s.natural, s.jpeg, s.scan), d = s.decoded;
     if ((w.crop || w.levels) && !s.scan.done) return true;
     if (w.levelsFor(page, s.scan, true) != s.baked) return true;
-    if (w.webtoon) return d != f;
+    if (w.webtoon) return d != w.shaped(f, s.natural);
     return d.width() < f.width() - 1 || d.height() < f.height() - 1 || qint64(d.width()) * d.height() * 4 > qint64(f.width()) * f.height() * 9;
 }
 
@@ -877,6 +911,25 @@ void PageSurface::take(Slot &s, const QImage &img) {
     }
 }
 
+void PageSurface::setLookMap(const QVariantMap &m) {
+    if (m == m_lookMap) return;
+    m_lookMap = m;
+    const auto f = [&m](const char *k, double d) { return float(m.value(QLatin1String(k), d).toDouble()); };
+    Look l = m_lookNow;
+    l.on = !m.isEmpty();
+    l.sat = f("sat", 1); l.invert = f("invert", 0); l.gain = f("gain", 1);
+    l.r = f("r", 0); l.g = f("g", 0); l.b = f("b", 0); l.a = f("a", 0); l.mode = f("mode", 0);
+    m_lookNow = l;
+    emit lookChanged();
+    update();   // drawing only: nothing decodes again
+}
+
+void PageSurface::setShaders(const QVariantList &urls) {
+    m_shaders = urls;
+    if (urls.size() == 2) { m_lookNow.vert = urls.at(0).toUrl().toLocalFile(); m_lookNow.frag = urls.at(1).toUrl().toLocalFile(); }
+    emit lookChanged();
+}
+
 void PageSurface::look() {
     emit lookChanged();
     if (!m_open) return;
@@ -1002,21 +1055,22 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     for (const Create &c : std::as_const(m_create)) {
         if (dropped.contains(c.id)) continue;   // made and evicted before this sync
         const bool alpha = c.img.format() == QImage::Format_RGBA8888_Premultiplied;
-        QSGSimpleTextureNode *n = rhi ? root->take(window(), rhi, c.img.size(), alpha) : nullptr;
+        TileNode *n = rhi ? root->take(window(), rhi, c.img.size(), alpha) : nullptr;
         if (!n) {   // no QRhi (software adaptation): Qt makes and uploads the texture itself
-            n = new QSGSimpleTextureNode;
+            n = new TileNode;
             n->setFlag(QSGNode::OwnedByParent, false);
             n->setTexture(window()->createTextureFromImage(c.img, alpha ? QQuickWindow::CreateTextureOptions() : QQuickWindow::TextureIsOpaque));
             n->setOwnsTexture(true);
             n->setFiltering(QSGTexture::Linear);
         }
         n->setSourceRect(0, c.pad, c.img.width(), c.rows);   // pixels; the padding rows stay out of the picture
+        n->at = QRectF();   // a reused node's geometry is written again
         root->nodes[c.id] = n;
         m_render->commit.append({c.id, c.img, rhi ? n->texture()->rhiTexture() : nullptr});
     }
     m_create.clear();
 
-    struct Show { quint64 id; QRectF rect, src; };   // src: texture pixels; null keeps the node's own
+    struct Show { quint64 id; QRectF rect, src; int turn; };   // src: texture pixels; null keeps the node's own
     QVector<Show> show;
     if (!m_webtoon) {
         // Only the pages laid out: one still loading or failed shows nothing, never the page before it.
@@ -1024,7 +1078,7 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         for (const Placed &p : placed()) {
             if (!pageShown(p.page)) { all = false; continue; }
             const Tile &t = m_slots[p.page].tiles[0];
-            show.append({t.id, p.rect, QRectF(p.part.x() * t.texW, p.part.y() * t.texH, p.part.width() * t.texW, p.part.height() * t.texH)});
+            show.append({t.id, p.rect, QRectF(p.part.x() * t.texW, p.part.y() * t.texH, p.part.width() * t.texW, p.part.height() * t.texH), p.turn});
         }
         if (all) m_render->waiting = false;
     } else {
@@ -1035,7 +1089,7 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
             for (const Tile &t : s.tiles) {
                 const QRectF at = tileAt(i, t).translated(0, -m_scrollY);
                 if (at.top() < height() && at.bottom() > 0 && tileUp(t))
-                    show.append({t.id, at, QRectF(p.x() * t.texW, t.pad, p.width() * t.texW, t.rows)});
+                    show.append({t.id, at, QRectF(p.x() * t.texW, t.pad, p.width() * t.texW, t.rows), 0});
             }
         }
     }
@@ -1046,8 +1100,8 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         auto it = root->nodes.find(s.id);
         if (it == root->nodes.end()) continue;
         if (!it->second->parent()) root->appendChildNode(it->second);
-        it->second->setRect(s.rect);
-        if (!s.src.isNull()) it->second->setSourceRect(s.src);
+        it->second->place(s.rect, s.src, s.turn);
+        it->second->setLook(rhi && !m_lookNow.vert.isEmpty() ? m_lookNow : Look{});   // no QRhi: no materials of our own
     }
     return root;
 }

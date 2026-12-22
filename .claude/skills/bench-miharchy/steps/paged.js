@@ -30,6 +30,7 @@
         var st = root.settingsState
         root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { cropBordersPaged: false, autoLevels: false }) })
       }
+      B.applyLook()
       B.open(mode, function(openMs) {
         B.result("open", { mode: mode, ms: openMs, surface: B.surface() ? 1 : 0 })
         var paced = [], burst = [], sweep = [], jank = { paced: [], burst: [], sweep: [] }, steps = [phase("settle"), function(next) { B.later(1500, next) }, phase("paced")]

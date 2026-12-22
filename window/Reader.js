@@ -140,9 +140,11 @@ function onward(r, delta) {
 // to trackers and deletes nothing after reading.
 // mangaTitle names the folder a saved page goes to.
 // peek: a peek opened the chapter, so Catch-up applies (stops()).
-function open(mangaId, chapters, chapterId, readingMode, incognito, mangaTitle, peek) {
+// own: the manga's saved choice, "" for Default; fallback: what Default
+// reads as.
+function open(mangaId, chapters, chapterId, readingMode, incognito, mangaTitle, peek, own, fallback) {
   var l = relist(chapters, chapterId)
-  return at({ mangaId: mangaId, chapters: l.chapters, mode: readingMode, incognito: incognito === true, mangaTitle: mangaTitle || "", peek: peek === true, finished: 0, lifted: false }, l.index, false)
+  return at({ mangaId: mangaId, chapters: l.chapters, mode: readingMode, own: own === undefined ? readingMode : own, fallback: fallback || readingMode, incognito: incognito === true, mangaTitle: mangaTitle || "", peek: peek === true, finished: 0, lifted: false }, l.index, false)
 }
 
 // Saving and copying the page shown (Mihon's page actions). The page's
@@ -315,6 +317,7 @@ var PART = 2
 function partsAt(r, page, layout) {
   var s = layout && !layout.dual && layout.sizes && layout.sizes[r.pages[page]]
   if (!s || !(s.width > 0 && s.height > 0)) return 1
+  if (layout.rotate && s.width > s.height) return 1
   if (layout.split && s.width > s.height) return 2
   return layout.splitTall && s.height > s.width * TALL ? Math.ceil(s.height / s.width / PART) : 1
 }
@@ -375,16 +378,18 @@ function levelsAt(r, page, layout, half) {
 // -> { width, height, sourceWidth, sourceHeight: the whole page's decode
 // size, as fit() gives it; clip: the region in the decoded page's pixels,
 // as Image.sourceClipRect takes them, or null }. So only the region
-// decodes, at the size it shows.
-function place(size, part, fitMode, box, zoom) {
+// decodes, at the size it shows. turn: 90 or -90 shows it sideways; width
+// and height are as shown, the source sizes and clip stay the page's own.
+function place(size, part, fitMode, box, zoom, turn) {
   var known = size.width > 0 && size.height > 0
   var p = known && part || { x: 0, y: 0, width: 1, height: 1 }
-  var f = fit(fitMode, { width: size.width * p.width, height: size.height * p.height }, box, zoom)
-  var sw = Math.round(f.sourceWidth / p.width)
-  var sh = Math.round(f.sourceHeight / p.height)
+  var w = size.width * p.width, h = size.height * p.height
+  var f = fit(fitMode, turn ? { width: h, height: w } : { width: w, height: h }, box, zoom)
+  var sw = Math.round((turn ? f.sourceHeight : f.sourceWidth) / p.width)
+  var sh = Math.round((turn ? f.sourceWidth : f.sourceHeight) / p.height)
   var whole = sw ? { width: sw, height: sw * size.height / size.width } : sh ? { width: sh * size.width / size.height, height: sh } : size
   var clip = known && part ? { x: Math.round(p.x * whole.width), y: Math.round(p.y * whole.height), width: Math.round(p.width * whole.width), height: Math.round(p.height * whole.height) } : null
-  return { width: f.width, height: f.height, sourceWidth: sw, sourceHeight: sh, clip: clip }
+  return { width: f.width, height: f.height, sourceWidth: sw, sourceHeight: sh, clip: clip, turn: turn || 0 }
 }
 
 // Whether url's page needs Crop borders' analysis: none yet, or a failed
@@ -431,10 +436,40 @@ function sizeOf(r, page, layout) {
   return (layout && layout.sizes && layout.sizes[r.pages[page]]) || { width: 0, height: 0 }
 }
 
+// How far the pager turns a wide page (Mihon's rotate wide pages to fit):
+// layout.rotate, 90 clockwise or -90, and only for a page shown alone, as a
+// spread shows its pages whole.
+function turnAt(r, page, layout) {
+  return layout && layout.rotate && !layout.dual && wide(r, page, layout) ? layout.rotate : 0
+}
+
+// The settings -> layout.rotate.
+function turnOf(values) {
+  return values.rotateWide !== true ? 0 : values.rotateWideInvert === true ? -90 : 90
+}
+
+// What a wide page does in the strip (Mihon's webtoon rotate and split), ""
+// for nothing: the native surface and wide.frag both take these names.
+// Rotate wins, as in Mihon. splitRight: the halves stacked, the right one on
+// top; invert puts the left one there.
+var WIDE_OPS = ["", "rotate", "rotateBack", "splitRight", "splitLeft"]
+
+function stripWide(values) {
+  if (values.rotateWideWebtoon === true) return values.rotateWideInvertWebtoon === true ? "rotateBack" : "rotate"
+  if (values.dualPageSplitWebtoon === true) return values.dualPageInvertWebtoon === true ? "splitLeft" : "splitRight"
+  return ""
+}
+
+// The shape a page of this size takes in the strip under op.
+function stripShape(size, op) {
+  if (!op || !(size.width > size.height)) return size
+  return op.indexOf("rotate") === 0 ? { width: size.height, height: size.width } : { width: Math.floor(size.width / 2), height: size.height * 2 }
+}
+
 // A page the pager holds but does not show, as it would show alone: it
 // decodes ahead at that size and box.
 function alone(r, page, layout, fitMode, view, zoom) {
-  return place(sizeOf(r, page, layout), region(r, page, layout), fitMode, view, zoom)
+  return place(sizeOf(r, page, layout), region(r, page, layout), fitMode, view, zoom, turnAt(r, page, layout))
 }
 
 // What the pager shows and where. sizes as in layout; fitMode, view and
@@ -453,10 +488,10 @@ function spread(r, layout, fitMode, view, zoom) {
   var rtl = r.mode === "paged-rtl"
   var items = []
   for (var i = 0; i < n; i++) {
-    var half = parts > 1 && !tall ? ((partOf(r, layout) === 0) === rtl ? 1 : 0) : undefined
+    var half = parts > 1 && !tall ? (((partOf(r, layout) === 0) === rtl) !== (layout.splitInvert === true) ? 1 : 0) : undefined
     var size = sizeOf(r, r.page + i, layout)
     var part = tall ? tallPart(r, r.page, layout, partOf(r, layout), parts) : region(r, r.page + i, layout, half)
-    var it = place(size, part, fitMode, box, zoom)
+    var it = place(size, part, fitMode, box, zoom, turnAt(r, r.page + i, layout))
     it.part = size.width > 0 && size.height > 0 ? part : null
     it.page = r.page + i
     it.levels = levelsAt(r, r.page + i, layout, half)
@@ -492,7 +527,7 @@ function spread(r, layout, fitMode, view, zoom) {
   var near = p !== r.page && p >= 0 && p <= last(r) ? sizeOf(r, p, layout) : null
   if (near && near.width > 0) {
     var cut = region(r, p, layout)
-    var next = place(near, cut, fitMode, box, zoom)
+    var next = place(near, cut, fitMode, box, zoom, turnAt(r, p, layout))
     next.part = cut
     next.page = p
     next.levels = levelsAt(r, p, layout)
@@ -519,7 +554,7 @@ function spread(r, layout, fitMode, view, zoom) {
 //   "chapter"      { delta } to the next or previous chapter, where it
 //                  was left (Mihon's chapter buttons)
 //   "goto"         { page } in the chapter, clamped; NaN goes nowhere
-//   "mode"         the next reading mode
+//   "mode"         the next reading mode; { own } picks one, "" for Default
 //   "saving"       savePayload() went out
 //   "save-failed"  { chapterId }
 //   "bookmarked"   { chapterId, bookmarked } the server stored it
@@ -577,7 +612,8 @@ function reduce(r, event) {
       var g = Math.max(0, Math.min(last(r), event.page))
       return copy(r, { page: g, half: 0, read: r.read || g === last(r), edge: "", transition: null })
     case "mode":
-      return copy(r, { mode: MODES[(MODES.indexOf(r.mode) + 1) % MODES.length] })
+      var own = event.own === undefined ? MODES[(MODES.indexOf(r.mode) + 1) % MODES.length] : event.own
+      return copy(r, { own: own, mode: own || r.fallback, half: 0 })
     case "saving":
       return copy(r, { saved: { page: r.page, read: r.read } })
     case "save-failed":
@@ -654,7 +690,7 @@ function bookmarkPayload(r) {
 }
 
 function modePayload(r) {
-  return { route: "meta.set", body: { metas: [{ scope: "manga", owner: r.mangaId, key: MODE_KEY, value: r.mode }] } }
+  return { route: "meta.set", body: { metas: [{ scope: "manga", owner: r.mangaId, key: MODE_KEY, value: r.own }] } }
 }
 
 // What a reader key does: { turn: delta } | { scroll: part of the view } |
@@ -851,7 +887,7 @@ function step(options, value, dir) {
 // The settings panel (s), Mihon's reader settings sheet: the manga's own
 // reading mode, then the Settings rows the reader reads, which apply to
 // every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "splitTallImages", "cropBordersPaged", "webtoonWidth", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "readerTheme", "readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "dualPageInvert", "rotateWide", "rotateWideInvert", "splitTallImages", "cropBordersPaged", "webtoonWidth", "dualPageSplitWebtoon", "dualPageInvertWebtoon", "rotateWideWebtoon", "rotateWideInvertWebtoon", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "showPageNumber", "readerTheme", "readerDim", "tintColor", "tintMode", "tintAlpha", "tintRed", "tintGreen", "tintBlue", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
 
 // The readerTheme setting -> the reader's background; themeColor for
 // "theme". Gray is Mihon's ReaderGrayBackgroundColor. picked: the page's
@@ -862,37 +898,78 @@ function background(readerTheme, themeColor, picked) {
   return { black: "#000000", gray: "#202125", white: "#ffffff" }[readerTheme] || themeColor
 }
 
-// The Settings values -> how the reader draws over its pages (#441):
-// { dim: black's opacity, 0 to 0.9; tint: "#AARRGGBB" for Qt, or "" for
-// none; grayscale, invert, vibrance: extra saturation, 0 to 1; sharpen: 0 to 1 }. All off is the default, and draws nothing.
+// Mihon's color filter blend modes, in its order (ReaderPreferences
+// .ColorFilterMode). look.frag takes the index + 1. Its Dodge / Lighten is
+// Lighten and its Burn / Darken is Darken.
+var BLEND_MODES = ["default", "multiply", "screen", "overlay", "lighten", "darken"]
+
+// The Settings values -> how the reader draws over its pages (#441).
+// dim: black's opacity; tint: "#AARRGGBB" for Qt, or "" for none (both are
+// what two Rectangles draw while shader is false). shader: a pixel pass is
+// needed (look.frag), with sat (1: as is, 0: gray), invert, gain (1 +
+// brightness), rgba (the filter, 0 to 1 each) and mode (0 none, else
+// BLEND_MODES from 1). All off is the default, and draws nothing.
 function look(values) {
   var part = function(v, max) { return Math.max(0, Math.min(max, Number(v) / 100 || 0)) }
+  // readerDim: Mihon's custom brightness with the sign turned: above 0 dims
+  // (to 75%), below 0 brightens (to 100%).
+  var bright = -Math.max(-1, Math.min(0.75, Number(values.readerDim) / 100 || 0)) || 0
   var alpha = Math.round(part(values.tintAlpha, 1) * 255)
-  var color = /^#[0-9a-f]{6}$/i.test(values.tintColor) ? values.tintColor.slice(1).toLowerCase() : ""
-  return {
-    dim: part(values.readerDim, 0.9),
-    tint: color && alpha ? "#" + (alpha < 16 ? "0" : "") + alpha.toString(16) + color : "",
+  var hex = function(v) { var n = Math.max(0, Math.min(255, Math.round(Number(v) || 0))); return (n < 16 ? "0" : "") + n.toString(16) }
+  var picked = values.tintColor === "custom" ? "#" + hex(values.tintRed) + hex(values.tintGreen) + hex(values.tintBlue) : values.tintColor
+  var color = /^#[0-9a-f]{6}$/i.test(picked) && alpha ? picked.slice(1).toLowerCase() : ""
+  var channel = function(i) { return color ? parseInt(color.substr(i, 2), 16) / 255 : 0 }
+  var out = {
+    dim: Math.max(0, -bright),
+    tint: color ? "#" + hex(alpha) + color : "",
     grayscale: values.grayscale === true,
     invert: values.invertColors === true,
     vibrance: part(values.vibrance, 1),
-    sharpen: part(values.sharpen, 1)
+    sharpen: part(values.sharpen, 1),
+    gain: 1 + bright,
+    rgba: [channel(0), channel(2), channel(4), color ? alpha / 255 : 0],
+    mode: color ? Math.max(0, BLEND_MODES.indexOf(values.tintMode)) + 1 : 0
   }
+  out.sat = out.grayscale ? 0 : 1 + out.vibrance
+  out.shader = out.sat !== 1 || out.invert || out.gain > 1 || out.mode > 1
+  return out
+}
+
+// A solid color under the look (the reader's background), as look.frag does
+// it to a pixel, without the saturation and invert: Mihon's two apply to its
+// viewer, not to the reader's background. rgb: [r, g, b], 0 to 1.
+function lookColor(rgb, look) {
+  return rgb.map(function(v, i) {
+    var d = Math.max(0, Math.min(1, v * look.gain))
+    var c = look.rgba[i], a = look.rgba[3]
+    if (look.mode === 0) return d
+    if (look.mode === 2) return d * c * a
+    var b = look.mode === 1 ? c
+      : look.mode === 3 ? d + c - d * c
+      : look.mode === 4 ? (d <= 0.5 + 1 / 1024 ? 2 * d * c : 1 - 2 * (1 - d) * (1 - c))
+      : look.mode === 5 ? Math.max(d, c)
+      : Math.min(d, c)
+    return d + (b - d) * a
+  })
 }
 
 function settingRow(key) {
   return Settings.ROWS.filter(function(row) { return row.key === key })[0]
 }
 
-var TAP_OPTION_KEYS = { tapZonesPaged: true, tapInvertPaged: true, tapZonesWebtoon: true, tapInvertWebtoon: true }
+// Rows the panel offers as one-click chips, not only Enter's cycle.
+var CHIP_KEYS = { readerDim: true, tintColor: true, tintMode: true, tintAlpha: true, tintRed: true, tintGreen: true, tintBlue: true, tapZonesPaged: true, tapInvertPaged: true, tapZonesWebtoon: true, tapInvertWebtoon: true }
 
 // values: the Settings values. -> [{ key, label, text, manga, options?, value? }],
 // manga true for the row stored in the manga's meta; options/value set on
-// tap-zone rows so the reader settings panel renders 1-click choices.
+// the rows the panel renders as 1-click choices.
 function panelRows(r, values) {
-  return [{ key: "readingMode", label: "Reading mode", text: MODE_LABELS[r.mode], manga: true }].concat(PANEL_KEYS.map(function(key) {
+  var modes = [{ value: "", label: "Default" }].concat(MODES.map(function(m) { return { value: m, label: MODE_LABELS[m] } }))
+  var reading = { key: "readingMode", label: "Reading mode", text: r.own ? MODE_LABELS[r.mode] : "Default (" + MODE_LABELS[r.mode] + ")", manga: true, options: modes, value: r.own }
+  return [reading].concat(PANEL_KEYS.map(function(key) {
     var row = settingRow(key)
     var entry = { key: key, label: row.label, text: Settings.display(row, values[key]), manga: false }
-    if (TAP_OPTION_KEYS[key]) {
+    if (CHIP_KEYS[key]) {
       entry.options = row.options
       entry.value = values[key]
     }
@@ -1022,6 +1099,13 @@ if (typeof module !== "undefined") {
     caughtUp: caughtUp,
     PANEL_KEYS: PANEL_KEYS,
     look: look,
+    lookColor: lookColor,
+    BLEND_MODES: BLEND_MODES,
+    turnOf: turnOf,
+    turnAt: turnAt,
+    WIDE_OPS: WIDE_OPS,
+    stripWide: stripWide,
+    stripShape: stripShape,
     place: place,
     alone: alone,
     scanDue: scanDue,

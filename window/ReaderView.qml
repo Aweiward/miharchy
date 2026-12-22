@@ -138,7 +138,8 @@ Rectangle {
   property var scans: ({})
   // Spreads, split pages, crops and levels, as the turn and the pager take
   // them.
-  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), shift: open && reader.shifted === true, split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, peek: swipePeek, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
+  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), shift: open && reader.shifted === true, split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, splitInvert: values.dualPageInvert === true, rotate: Reader.turnOf(values), peek: swipePeek, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
+  readonly property string stripWide: open ? Reader.stripWide(values) : ""
   // What the pager shows: Reader.spread(), null in the strip or while the
   // pages load.
   readonly property var shown: open && reader.state === "ok" && !inStrip ? Reader.spread(reader, layout, pageFit, { width: width, height: height }, zoom) : null
@@ -166,7 +167,7 @@ Rectangle {
   // A new page or half, its size known, a fit, a window size or spreads
   // turning on start the page over at its start; a zoom keeps the spot
   // (zoomTo).
-  readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual, layout.split, layout.splitTall].join() : ""
+  readonly property string placeKey: shown ? [reader.index, reader.page, reader.half, reader.pages[reader.page] in pageSizes, pageFit, width, height, layout.dual, layout.split, layout.splitTall, layout.rotate].join() : ""
   onPlaceKeyChanged: if (shown) {
     var seq = ++placeSeq
     Qt.callLater(function() { if (seq === view.placeSeq) pager.place() })
@@ -259,6 +260,15 @@ Rectangle {
     pageSurface.visible = Qt.binding(function() { return view.nativeChapter !== null })
     pageSurface.cropping = Qt.binding(function() { return view.cropping })
     pageSurface.leveling = Qt.binding(function() { return view.leveling })
+    // The color look runs as the surface's page material, look.frag as here;
+    // wide pages turn as it decodes them (the strip) or draws them (paged).
+    pageSurface.shaders = [Qt.resolvedUrl("look.vert.qsb"), Qt.resolvedUrl("look.frag.qsb")]
+    pageSurface.look = Qt.binding(function() {
+      var k = view.look
+      return k.shader ? { sat: k.sat, invert: k.invert ? 1 : 0, gain: k.gain, r: k.rgba[0], g: k.rgba[1], b: k.rgba[2], a: k.rgba[3], mode: k.mode } : {}
+    })
+    pageSurface.turn = Qt.binding(function() { return Reader.turnOf(view.values) })
+    pageSurface.wide = Qt.binding(function() { return Reader.stripWide(view.values) })
     pageSurface.pageSized.connect(function(page, w, h) { if (view.nativeOpen && page < view.reader.pages.length) view.sized(view.reader.pages[page], w, h) })
     // Its own scan of each page, made on the decode worker: the layout crops and levels from it as from the Canvas's.
     pageSurface.pageScanned.connect(function(page, scan) { if (view.nativeOpen && page < view.reader.pages.length) view.scanIn(view.reader.pages[page], scan) })
@@ -413,7 +423,14 @@ Rectangle {
   onRawPickChanged: pickedBackground = Reader.holdPick(pickedBackground, rawPick, false)
   // Opening or closing the reader holds nothing from the last one.
   onOpenChanged: pickedBackground = Reader.holdPick("", rawPick, true)
-  color: Reader.background(values.readerTheme, theme.background, pickedBackground)
+  color: look.shader ? filtered(Reader.background(values.readerTheme, theme.background, pickedBackground)) : Reader.background(values.readerTheme, theme.background, pickedBackground)
+
+  // A solid color as the look draws it (Reader.lookColor).
+  function filtered(c) {
+    var k = Qt.color(c)
+    var v = Reader.lookColor([k.r, k.g, k.b], look)
+    return Qt.rgba(v[0], v[1], v[2], k.a)
+  }
 
   // The chapter ids belong to the old server, so nothing saves.
   onConfigChanged: {
@@ -618,7 +635,8 @@ Rectangle {
     scrubPreview = -1
     hudEvent({ type: "open" })
     upNext = undefined
-    reader = Reader.open(manga.id, Chapters.readingOrder(chapters, defaults, chapterId, skip), chapterId, Reader.mode(manga, setting), values.incognito, manga.title, peek)
+    var own = Reader.MODES.indexOf(manga.readingMode) !== -1 ? manga.readingMode : ""
+    reader = Reader.open(manga.id, Chapters.readingOrder(chapters, defaults, chapterId, skip), chapterId, Reader.mode(manga, setting), values.incognito, manga.title, peek, own, Reader.mode({ longStrip: manga.longStrip }, setting))
     pageSizes = {}
     scans = {}
     aheadFor = -1
@@ -999,7 +1017,22 @@ Rectangle {
     else setting(row(p.key), Settings.activate(row(p.key), values[p.key]).save)
   }
 
+  // own: the manga's new choice, "" for Default; left out, the next mode (m).
+  function setMode(own) {
+    resetStripZoom()
+    verticalSlideAnim.stop()
+    pager.verticalSlideY = 0
+    reader = Reader.reduce(reader, { type: "mode", own: own })
+    saveMode()
+    layoutStrip()
+    showHud()
+  }
+
   function chooseValue(key, value) {
+    if (key === "readingMode") {
+      setMode(value)
+      return
+    }
     var r = row(key)
     if (r) setting(r, value)
   }
@@ -1126,13 +1159,7 @@ Rectangle {
         close()
         return
       case "reader.mode":
-        resetStripZoom()
-        verticalSlideAnim.stop()
-        pager.verticalSlideY = 0
-        reader = Reader.reduce(reader, { type: "mode" })
-        saveMode()
-        layoutStrip()
-        showHud()
+        setMode()
         return
       case "reader.nextChapter":
       case "reader.previousChapter":
@@ -1354,19 +1381,29 @@ Rectangle {
     onTriggered: view.exitNow()
   }
 
-  // The pages, paged or the strip, native or not. Grayscale and Invert
-  // colors (#441) draw them once more through MultiEffect, only while one is
-  // on: its shader draws (v - 0.5) * (1 + contrast) + 0.5, so -2 inverts,
-  // and saturation -1 is gray. Vibrance is a plain saturation boost on the
-  // same layer. Off, the layer and its texture do not exist.
+  // The color look's pixel pass (look.frag): grayscale, vibrance, invert,
+  // brighten and the blend modes (#441). What needs only the dim and the
+  // default tint draws as two Rectangles below instead.
+  Component {
+    id: lookEffect
+    ShaderEffect {
+      property real sat: view.look.sat
+      property real invert: view.look.invert ? 1 : 0
+      property real gain: view.look.gain
+      property vector4d tint: Qt.vector4d(view.look.rgba[0], view.look.rgba[1], view.look.rgba[2], view.look.rgba[3])
+      property real mode: view.look.mode
+      fragmentShader: "look.frag.qsb"
+    }
+  }
+
+  // The pages, paged or the strip. The native surface colors its own pages;
+  // the QML page view draws them once more through look.frag, only while the
+  // look needs it. Off, the layer and its texture do not exist.
   Item {
     id: pagesLayer
     anchors.fill: parent
-    layer.enabled: view.look.grayscale || view.look.invert || view.look.vibrance > 0
-    layer.effect: MultiEffect {
-      saturation: view.look.grayscale ? -1 : view.look.vibrance
-      contrast: view.look.invert ? -2 : 0
-    }
+    layer.enabled: view.look.shader && view.nativeChapter === null
+    layer.effect: lookEffect
 
     // The page shown, sized by the page fit. A page larger than the view
     // scrolls; a new page starts at its top, and on the side the reading
@@ -1440,8 +1477,12 @@ Rectangle {
               contrast: image.stretch ? image.stretch.contrast : 0
               brightness: image.stretch ? image.stretch.brightness : 0
             }
-            width: slot.size.width
-            height: slot.size.height
+            // Turned sideways (rotate wide pages), the image keeps its own
+            // shape and turns inside the slot's box.
+            anchors.centerIn: parent
+            rotation: slot.size.turn || 0
+            width: rotation ? slot.size.height : slot.size.width
+            height: rotation ? slot.size.width : slot.size.height
             // A clipped image's implicit size is its clip's.
             onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
             onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
@@ -1518,7 +1559,21 @@ Rectangle {
         }
         Component.onDestruction: if (nativeFor >= 0) view.pageSurface.placeStrip(nativeFor, index, 0, -1)
         // Crop borders in the strip: the left and right only.
-        readonly property var placed: Reader.place(view.pageSizes[modelData] || { width: 0, height: 0 }, view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
+        readonly property var natSize: view.pageSizes[modelData] || { width: 0, height: 0 }
+        // What happens to this page if it is wide (Reader.WIDE_OPS), "" else.
+        readonly property string wideOp: natSize.width > natSize.height ? view.stripWide : ""
+        readonly property var placed: Reader.place(Reader.stripShape(natSize, wideOp), wideOp === "" && view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
+        // The QML page view turns a wide page in a shader, over the image:
+        // the surface does it itself, on the decode worker.
+        Loader {
+          anchors.fill: parent
+          active: stripPage.wideOp !== "" && !view.nativeInStrip && stripPage.status === Image.Ready
+          sourceComponent: ShaderEffect {
+            property var source: stripPage
+            property real op: Reader.WIDE_OPS.indexOf(stripPage.wideOp)
+            fragmentShader: "wide.frag.qsb"
+          }
+        }
         readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
         onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
         onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
@@ -1533,12 +1588,15 @@ Rectangle {
         width: strip.width
         // A page still loading takes room, so the strip never asks for every
         // page at once. Drawn by the surface: as placed from core's size and the crop.
-        height: view.nativeInStrip ? placed.height : implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
+        height: view.nativeInStrip || wideOp !== "" ? placed.height : implicitWidth > 0 ? width * implicitHeight / implicitWidth : width * 1.4
         config: view.config
         url: view.nativeInStrip ? "" : modelData
         keepIdle: false
         hold: view.scanning && !(modelData in view.scans)
-        sourceSize.width: placed.sourceWidth
+        // A turned page decodes for the height it shows at, a split one for
+        // twice the width.
+        sourceSize.width: wideOp.indexOf("rotate") === 0 ? 0 : wideOp !== "" ? placed.sourceWidth * 2 : placed.sourceWidth
+        sourceSize.height: wideOp.indexOf("rotate") === 0 ? placed.sourceWidth : 0
         sourceClipRect: placed.clip ? Qt.rect(placed.clip.x, placed.clip.y, placed.clip.width, placed.clip.height) : Qt.rect(0, 0, 0, 0)
         fillMode: Image.PreserveAspectFit
         asynchronous: true
@@ -1572,6 +1630,8 @@ Rectangle {
 
     Rectangle {
       anchors.centerIn: parent
+      layer.enabled: view.look.shader
+      layer.effect: lookEffect
       width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 34)
       height: lines.implicitHeight + view.theme.fontSize * 3
       color: Qt.alpha(view.theme.panel, 1)
@@ -1639,20 +1699,21 @@ Rectangle {
     }
   }
 
-  // Color tint, then Dim pages, over the pages and the transition page, below
-  // the panel and the lines. A Rectangle takes no input, and an invisible one
-  // draws nothing.
+  // Dim, then the color filter in its default blend (Mihon's order), over the
+  // pages and the transition page, below the panel and the lines. A Rectangle
+  // takes no input, and an invisible one draws nothing. The pixel pass
+  // (look.shader) draws both itself.
   Rectangle {
     anchors.fill: parent
-    visible: view.look.tint !== ""
-    color: view.look.tint || "transparent"
+    visible: !view.look.shader && view.look.dim > 0
+    color: "black"
+    opacity: view.look.dim
   }
 
   Rectangle {
     anchors.fill: parent
-    visible: view.look.dim > 0
-    color: "black"
-    opacity: view.look.dim
+    visible: !view.look.shader && view.look.tint !== ""
+    color: view.look.tint || "transparent"
   }
 
   // The mouse runs the reader's own commands: a click the one its zone
@@ -2085,6 +2146,8 @@ Rectangle {
       Text {
         id: pageCountText
         textFormat: Text.PlainText
+        visible: view.values.showPageNumber !== false
+        width: visible ? implicitWidth : 0
         anchors.right: nextChBtn.left
         anchors.rightMargin: view.theme.fontSize * 0.8
         anchors.verticalCenter: parent.verticalCenter

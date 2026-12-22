@@ -5,6 +5,7 @@
   return [[0, function() {
     B.hook()
     B.settle(function() {
+      B.applyLook()
       B.open(WHICH, function(openMs) {
         B.result("open", { mode: WHICH, ms: openMs, surface: B.surface() ? 1 : 0 })
         B.later(1500, function() {

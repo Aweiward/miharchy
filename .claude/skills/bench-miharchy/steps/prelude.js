@@ -69,6 +69,14 @@
   }
   B.intervals = function(frames) { var d = []; for (var i = 1; i < frames.length; i++) d.push(frames[i] - frames[i - 1]); return d }
   B.result = function(name, value) { log("BENCH " + name, value) }
+  // BENCH_LOOK=1: every color filter on (grayscale, invert, brighten, an overlay-blend tint), so the run draws through
+  // the look's pixel pass; the "look" result says it did.
+  B.applyLook = function() {
+    if (Quickshell.env("BENCH_LOOK") !== "1") return
+    var st = root.settingsState
+    root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { grayscale: true, invertColors: true, readerDim: "-20", tintColor: "#ff9800", tintAlpha: "30", tintMode: "overlay" }) })
+    B.result("look", { shader: reader.look.shader === true, mode: reader.look.mode, gain: reader.look.gain })
+  }
   B.open = function(which, cb) {
     var target = B.ids[which]
     var t = B.now()
