@@ -84,7 +84,7 @@
     // A wait that runs out is a failure: B.until calls back on timeout too.
     function wait(what, test, ms, cb) {
       B.until(test, ms, function(at) {
-        if (at === null) { res.disagreements++; res.failures.push({ tag: "timeout", wait: what, after: res.totalChecks }) }
+        if (at === null) { res.disagreements++; res.failures.push({ tag: "timeout", wait: what, after: res.totalChecks, at: snapshot(), images: B.pageImages().map(function(i) { return [B.pageOf(i), i.status, i.opacity, String(i.url).slice(-12)] }) }) }
         cb()
       })
     }
