@@ -212,6 +212,10 @@ _Avoid_: layout, direction
 A reader setting that hides the plain margins around a page, on all four sides in paged mode and on the left and right in webtoon. The page file stays as it is.
 _Avoid_: trim, whitespace removal
 
+**Color filter**:
+A color laid over the pages in one of Mihon's blend modes. Grayscale, inverted colors and brightness are separate reader settings. None of them change the page file.
+_Avoid_: tint mode, overlay
+
 **Auto levels**:
 A reader setting that stretches a washed-out page so its darkest part shows black and its lightest part white. The page file stays as it is.
 _Avoid_: contrast, enhance, filter
