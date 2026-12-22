@@ -64,4 +64,9 @@ A51 has 5 tints with one blend mode. A52 and A53 exist through `MultiEffect` (on
 
 ## Tests
 
-Recorded below before the first code change.
+On clean `24a453e`, before the first code change:
+
+- `npm --prefix window test`: 1110 of 1110 pass.
+- `lint:qml`: 136 warnings.
+- Native `window.log` in a click run has 3 `ReaderView.qml[195]` `Cannot read property 'mode' of null` warnings. Step 0 fixes them.
+- Native `window.log` also has `Images.js[132] TypeError: Property 'write' of object ... is not a function`. It predates this branch. This branch does not change it.
