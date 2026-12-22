@@ -97,6 +97,15 @@
           })
         })
         steps.push(function(n) { set(LOOKS[LOOKS.length - 1][1]); reader.jump(3); B.later(600, function() { shot("strip-allon", n) }) })
+        steps.push(function(n) {
+          set({})
+          reader.panelOpen = true
+          reader.panelCursor = 0
+          shot("panel-top", function() {
+            reader.panelCursor = reader.panelRows.length - 1
+            shot("panel-bottom", function() { reader.panelOpen = false; n() })
+          })
+        })
         B.series(steps, function() { B.later(200, done) })
       })
     })
