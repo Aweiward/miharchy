@@ -23,6 +23,7 @@
         shown_armed: { total: 0, ok: 0, fail: 0 }
       },
       controlRects: [],
+      stripControlRects: [],
       doubleClick: {},
       verticalPaged: {},
       failures: []
@@ -97,7 +98,8 @@
         open: !!reader.open, panel: !!reader.panelOpen, chapters: !!reader.chaptersOpen, editing: !!reader.editing,
         chapter: r ? r.index : -1, page: r ? r.page : -1, mode: r ? r.mode : "", fit: reader.pageFit, zoom: reader.zoom,
         stripZoom: reader.stripZoom, bookmarked: !!(r && r.chapters[r.index] && r.chapters[r.index].bookmarked),
-        stripY: st && st.visible ? Math.round(st.contentY) : 0
+        stripY: st && st.visible ? Math.round(st.contentY) : 0,
+        viewX: reader.open ? Math.round(reader.flick().contentX) : 0, viewY: reader.open ? Math.round(reader.flick().contentY) : 0
       }
     }
     function fired(a, b) {
@@ -109,7 +111,7 @@
     }
 
     function record(stateKey, ok, info) {
-      var at = controlAt(info.point[0], info.point[1])
+      var at = controlAt(info.point[0], info.point[1], info.mode)
       info.n = res.totalChecks
       info.at = Date.now()
       info.state = stateKey
@@ -179,31 +181,42 @@
     ]
     var ctrlMap = {}
 
-    function controlAt(x, y) {
-      for (var i = 0; i < res.controlRects.length; i++) {
-        var c = res.controlRects[i]
+    function controlAt(x, y, mode) {
+      var rects = mode === "webtoon" ? res.stripControlRects : res.controlRects
+      for (var i = 0; i < rects.length; i++) {
+        var c = rects[i]
         if (x >= c.left && x < c.left + c.w && y >= c.top && y < c.top + c.h) return c
       }
       return null
     }
 
+    // The controls of the HUD now shown, as rects in the reader's coordinates.
+    function collectControls(into) {
+      controlDefs.forEach(function(def) {
+        var item = find(reader, function(i) { return i.objectName === def.id && i.visible && i.width > 0 && i.height > 0 })
+        if (!item) return
+        var tl = item.mapToItem(reader, 0, 0)
+        var p = item.mapToItem(reader, Math.round(item.width * def.frac), Math.round(item.height / 2))
+        into.push({ name: def.name || def.id, id: def.id, left: Math.round(tl.x), top: Math.round(tl.y), x: Math.round(p.x), y: Math.round(p.y), w: Math.round(item.width), h: Math.round(item.height) })
+      })
+    }
+
+    // Paged first (the matrix clicks those rects), then the strip's HUD, which webtoon records name their control from.
     function discoverControls(cb) {
       openPaged("paged-rtl", 5, function() {
         key("i")
         B.later(80, function() {
-          controlDefs.forEach(function(def) {
-            var item = find(reader, function(i) { return i.objectName === def.id && i.visible && i.width > 0 && i.height > 0 })
-            if (item) {
-              var tl = item.mapToItem(reader, 0, 0)
-              var p = item.mapToItem(reader, Math.round(item.width * def.frac), Math.round(item.height / 2))
-              var nm = def.name || def.id
-              var entry = { name: nm, id: def.id, left: Math.round(tl.x), top: Math.round(tl.y), x: Math.round(p.x), y: Math.round(p.y), w: Math.round(item.width), h: Math.round(item.height) }
-              ctrlMap[nm] = entry
-              res.controlRects.push(entry)
-            }
-          })
+          collectControls(res.controlRects)
+          res.controlRects.forEach(function(c) { ctrlMap[c.name] = c })
           key("i")
-          B.later(50, cb)
+          ensureWebtoon(function() {
+            key("i")
+            B.later(80, function() {
+              collectControls(res.stripControlRects)
+              key("i")
+              B.later(50, cb)
+            })
+          })
         })
       })
     }
@@ -211,7 +224,9 @@
     function checkPagedPoint(mode, layout, invert, x, y, stateKey, tag, expectCtrl, next) {
       var startPage = 5
       openPaged(mode, startPage, function() {
-        if (stateKey === "shown_armed" && expectCtrl && (expectCtrl.id === "hudZoomOutBtn" || expectCtrl.id === "hudZoomResetBtn")) {
+        // At zoom 1 a press on these two changes nothing, so it could not be told from a tap that passed through.
+        var under = controlAt(x, y, mode)
+        if (under && (under.id === "hudZoomOutBtn" || under.id === "hudZoomResetBtn")) {
           reader.run("reader.zoomIn")
           if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
         }
@@ -222,6 +237,8 @@
           var hudBefore = !!reader.hudShown
           var armedBefore = !!reader.hudArmed
           var before = snapshot()
+          // Where the scrubber under this point leads, as a fraction of the chapter's pages.
+          var scrubAt = under && under.id === "hudScrubber" ? (x - under.left) / under.w * (reader.reader.pages.length - 1) : null
           var beforeChap = before.chapter, beforeBook = before.bookmarked
           click(reader, x, y)
           B.later(120, function() {
@@ -232,6 +249,7 @@
             var beforeMode = before.mode, beforeFit = before.fit, beforeZoom = before.zoom
             var afterBook = stillOpen ? after.bookmarked : beforeBook
             var actDelta = stillOpen && afterChap === beforeChap ? afterPage - startPage : 0
+            var dx = after.viewX - before.viewX, dy = after.viewY - before.viewY
 
             var ok = false
             if (stateKey === "shown_armed" && expectCtrl) {
@@ -243,7 +261,7 @@
               else if (expectCtrl.id === "hudPrevChapterBtn") hit = afterChap === beforeChap - 1
               else if (expectCtrl.id === "hudNextChapterBtn") hit = afterChap === beforeChap + 1
               else if (expectCtrl.id === "hudPageCount") hit = after.editing
-              else if (expectCtrl.id === "hudScrubber") hit = stillOpen && afterPage !== startPage
+              else if (expectCtrl.id === "hudScrubber") hit = stillOpen && afterPage !== startPage && Math.abs(afterPage - scrubAt) <= 0.6
               else if (expectCtrl.id === "hudModeBtn") hit = afterMode !== beforeMode
               else if (expectCtrl.id === "hudFitBtn") hit = afterFit !== beforeFit
               else if (expectCtrl.id === "hudZoomInBtn") hit = afterZoom > beforeZoom
@@ -253,13 +271,18 @@
               ok = hudBefore && armedBefore && hit && (expectCtrl.id === "hudScrubber" || actDelta === 0)
             } else {
               var stateOk = stateKey === "hidden" ? !hudBefore : stateKey === "shown_unarmed" ? (hudBefore && !armedBefore) : (hudBefore && armedBefore)
-              ok = stateOk && changed.length === 0 && actDelta === oracle.delta
+              // On a zoomed page a tap pans or scrolls its way before it turns (Mihon's navigate to pan).
+              var way = { LEFT: [-1, 0], RIGHT: [1, 0], NEXT: [0, 1], PREV: [0, -1] }[oracle.region]
+              var turned = oracle.delta !== 0 && actDelta === oracle.delta
+              var still = oracle.delta === 0 && actDelta === 0 && dx === 0 && dy === 0
+              var panned = before.zoom > 1 && actDelta === 0 && !!way && Math.sign(dx) === way[0] && Math.sign(dy) === way[1]
+              ok = stateOk && changed.length === 0 && (turned || still || panned)
             }
             record(stateKey, ok, {
               tag: tag, mode: mode, layout: layout, inversion: invert, point: [x, y],
               target: expectCtrl ? expectCtrl.name : null, hudBefore: hudBefore, armedBefore: armedBefore,
-              expected: stateKey === "shown_armed" && expectCtrl ? { press: expectCtrl.name } : { delta: oracle.delta, region: oracle.region },
-              observed: { delta: actDelta, changed: changed }
+              expected: stateKey === "shown_armed" && expectCtrl ? { press: expectCtrl.name, page: expectCtrl.id === "hudScrubber" ? Math.round(scrubAt) : undefined } : { delta: oracle.delta, region: oracle.region },
+              observed: { delta: actDelta, changed: changed, page: stillOpen ? afterPage : null, zoom: before.zoom, dx: dx, dy: dy }
             })
             if (stillOpen && afterBook !== beforeBook) {
               reader.run("reader.bookmark")
@@ -326,11 +349,12 @@
               var changed = fired(before, snapshot())
               var actDir = dy > 20 ? 1 : dy < -20 ? -1 : 0
               var stateOk = stateKey === "hidden" ? !hudBefore : (hudBefore && !armedBefore)
-              var ok = stateOk && changed.length === 0 && actDir === oracle.delta
+              var wantDy = oracle.delta * Math.round(reader.height / 2)
+              var ok = stateOk && changed.length === 0 && Math.abs(dy - wantDy) <= 20
               record(stateKey, ok, {
                 tag: tag, mode: "webtoon", layout: layout, inversion: invert, point: [x, y], target: null,
                 hudBefore: hudBefore, armedBefore: armedBefore,
-                expected: { delta: oracle.delta, region: oracle.region }, observed: { delta: actDir, dy: dy, changed: changed }
+                expected: { delta: oracle.delta, region: oracle.region, dy: wantDy }, observed: { delta: actDir, dy: dy, changed: changed }
               })
               next()
             })
@@ -393,12 +417,15 @@
           { tag: "emptyBar:topM", x: Math.round(w * 0.50), y: 18 },
           { tag: "emptyBar:botR", x: Math.round(w * 0.80), y: h - 18 }
         ]
+        boundaryPts.forEach(function(pt) {
+          if (pt.tag.indexOf("emptyBar") === 0) while (pt.x < w - 4 && controlAt(pt.x, pt.y, "paged-rtl")) pt.x += 4
+        })
         boundaryPts.forEach(function(pt, idx) {
           var mode = modes[idx % modes.length]
           var lay = layouts[idx % layouts.length]
           var inv = invs[idx % invs.length]
           var st = pt.tag.indexOf("emptyBar") === 0 ? "shown_armed" : "hidden"
-          var hit = controlAt(pt.x, pt.y)
+          var hit = controlAt(pt.x, pt.y, mode)
           steps.push(function(n) { checkPagedPoint(mode, lay, inv, pt.x, pt.y, st, pt.tag, st === "shown_armed" ? hit : null, n) })
         })
         for (var r = 0; r < 24; r++) {
