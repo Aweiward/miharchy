@@ -19,6 +19,16 @@ python3 $s/summarize.py base after                  # medians (min-max) side by 
 $s/gate.sh after .claude/worktrees/perf 5          # runs what .claude/perf/gates.json names; exits 1 on a broken gate
 ```
 
+The reader's color filters have two checks of their own:
+
+```sh
+$s/filters.sh f 4 paged:ltr paged:rtl paged:vertical strip:   # filters off vs all on, both surfaces, off,on,on,off
+python3 $s/filters-table.py f                                  # medians, ranges and a rank-sum p per metric
+python3 $s/look-check.py <qml results> <native results>         # ui-look-shots pixels; look-fixture.py builds its chapter
+```
+
+`BENCH_LOOK=1` turns every filter on in `paged` and `strip`. Only `look-check.py` sees a shader that fails to load: a timing run passes without it.
+
 The gate reads each rule in three classes (P3, `.claude/perf/05-phase3.md`). Hard fails at once: a rep past 1.5 times a bound, an `"of": "any"` rule broken by any rep, errors, missing data. Close runs the scenario once more as `<label>-rerun`, and the gate passes only if the rerun is clean: a median over its bound, 2 or more reps over a worst bound, a slow core fsync in the window. One rep over a worst bound, inside 1.5 times, is a note. A rule's `"reps"` raises its scenario's reps: the first-start webtoon stall probe (`opentrace-webtoon-2000`, native only) takes 55.
 
 `BENCH_NATIVE=1` before `bench.sh run` or `gate.sh` draws the pages with the native page surface (`native/`, built from the tree under test into `$TMPDIR/miharchy-bench/native-<source hash>`), with exactly what the launcher sets for it (the tree's `window/native.sh`: the module on `QML_IMPORT_PATH`, `QV4_GC_TIMELIMIT=1`). Without it the window runs with `MIHARCHY_NATIVE_PAGES=0`: the QML page view, which the window draws only where the module is missing or that flag asks for it. A label holds runs of one flag only; the gate row's code hash covers `native/` and the flag. A native paged, strip or open run the surface did not draw fails the gate, and so does a run without the flag that the surface drew.
@@ -34,6 +44,7 @@ Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`
 | paged (mode ltr, rtl, vertical) | open to page 0; key to page shown for 30 paced, 20 burst and 149 sweep turns; each turn's longest frame interval |
 | strip (mode `slices` on fixture `<size>s`) | webtoon open; strip scrolled 2500 px/s for 10 s; blank samples at 10 Hz and the pages in view. The webtoon chapter's second page is 16,000 rows, so its scroll never fetches a page; `slices` (`bench.sh slices <size>`) crosses about six 690x1600 slices |
 | diag (mode ltr, rtl, vertical) | not gated: 30 paced turns, each split into key -> handled (the QML key path), handled -> next frame, key -> shown |
+| ui-look-shots (fixture of `look-fixture.py`) | screenshots: each color look, each wide-page mode, the s panel; not a timing |
 | opentrace (mode, `-plain` for no scan) | the first frame of each open stage |
 | updates | the Updates view's load, to rows or failure |
 | source (fixture `src`) | a MangaDex chapter through core: network-bound |
