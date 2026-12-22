@@ -891,6 +891,9 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
     const bool scanned = sc.done && !s.scan.done;
     s.jpeg = jpeg; s.scan = sc; s.baked = baked; s.wide = shaped;
     take(s, img);
+    // New tiles for a page on screen (decoded again for a larger size) draw nothing until a paint places them after
+    // the upload: the page is awaited again, so the upload asks for that paint.
+    if (!m_webtoon && inView(i)) m_render->waiting = true;
     // ReaderView lays the page out with its crop now, inside this call: the frame that first draws it has both.
     if (scanned) emit pageScanned(i, sc.qml);
     plan();
