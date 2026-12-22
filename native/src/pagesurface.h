@@ -118,6 +118,7 @@ struct Slot {
     QSize decoded;
     Scanned scan;
     Lv baked;                // the levels in the decoded pixels
+    QString wide;            // strip: the Reader.WIDE_OPS operation in the decoded pixels
     QString error;           // Failed: why
     // The running fetch, decode and slab cuts: false once the slot is dropped or restarted, and the workers skip them.
     // Without it a fast reader's dropped pages queue up whole files and strips behind the pool.

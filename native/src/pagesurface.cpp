@@ -229,7 +229,10 @@ QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *
         if (live && !*live) return QImage();
         *baked = w.levelsFor(page, *sc, known);
         if (baked->black >= 0) bake(im, *baked);
-        return w.reshapes(*natural) ? reshape(im, w.wide) : im;
+        if (!w.reshapes(*natural)) return im;
+        QImage out = reshape(im, w.wide);
+        out.setText(QStringLiteral("wide"), w.wide);   // travels with the pixels to take()
+        return out;
     };
     if (b.size() > 2 && uchar(b[0]) == 0xFF && uchar(b[1]) == 0xD8) {
         bool refused = false;
@@ -699,7 +702,8 @@ static bool stale(const Slot &s, const Want &w, int page) {
     const QSize f = fitFor(w, page, s.natural, s.jpeg, s.scan), d = s.decoded;
     if ((w.crop || w.levels) && !s.scan.done) return true;
     if (w.levelsFor(page, s.scan, true) != s.baked) return true;
-    if (w.webtoon) return d != w.shaped(f, s.natural);
+    // A split, an inverted split and both turns share one shape: the operation in the pixels has to match too.
+    if (w.webtoon) return d != w.shaped(f, s.natural) || s.wide != (w.reshapes(s.natural) ? w.wide : QString());
     return d.width() < f.width() - 1 || d.height() < f.height() - 1 || qint64(d.width()) * d.height() * 4 > qint64(f.width()) * f.height() * 9;
 }
 
@@ -896,7 +900,7 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
 
 // The slot holds img: a page is one texture now; a strip is cut into slabs as they near the view.
 void PageSurface::take(Slot &s, const QImage &img) {
-    s.decoded = img.size(); s.state = Slot::Ready;
+    s.decoded = img.size(); s.wide = img.text(QStringLiteral("wide")); s.state = Slot::Ready;
     if (m_webtoon) {
         s.src = img;
         for (int y = 0; y < img.height(); y += kSlab) {
