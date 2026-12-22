@@ -1402,7 +1402,8 @@ Rectangle {
   Item {
     id: pagesLayer
     anchors.fill: parent
-    layer.enabled: view.look.shader && view.nativeChapter === null
+    // Not before the chapter is in: until then nativeChapter is null either way, and the layer's texture stays in VRAM.
+    layer.enabled: view.look.shader && view.reader !== null && view.reader.state === "ok" && view.nativeChapter === null
     layer.effect: lookEffect
 
     // The page shown, sized by the page fit. A page larger than the view
