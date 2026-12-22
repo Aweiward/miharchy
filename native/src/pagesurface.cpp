@@ -220,7 +220,7 @@ QImage reshape(const QImage &img, const QString &op) {
     return out;
 }
 
-QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *natural, bool *jpeg, Lv *baked, QString *err, const std::atomic<bool> *live) {
+QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *natural, bool *jpeg, Lv *baked, QString *shaped, QString *err, const std::atomic<bool> *live) {
     *jpeg = false;
     bool bad = false;
     QImage img;
@@ -230,9 +230,8 @@ QImage decode(const QByteArray &b, const Want &w, int page, Scanned *sc, QSize *
         *baked = w.levelsFor(page, *sc, known);
         if (baked->black >= 0) bake(im, *baked);
         if (!w.reshapes(*natural)) return im;
-        QImage out = reshape(im, w.wide);
-        out.setText(QStringLiteral("wide"), w.wide);   // travels with the pixels to take()
-        return out;
+        *shaped = w.wide;   // never in the image: a page file carries its own text keys
+        return reshape(im, w.wide);
     };
     if (b.size() > 2 && uchar(b[0]) == 0xFF && uchar(b[1]) == 0xD8) {
         bool refused = false;
@@ -468,7 +467,7 @@ void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
     m_adopted = false;
     if (m_ahead.chapter == chapter && m_ahead.page == m_current && m_ahead.webtoon == webtoon && !m_ahead.img.isNull()) {
         Slot &s = m_slots[m_current];
-        s.natural = m_ahead.natural; s.jpeg = m_ahead.jpeg; s.scan = m_ahead.scan; s.baked = m_ahead.baked;
+        s.natural = m_ahead.natural; s.jpeg = m_ahead.jpeg; s.scan = m_ahead.scan; s.baked = m_ahead.baked; s.wide = m_ahead.wide;
         s.epoch = ++m_epochSeq;
         take(s, m_ahead.img);
         m_adopted = true;
@@ -573,18 +572,18 @@ void PageSurface::preload(int chapter, int page) {
                 if (!*live) return;
                 Want w = self ? self->want() : Want{};
                 w.need.clear(); w.lv.clear();   // those are this chapter's pages
-                QSize natural = nat; bool jpeg = false; QString err; Scanned sc; Lv baked;
-                const QImage img = decode(bytes, w, page, &sc, &natural, &jpeg, &baked, &err, live.get());
+                QSize natural = nat; bool jpeg = false; QString err; Scanned sc; Lv baked; QString shaped;
+                const QImage img = decode(bytes, w, page, &sc, &natural, &jpeg, &baked, &shaped, &err, live.get());
                 if (!*live) return;
-                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, w.webtoon, sc, baked); }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, w.webtoon, sc, baked, shaped); }, Qt::QueuedConnection);
             });
         });
     }, Qt::QueuedConnection);
 }
 
-void PageSurface::aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked) {
+void PageSurface::aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked, const QString &shaped) {
     if (epoch != m_ahead.epoch || img.isNull()) return;
-    m_ahead.img = img; m_ahead.natural = natural; m_ahead.jpeg = jpeg; m_ahead.webtoon = webtoon; m_ahead.scan = sc; m_ahead.baked = baked;
+    m_ahead.img = img; m_ahead.natural = natural; m_ahead.jpeg = jpeg; m_ahead.webtoon = webtoon; m_ahead.scan = sc; m_ahead.baked = baked; m_ahead.wide = shaped;
     m_ahead.live.reset();
     emit preloaded(m_ahead.chapter, m_ahead.page, natural.width(), natural.height(), sc.qml);
 }
@@ -821,10 +820,10 @@ void PageSurface::startSlot(int i, bool urgent) {
             QMetaObject::invokeMethod(self.data(), [=] { if (self) self->sized(i, ep, nat); }, Qt::QueuedConnection);
             pool->start([=] {
                 if (!*live) { ++*cancelled; return; }
-                QSize natural = nat; bool jpeg = false; QString err; Scanned sc = scan0; Lv baked;
-                const QImage img = decode(bytes, self ? self->want() : Want{}, i, &sc, &natural, &jpeg, &baked, &err, live.get());
+                QSize natural = nat; bool jpeg = false; QString err; Scanned sc = scan0; Lv baked; QString shaped;
+                const QImage img = decode(bytes, self ? self->want() : Want{}, i, &sc, &natural, &jpeg, &baked, &shaped, &err, live.get());
                 if (!*live) { ++*cancelled; return; }   // a dropped page posts nothing, so it can never reach fail()
-                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->decoded(i, ep, img, natural, jpeg, err, sc, baked); }, Qt::QueuedConnection);
+                QMetaObject::invokeMethod(self.data(), [=] { if (self) self->decoded(i, ep, img, natural, jpeg, err, sc, baked, shaped); }, Qt::QueuedConnection);
             });
         });
     }, Qt::QueuedConnection);
@@ -881,7 +880,7 @@ void PageSurface::sized(int i, int epoch, QSize natural) {
     plan(); update();
 }
 
-void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked) {
+void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked, const QString &shaped) {
     ++m_decodes;
     if (i >= m_slots.size() || m_slots[i].epoch != epoch) { ++m_decodesStale; return; }
     if (img.isNull()) { fail(i, err); return; }
@@ -890,7 +889,7 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
     Slot &s = m_slots[i];
     dropTiles(s);   // a re-decode replaces the old tiles
     const bool scanned = sc.done && !s.scan.done;
-    s.jpeg = jpeg; s.scan = sc; s.baked = baked;
+    s.jpeg = jpeg; s.scan = sc; s.baked = baked; s.wide = shaped;
     take(s, img);
     // ReaderView lays the page out with its crop now, inside this call: the frame that first draws it has both.
     if (scanned) emit pageScanned(i, sc.qml);
@@ -900,7 +899,7 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
 
 // The slot holds img: a page is one texture now; a strip is cut into slabs as they near the view.
 void PageSurface::take(Slot &s, const QImage &img) {
-    s.decoded = img.size(); s.wide = img.text(QStringLiteral("wide")); s.state = Slot::Ready;
+    s.decoded = img.size(); s.state = Slot::Ready;
     if (m_webtoon) {
         s.src = img;
         for (int y = 0; y < img.height(); y += kSlab) {

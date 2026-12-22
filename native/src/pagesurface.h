@@ -246,9 +246,9 @@ private:
     void cancel(Slot &s);
     void fail(int i, const QString &reason);
     void sized(int i, int epoch, QSize natural);
-    void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked);
+    void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked, const QString &shaped);
     void look();
-    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked);
+    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked, const QString &shaped);
     void tileBuilt(int i, int epoch, int tile, const QImage &img);
     void buildTiles(int i, const QVector<int> &which);
     void texturesLost();
@@ -282,7 +282,7 @@ private:
     QVariantList m_shaders;
     Look m_lookNow;
     // preload()'s page: another chapter's, kept across close() for the open() of that chapter
-    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true, webtoon = false; Scanned scan; Lv baked; };
+    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true, webtoon = false; Scanned scan; Lv baked; QString wide; };
     Ahead m_ahead;
     quint64 m_nextId = 1;
     int m_fetches = 0, m_decodes = 0;               // since open
