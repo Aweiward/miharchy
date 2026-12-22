@@ -2323,7 +2323,7 @@ Rectangle {
         var top = item.y
         var bot = item.y + item.height
         if (top < contentY) contentY = top
-        else if (bot > contentY + height) contentY = Math.max(0, bot - height)
+        else if (bot > contentY + height) contentY = Math.max(0, Math.min(top, bot - height))   // top: the list may have no height yet
       }
 
       Connections {
