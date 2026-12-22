@@ -258,11 +258,18 @@
           hover(reader, ctrl.x + px, ctrl.y)
           B.later(50, function() {
             var armedAfterDrift = !!reader.hudArmed
+            var hudBefore = !!reader.hudShown
             click(reader, ctrl.x + px, ctrl.y)
             B.later(150, function() {
               var afterPage = reader.open && reader.reader ? reader.reader.page : -1
               var ctrlPressed = !reader.open || reader.chaptersOpen || reader.panelOpen || Math.abs(afterPage - 5) > 1
               var actDelta = reader.open && reader.reader && reader.reader.index === beforeChap ? afterPage - 5 : 0
+              // The raw record (collect.py: clicks.jsonl). An unarmed control leaves the click to the tap zone.
+              B.result("click", {
+                tag: "drift:" + px + "px/" + ctrl.name, state: armedAtDwell ? "shown_armed" : "shown_unarmed", mode: "paged-rtl", layout: "l", inversion: "none",
+                point: [ctrl.x + px, ctrl.y], target: ctrl.name, controlHit: ctrl.id, controlSize: [ctrl.w, ctrl.h], hudBefore: hudBefore, armedBefore: armedAfterDrift,
+                expected: { delta: expDelta }, observed: { delta: actDelta, controlPressed: ctrlPressed }, ok: hudBefore && !armedAfterDrift && !ctrlPressed && actDelta === expDelta
+              })
               res.drift.push({
                 ctrl: ctrl.name,
                 driftPx: px,

@@ -4,7 +4,7 @@
 import json, os, re, subprocess, sys
 
 run, label, tree, scenario, mode, size, rep = sys.argv[1:8]
-bench, phases = {}, []
+bench, phases, clicks = {}, [], []
 for line in open(os.path.join(run, "window.log"), errors="replace"):
     m = re.search(r"DRIVER BENCH (\S+) (.*)$", line)
     if not m:
@@ -12,8 +12,14 @@ for line in open(os.path.join(run, "window.log"), errors="replace"):
     value = json.loads(m.group(2))
     if m.group(1) == "phase":
         phases.append(value)
+    elif m.group(1) == "click":
+        clicks.append(value)
     else:
         bench[m.group(1)] = value
+# The clickproof's raw record, one click a line.
+if clicks:
+    with open(os.path.join(run, "clicks.jsonl"), "w") as f:
+        f.writelines(json.dumps(c) + "\n" for c in clicks)
 errors = [l.strip() for l in open(os.path.join(run, "window.log"), errors="replace") if re.search(r"TypeError|ReferenceError|is not a type|Cannot read property", l)][:5]
 
 cols = ["ms", "rss", "pss", "vram", "pagefiles", "core"]

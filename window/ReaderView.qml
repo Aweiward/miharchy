@@ -110,6 +110,9 @@ Rectangle {
   property var lastTapSnap: null
   property int placeSeq: 0
   property bool turnedBack: false
+  // A vertical drag in paged vertical shows the page it pulls in: 1 the next
+  // one below, -1 the one before above, 0 none.
+  readonly property int swipePeek: pager.verticalSlideY < 0 ? 1 : pager.verticalSlideY > 0 ? -1 : 0
   // The auto-scroll speed while a runs it, 0 while it is off.
   property real autoSpeed: 0
   // p held: auto-scroll waits at its speed. Off whenever auto-scroll is.
@@ -135,7 +138,7 @@ Rectangle {
   property var scans: ({})
   // Spreads, split pages, crops and levels, as the turn and the pager take
   // them.
-  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), shift: open && reader.shifted === true, split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
+  readonly property var layout: ({ dual: open && Reader.dual(reader.mode, values.dualPageView, { width: width, height: height }), shift: open && reader.shifted === true, split: values.dualPageSplit === true, splitTall: values.splitTallImages === true, peek: swipePeek, sizes: pageSizes, crops: cropping ? scans : null, levels: leveling ? scans : null })
   // What the pager shows: Reader.spread(), null in the strip or while the
   // pages load.
   readonly property var shown: open && reader.state === "ok" && !inStrip ? Reader.spread(reader, layout, pageFit, { width: width, height: height }, zoom) : null
@@ -191,7 +194,7 @@ Rectangle {
   onInStripChanged: if (pageSurface) nativeShow()
   // At once, inside the key's handler: the surface starts the page this frame.
   function nativeShow() {
-    var n = nativeChapter
+    var n = reader ? nativeChapter : null
     var inS = n !== null && Reader.strip(reader.mode)
     if (n !== nativeOpen || inS !== nativeInStrip) {
       var was = nativeOpen
@@ -2092,6 +2095,7 @@ Rectangle {
 
         MouseArea {
           id: pageCountMouse
+          objectName: "hudPageCount"
           anchors.fill: parent
           hoverEnabled: true
           acceptedButtons: Qt.LeftButton

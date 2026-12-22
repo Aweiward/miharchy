@@ -27,9 +27,23 @@
             var guard = 0
             while (reader.reader.mode !== "paged-vertical" && guard++ < 8) reader.run("reader.mode")
             reader.jump(2)
-            B.until(function() { return reader.reader.page === 2 && B.pageShown(2) }, 5000, function() {
+            B.until(function() { return reader.reader.page === 2 && B.pageShown(2) && B.pageShown(3) }, 5000, function() {
               if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
-              B.later(300, function() { grab("vertical-paged"); B.later(250, n) })
+              B.later(300, function() {
+                // Mid-drag: the next page is stacked under the one shown.
+                var mx = Math.round(reader.width / 2)
+                vMouse.mousePress(reader, mx, Math.round(reader.height * 0.8), Qt.LeftButton, Qt.NoModifier, -1)
+                vMouse.mouseMove(reader, mx, Math.round(reader.height * 0.55), -1, Qt.LeftButton, Qt.NoModifier)
+                vMouse.mouseMove(reader, mx, Math.round(reader.height * 0.25), -1, Qt.LeftButton, Qt.NoModifier)
+                B.later(400, function() {
+                  grab("vertical-paged")
+                  B.later(250, function() {
+                    vMouse.mouseMove(reader, mx, Math.round(reader.height * 0.8), -1, Qt.LeftButton, Qt.NoModifier)
+                    vMouse.mouseRelease(reader, mx, Math.round(reader.height * 0.8), Qt.LeftButton, Qt.NoModifier, -1)
+                    n()
+                  })
+                })
+              })
             })
           }
         ], function() { B.later(200, done) })

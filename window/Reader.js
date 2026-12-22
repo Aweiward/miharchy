@@ -486,6 +486,20 @@ function spread(r, layout, fitMode, view, zoom) {
       x += it.width
     })
   }
+  // A vertical drag shows the page it pulls in (layout.peek, 1 or -1), past
+  // the content's edge on its side, as Mihon's pager stacks them.
+  var p = r.page + (layout && vertical && layout.peek || 0)
+  var near = p !== r.page && p >= 0 && p <= last(r) ? sizeOf(r, p, layout) : null
+  if (near && near.width > 0) {
+    var cut = region(r, p, layout)
+    var next = place(near, cut, fitMode, box, zoom)
+    next.part = cut
+    next.page = p
+    next.levels = levelsAt(r, p, layout)
+    next.x = (width - next.width) / 2
+    next.y = p > r.page ? height : -next.height
+    items.push(next)
+  }
   return { width: width, height: height, pagesWidth: pagesWidth, pagesHeight: pagesHeight, axis: vertical ? "vertical" : "horizontal", items: items }
 }
 

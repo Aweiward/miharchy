@@ -12,7 +12,7 @@ const Hud = load("ReaderHud.js", shared);
 const W = 1440;
 const H = 900;
 
-// Exact 1440x900 HUD control rectangles observed in the real window (step 0).
+// The 1440x900 HUD control rectangles the real window reports (ui-clickproof's controlRects).
 const HUD_CONTROLS = [
   { name: "hudBackBtn", x: 12, y: 6, w: 53, h: 23 },
   { name: "hudChaptersBtn", x: 1203, y: 6, w: 66, h: 23 },
@@ -53,83 +53,45 @@ function controlAt(x, y) {
   return null;
 }
 
-test("generated click proof: every mode, layout, inversion, point (grid + boundaries + controls + seeded random), and HUD state matches Mihon v0.21.3 oracle", () => {
+test("tap zones: every mode, layout, inversion and point (grid + boundaries + controls + seeded random) matches Mihon v0.21.3 oracle", () => {
   const points = Oracle.generatePoints(W, H, HUD_CONTROLS, Oracle.SEED, 55);
   let checks = 0;
-
-  for (const mode of Oracle.MODES) {
-    for (const layout of Oracle.LAYOUTS) {
-      for (const invert of Oracle.INVERSIONS) {
-        for (const pt of points) {
-          const expected = Oracle.mihonAction(mode, layout, invert, pt.x, pt.y, W, H);
-          const hitCtrl = controlAt(pt.x, pt.y);
-
-          // 1. HUD hidden: click always routes to page tap zone
-          {
-            const hud = Hud.initial();
-            const ctrlTakes = hitCtrl !== null && Hud.controlReady(hud, pt.x, pt.y);
-            assert.equal(ctrlTakes, false, `hidden HUD control stole click at (${pt.x},${pt.y}) [${pt.tag}]`);
-            const actual = miharchyDelta(mode, layout, invert, pt.x, pt.y);
-            assert.equal(
-              actual,
-              expected.delta,
-              `hidden mismatch mode=${mode} layout=${layout} inv=${invert} pt=(${pt.x},${pt.y}) [${pt.tag}] region=${expected.region}`
-            );
-            checks++;
-          }
-
-          // 2. HUD shown & unarmed (pointer dwelled at pt without aiming): control MUST pass through to page
-          {
-            let hud = Hud.initial();
-            if (Hud.edgeHit(pt.y, H) !== null) {
-              hud = Hud.reduce(hud, { type: "pointer", x: pt.x, y: pt.y, height: H, movedPx: 2 });
-              hud = Hud.reduce(hud, { type: "dwell" });
-              assert.equal(hud.shown, true, `edge dwell failed to show at (${pt.x},${pt.y})`);
-              assert.equal(hud.armed, false, `edge dwell must start unarmed at (${pt.x},${pt.y})`);
-            }
-            const ctrlTakes = hitCtrl !== null && Hud.controlReady(hud, pt.x, pt.y);
-            assert.equal(
-              ctrlTakes,
-              false,
-              `shown_unarmed control ${hitCtrl && hitCtrl.name} STOLE click at (${pt.x},${pt.y}) [${pt.tag}] mode=${mode} layout=${layout} inv=${invert}`
-            );
-            const actual = miharchyDelta(mode, layout, invert, pt.x, pt.y);
-            assert.equal(
-              actual,
-              expected.delta,
-              `shown_unarmed mismatch mode=${mode} layout=${layout} inv=${invert} pt=(${pt.x},${pt.y}) [${pt.tag}]`
-            );
-            checks++;
-          }
-
-          // 3. HUD shown & armed (explicit i/right-click or aimed >= 4px): control MUST press if inside control, else empty bar passes through to page
-          {
-            const hud = Hud.reduce(Hud.initial(), { type: "show" });
-            assert.equal(hud.shown, true);
-            assert.equal(hud.armed, true);
-            const ctrlTakes = hitCtrl !== null && Hud.controlReady(hud, pt.x, pt.y);
-            if (hitCtrl !== null) {
-              assert.equal(
-                ctrlTakes,
-                true,
-                `shown_armed control ${hitCtrl.name} MISSED click at (${pt.x},${pt.y}) [${pt.tag}]`
-              );
-            } else {
-              assert.equal(ctrlTakes, false);
-              const actual = miharchyDelta(mode, layout, invert, pt.x, pt.y);
-              assert.equal(
-                actual,
-                expected.delta,
-                `shown_armed empty-bar mismatch mode=${mode} layout=${layout} inv=${invert} pt=(${pt.x},${pt.y}) [${pt.tag}]`
-              );
-            }
-            checks++;
-          }
-        }
-      }
-    }
+  for (const mode of Oracle.MODES) for (const layout of Oracle.LAYOUTS) for (const invert of Oracle.INVERSIONS) for (const pt of points) {
+    const expected = Oracle.mihonAction(mode, layout, invert, pt.x, pt.y, W, H);
+    assert.equal(miharchyDelta(mode, layout, invert, pt.x, pt.y), expected.delta,
+      `mode=${mode} layout=${layout} inv=${invert} pt=(${pt.x},${pt.y}) [${pt.tag}] region=${expected.region}`);
+    checks++;
   }
-  assert.ok(checks >= 50000, "expected >= 50,000 generated assertions, ran " + checks);
+  assert.equal(checks, Oracle.MODES.length * Oracle.LAYOUTS.length * Oracle.INVERSIONS.length * points.length);
+});
+
+// Which clicks a HUD control may take. It does not depend on the mode or layout, so each point is checked once.
+test("HUD gate: a control takes a click only while the HUD is armed; hidden or dwell-shown it passes through", () => {
+  const points = Oracle.generatePoints(W, H, HUD_CONTROLS, Oracle.SEED, 55);
+  const takes = (hud, pt) => controlAt(pt.x, pt.y) !== null && Hud.controlReady(hud, pt.x, pt.y);
+  const counts = { hidden: 0, shownUnarmed: 0, armed: 0, armedOnControl: 0 };
+  for (const pt of points) {
+    const hidden = Hud.initial();
+    assert.equal(hidden.shown, false);
+    assert.equal(takes(hidden, pt), false, `hidden HUD control took (${pt.x},${pt.y}) [${pt.tag}]`);
+    counts.hidden++;
+    // Only a point in an edge band can dwell the HUD up.
+    if (Hud.edgeHit(pt.y, H) !== null) {
+      let hud = Hud.reduce(hidden, { type: "pointer", x: pt.x, y: pt.y, height: H, movedPx: 2 });
+      hud = Hud.reduce(hud, { type: "dwell" });
+      assert.deepEqual([hud.shown, hud.armed], [true, false], `dwell shows it unarmed at (${pt.x},${pt.y})`);
+      assert.equal(takes(hud, pt), false, `shown_unarmed control took (${pt.x},${pt.y}) [${pt.tag}]`);
+      counts.shownUnarmed++;
+    }
+    const armed = Hud.reduce(hidden, { type: "show" });
+    assert.deepEqual([armed.shown, armed.armed], [true, true]);
+    assert.equal(takes(armed, pt), controlAt(pt.x, pt.y) !== null, `armed gate at (${pt.x},${pt.y}) [${pt.tag}]`);
+    counts.armed++;
+    if (controlAt(pt.x, pt.y)) counts.armedOnControl++;
+  }
+  assert.equal(counts.hidden, points.length);
+  assert.ok(counts.shownUnarmed >= HUD_CONTROLS.length, "every control's center dwells: " + counts.shownUnarmed);
+  assert.ok(counts.armedOnControl >= HUD_CONTROLS.length, "every control is hit armed: " + counts.armedOnControl);
 });
 
 test("double-click zoom toggles 1 <-> 2, zooms around focal point, and restoreTap preserves concurrent async updates", () => {

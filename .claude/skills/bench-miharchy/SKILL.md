@@ -13,6 +13,7 @@ The real window (`window/`, patched with verify-miharchy's driver) runs on a hea
 s=.claude/skills/bench-miharchy/scripts
 $s/bench.sh fixture 2000                            # once per size: builds ~/.cache/miharchy-bench/fixtures/lib-2000
 $s/bench.sh run after . paged 2000 5 ltr            # 1 warm-up + 5 reps of a scenario, label "after"
+BENCH_TIMEOUT=2400 $s/bench.sh run proof . ui-clickproof 2000h 1   # a rep is cut off at 300 s unless BENCH_TIMEOUT says
 $s/suite.sh base .claude/worktrees/base 5           # every scenario for one tree
 python3 $s/summarize.py base after                  # medians (min-max) side by side; rep 0 left out
 $s/gate.sh after .claude/worktrees/perf 5          # runs what .claude/perf/gates.json names; exits 1 on a broken gate

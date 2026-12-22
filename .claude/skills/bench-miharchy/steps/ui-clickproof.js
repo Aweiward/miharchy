@@ -1,6 +1,8 @@
   // ui-clickproof: real-window generated click proof against independent Mihon v0.21.3 oracle.
   // Covers:
-  //   1. All 14 live HUD control rectangles in hidden, shown_unarmed (>250ms dwell), and shown_armed.
+  //   1. All 15 live HUD control rectangles in hidden, shown_unarmed (>250ms dwell), and shown_armed, and each in
+  //      shown_unarmed and shown_armed across all 6 layouts x all 4 inversions. Every click logs one BENCH click
+  //      record (collect.py writes them to the run dir's clicks.jsonl).
   //   2. Generated grid + zone boundary + seeded random points (seed 0x4d69686f) across all 6 layouts,
   //      all 4 inversions, paged-rtl, paged-ltr, paged-vertical, and webtoon (L/M/R thirds, top & bottom)
   //      in hidden, shown_unarmed, and shown_armed (including empty-bar passthrough while armed).
@@ -79,7 +81,34 @@
       })
     }
 
+    // What a click changed beyond the page: any of it means a control took the click.
+    function snapshot() {
+      var r = reader.open ? reader.reader : null
+      var st = B.strip()
+      return {
+        open: !!reader.open, panel: !!reader.panelOpen, chapters: !!reader.chaptersOpen, editing: !!reader.editing,
+        chapter: r ? r.index : -1, page: r ? r.page : -1, mode: r ? r.mode : "", fit: reader.pageFit, zoom: reader.zoom,
+        stripZoom: reader.stripZoom, bookmarked: !!(r && r.chapters[r.index] && r.chapters[r.index].bookmarked),
+        stripY: st && st.visible ? Math.round(st.contentY) : 0
+      }
+    }
+    function fired(a, b) {
+      var out = []
+      if (!b.open) return ["closed"]
+      ;["panel", "chapters", "editing", "chapter", "mode", "fit", "zoom", "stripZoom", "bookmarked"].forEach(function(k) { if (a[k] !== b[k]) out.push(k) })
+      if (Math.abs(b.page - a.page) > 1) out.push("jump")
+      return out
+    }
+
     function record(stateKey, ok, info) {
+      var at = controlAt(info.point[0], info.point[1])
+      info.n = res.totalChecks
+      info.at = Date.now()
+      info.state = stateKey
+      info.controlHit = at ? at.id : null
+      info.controlRect = at ? [at.left, at.top, at.w, at.h] : null
+      info.ok = ok
+      B.result("click", info)
       res.totalChecks++
       res.byState[stateKey].total++
       if (ok) res.byState[stateKey].ok++
@@ -132,6 +161,7 @@
       { id: "hudScrubber", name: "hudScrubber_left", frac: 0.15 },
       { id: "hudScrubber", name: "hudScrubber_mid", frac: 0.50 },
       { id: "hudScrubber", name: "hudScrubber_right", frac: 0.85 },
+      { id: "hudPageCount", frac: 0.5 },
       { id: "hudNextChapterBtn", frac: 0.5 },
       { id: "hudModeBtn", frac: 0.5 },
       { id: "hudFitBtn", frac: 0.5 },
@@ -178,26 +208,21 @@
           if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
         }
         setTap(layout, invert)
-        var beforeChap = reader.reader.index
-        var beforeMode = reader.reader.mode
-        var beforeFit = reader.pageFit
-        var beforeZoom = reader.zoom
-        var beforeBook = reader.reader.chapters[beforeChap].bookmarked
         var oracle = mihonAction(mode, layout, invert, x, y, reader.width, reader.height)
 
         function fire() {
           var hudBefore = !!reader.hudShown
           var armedBefore = !!reader.hudArmed
+          var before = snapshot()
+          var beforeChap = before.chapter, beforeBook = before.bookmarked
           click(reader, x, y)
           B.later(120, function() {
-            var stillOpen = reader.open
-            var afterPage = stillOpen && reader.reader ? reader.reader.page : -1
-            var afterChap = stillOpen && reader.reader ? reader.reader.index : -1
-            var afterMode = stillOpen && reader.reader ? reader.reader.mode : ""
-            var afterFit = reader.pageFit
-            var afterZoom = reader.zoom
-            var afterBook = stillOpen && reader.reader && reader.reader.chapters[afterChap] ? reader.reader.chapters[afterChap].bookmarked : beforeBook
-            var ctrlFired = !stillOpen || reader.panelOpen || reader.chaptersOpen || reader.editing || afterChap !== beforeChap || afterMode !== beforeMode || afterFit !== beforeFit || afterZoom !== beforeZoom || afterBook !== beforeBook || (stillOpen && Math.abs(afterPage - startPage) > 1)
+            var after = snapshot()
+            var changed = fired(before, after)
+            var stillOpen = after.open
+            var afterPage = after.page, afterChap = after.chapter, afterMode = after.mode, afterFit = after.fit, afterZoom = after.zoom
+            var beforeMode = before.mode, beforeFit = before.fit, beforeZoom = before.zoom
+            var afterBook = stillOpen ? after.bookmarked : beforeBook
             var actDelta = stillOpen && afterChap === beforeChap ? afterPage - startPage : 0
 
             var ok = false
@@ -209,22 +234,24 @@
               else if (expectCtrl.id === "hudSettingsBtn") hit = reader.panelOpen
               else if (expectCtrl.id === "hudPrevChapterBtn") hit = afterChap === beforeChap - 1
               else if (expectCtrl.id === "hudNextChapterBtn") hit = afterChap === beforeChap + 1
+              else if (expectCtrl.id === "hudPageCount") hit = after.editing
               else if (expectCtrl.id === "hudScrubber") hit = stillOpen && afterPage !== startPage
               else if (expectCtrl.id === "hudModeBtn") hit = afterMode !== beforeMode
               else if (expectCtrl.id === "hudFitBtn") hit = afterFit !== beforeFit
               else if (expectCtrl.id === "hudZoomInBtn") hit = afterZoom > beforeZoom
               else if (expectCtrl.id === "hudZoomOutBtn") hit = afterZoom < beforeZoom
               else if (expectCtrl.id === "hudZoomResetBtn") hit = afterZoom === 1 && beforeZoom !== 1
-              ok = hudBefore && armedBefore && hit
+              // A control's press never turns by a tap zone as well; only the scrubber moves the page.
+              ok = hudBefore && armedBefore && hit && (expectCtrl.id === "hudScrubber" || actDelta === 0)
             } else {
               var stateOk = stateKey === "hidden" ? !hudBefore : stateKey === "shown_unarmed" ? (hudBefore && !armedBefore) : (hudBefore && armedBefore)
-              ok = stateOk && !ctrlFired && actDelta === oracle.delta
+              ok = stateOk && changed.length === 0 && actDelta === oracle.delta
             }
-            record(stateKey, ok, ok ? null : {
-              tag: tag, mode: mode, layout: layout, invert: invert, state: stateKey,
-              x: x, y: y, ctrl: expectCtrl ? expectCtrl.name : null,
-              hudBefore: hudBefore, armedBefore: armedBefore,
-              expectedDelta: oracle.delta, actualDelta: actDelta, ctrlFired: ctrlFired
+            record(stateKey, ok, {
+              tag: tag, mode: mode, layout: layout, inversion: invert, point: [x, y],
+              target: expectCtrl ? expectCtrl.name : null, hudBefore: hudBefore, armedBefore: armedBefore,
+              expected: stateKey === "shown_armed" && expectCtrl ? { press: expectCtrl.name } : { delta: oracle.delta, region: oracle.region },
+              observed: { delta: actDelta, changed: changed }
             })
             if (stillOpen && afterBook !== beforeBook) {
               reader.run("reader.bookmark")
@@ -234,7 +261,7 @@
               })
               return
             }
-            if (expectCtrl && (expectCtrl.id === "hudPrevChapterBtn" || expectCtrl.id === "hudNextChapterBtn")) {
+            if (changed.indexOf("chapter") !== -1) {
               B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" }, 5000, next)
               return
             }
@@ -284,18 +311,18 @@
           function fire() {
             var hudBefore = !!reader.hudShown
             var armedBefore = !!reader.hudArmed
+            var before = snapshot()
             click(reader, x, y)
             B.later(220, function() {
               var dy = Math.round(st.contentY - y0)
-              var p1 = reader.reader ? reader.reader.page : p0
-              var ctrlFired = !reader.open || reader.panelOpen || reader.chaptersOpen || reader.editing || Math.abs(p1 - p0) > 1
+              var changed = fired(before, snapshot())
               var actDir = dy > 20 ? 1 : dy < -20 ? -1 : 0
               var stateOk = stateKey === "hidden" ? !hudBefore : (hudBefore && !armedBefore)
-              var ok = stateOk && !ctrlFired && actDir === oracle.delta
-              record(stateKey, ok, ok ? null : {
-                tag: tag, mode: "webtoon", layout: layout, invert: invert, state: stateKey,
-                x: x, y: y, hudBefore: hudBefore, armedBefore: armedBefore,
-                expectedDelta: oracle.delta, actualDir: actDir, dy: dy, ctrlFired: ctrlFired
+              var ok = stateOk && changed.length === 0 && actDir === oracle.delta
+              record(stateKey, ok, {
+                tag: tag, mode: "webtoon", layout: layout, inversion: invert, point: [x, y], target: null,
+                hudBefore: hudBefore, armedBefore: armedBefore,
+                expected: { delta: oracle.delta, region: oracle.region }, observed: { delta: actDir, dy: dy, changed: changed }
               })
               next()
             })
@@ -321,21 +348,24 @@
         var w = reader.width, h = reader.height
         var steps = []
 
-        // 1. All 14 live HUD control rectangles in hidden, shown_unarmed, and shown_armed (42 checks)
+        // 1. All 15 live HUD control rectangles in hidden, shown_unarmed, and shown_armed (45 checks)
         res.controlRects.forEach(function(c) {
           steps.push(function(n) { checkPagedPoint("paged-rtl", "default", "none", c.x, c.y, "hidden", "ctrl:" + c.name, c, n) })
           steps.push(function(n) { checkPagedPoint("paged-rtl", "default", "none", c.x, c.y, "shown_unarmed", "ctrl:" + c.name, c, n) })
           steps.push(function(n) { checkPagedPoint("paged-rtl", "default", "none", c.x, c.y, "shown_armed", "ctrl:" + c.name, c, n) })
         })
 
-        // 2. All 6 layouts x all 4 inversions in shown_unarmed on top-right Chapters & bottom-mid Scrubber (48 checks)
+        // 2. Every control across all 6 layouts x all 4 inversions, unarmed and armed (15 x 24 x 2 = 720 checks)
         var layouts = ["default", "l", "kindle", "edge", "rightLeft", "disabled"]
         var invs = ["none", "horizontal", "vertical", "both"]
-        var chBtn = ctrlMap["hudChaptersBtn"], scMid = ctrlMap["hudScrubber_mid"]
+        var chBtn = ctrlMap["hudChaptersBtn"]
+        if (res.controlRects.length !== controlDefs.length) { res.disagreements++; res.failures.push({ tag: "controls", found: res.controlRects.map(function(c) { return c.name }) }) }
         layouts.forEach(function(lay) {
           invs.forEach(function(inv) {
-            if (chBtn) steps.push(function(n) { checkPagedPoint("paged-rtl", lay, inv, chBtn.x, chBtn.y, "shown_unarmed", "matrix:" + lay + "/" + inv + "/ch", chBtn, n) })
-            if (scMid) steps.push(function(n) { checkPagedPoint("paged-rtl", lay, inv, scMid.x, scMid.y, "shown_unarmed", "matrix:" + lay + "/" + inv + "/sc", scMid, n) })
+            res.controlRects.forEach(function(c) {
+              steps.push(function(n) { checkPagedPoint("paged-rtl", lay, inv, c.x, c.y, "shown_unarmed", "matrix:" + lay + "/" + inv + "/" + c.name, c, n) })
+              steps.push(function(n) { checkPagedPoint("paged-rtl", lay, inv, c.x, c.y, "shown_armed", "matrix:" + lay + "/" + inv + "/" + c.name, c, n) })
+            })
           })
         })
 
@@ -456,14 +486,22 @@
           openPaged("paged-vertical", 4, function() {
             setTap("default", "none")
             var axis = reader.shown ? reader.shown.axis : ""
+            var mx = Math.round(w * 0.5)
+            vMouse.mousePress(reader, mx, Math.round(h * 0.7), Qt.LeftButton, Qt.NoModifier, -1)
+            vMouse.mouseMove(reader, mx, Math.round(h * 0.55), -1, Qt.LeftButton, Qt.NoModifier)
+            vMouse.mouseMove(reader, mx, Math.round(h * 0.4), -1, Qt.LeftButton, Qt.NoModifier)
+            var mid = reader.shown ? reader.shown.items.map(function(it) { return { page: it.page, y: Math.round(it.y), h: Math.round(it.height) } }) : []
+            vMouse.mouseMove(reader, mx, Math.round(h * 0.7), -1, Qt.LeftButton, Qt.NoModifier)
+            vMouse.mouseRelease(reader, mx, Math.round(h * 0.7), Qt.LeftButton, Qt.NoModifier, -1)
             drag(reader, Math.round(w * 0.5), Math.round(h * 0.7), Math.round(w * 0.5), Math.round(h * 0.3))
             B.later(250, function() {
               var afterSwipeUp = reader.reader.page
               drag(reader, Math.round(w * 0.5), Math.round(h * 0.3), Math.round(w * 0.5), Math.round(h * 0.7))
               B.later(250, function() {
                 var afterSwipeDown = reader.reader.page
-                var ok = axis === "vertical" && afterSwipeUp === 5 && afterSwipeDown === 4
-                res.verticalPaged = { ok: ok, axis: axis, afterSwipeUp: afterSwipeUp, afterSwipeDown: afterSwipeDown }
+                var stacked = mid.length === 2 && mid[0].page === 4 && mid[1].page === 5 && mid[1].y >= mid[0].y + mid[0].h
+                var ok = axis === "vertical" && afterSwipeUp === 5 && afterSwipeDown === 4 && stacked
+                res.verticalPaged = { ok: ok, axis: axis, midDrag: mid, afterSwipeUp: afterSwipeUp, afterSwipeDown: afterSwipeDown }
                 if (!ok) { res.disagreements++; res.failures.push({ tag: "verticalPaged", axis: axis, afterSwipeUp: afterSwipeUp, afterSwipeDown: afterSwipeDown }) }
                 n()
               })

@@ -1280,3 +1280,17 @@ test("D: a failed scan gives no pick, so the theme shows", () => {
   assert.equal(R.pickOf({ background: "#fff", sideBackground: "" }, undefined, "sideBackground", false), "", "a scan's own answer");
   assert.equal(R.pickOf({ width: 5 }, { background: "#abc", sideBackground: "#def" }, "sideBackground", false), "#def", "a native scan has no color: the edge reads");
 });
+
+test("a vertical drag shows the neighbor page stacked past the content's edge, the page shown first", () => {
+  const r = loaded(12, 4, { lastPageRead: 1 }, "paged-vertical");
+  const layout = { sizes: sized(r, []) };
+  const at = (peek) => R.spread(r, Object.assign({ peek }, layout), "screen", { width: 800, height: 1000 }, 1);
+  assert.equal(at(0).items.length, 1);
+  const below = at(1), above = at(-1);
+  assert.deepEqual(below.items.map((i) => i.page), [1, 2]);
+  assert.equal(below.items[1].y, below.height, "below the content");
+  assert.deepEqual(above.items.map((i) => i.page), [1, 0]);
+  assert.equal(above.items[1].y, -above.items[1].height, "above it");
+  assert.equal(below.height, at(0).height, "the content does not grow: the neighbor shows only mid-drag");
+  assert.equal(R.spread(Object.assign({}, r, { mode: "paged-ltr" }), Object.assign({ peek: 1 }, layout), "screen", { width: 800, height: 1000 }, 1).items.length, 1, "vertical only");
+});
