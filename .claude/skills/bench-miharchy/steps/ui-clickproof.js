@@ -81,6 +81,14 @@
       })
     }
 
+    // A wait that runs out is a failure: B.until calls back on timeout too.
+    function wait(what, test, ms, cb) {
+      B.until(test, ms, function(at) {
+        if (at === null) { res.disagreements++; res.failures.push({ tag: "timeout", wait: what, after: res.totalChecks }) }
+        cb()
+      })
+    }
+
     // What a click changed beyond the page: any of it means a control took the click.
     function snapshot() {
       var r = reader.open ? reader.reader : null
@@ -124,9 +132,9 @@
       function ready() {
         if (!reader.open || !reader.reader || reader.reader.state !== "ok" || reader.reader.chapters[reader.reader.index].id !== target.chapters[1]) {
           root.openOn({ mangaId: target.manga, chapterId: target.chapters[1] }, false)
-          B.until(function() {
+          wait("reopen", function() {
             return reader.open && reader.reader && reader.reader.state === "ok" &&
-              reader.reader.chapters[reader.reader.index].id === target.chapters[1] && B.pageShown(0)
+              reader.reader.chapters[reader.reader.index].id === target.chapters[1] && B.pageShown(reader.reader.page)
           }, 15000, reset)
         } else reset()
       }
@@ -143,7 +151,7 @@
           root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { pageFit: "screen" }) })
         }
         reader.jump(pageIdx)
-        B.until(function() { return reader.reader && reader.reader.page === pageIdx && B.pageShown(pageIdx) }, 5000, function() {
+        wait("jump", function() { return reader.reader && reader.reader.page === pageIdx && B.pageShown(pageIdx) }, 5000, function() {
           hover(reader, Math.round(reader.width / 2), Math.round(reader.height / 2))
           if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
           B.later(35, cb)
@@ -255,14 +263,14 @@
             })
             if (stillOpen && afterBook !== beforeBook) {
               reader.run("reader.bookmark")
-              B.until(function() { return reader.reader && reader.reader.chapters[afterChap].bookmarked === beforeBook }, 3000, function() {
+              wait("bookmark undo", function() { return reader.reader && reader.reader.chapters[afterChap].bookmarked === beforeBook }, 3000, function() {
                 if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
                 next()
               })
               return
             }
             if (changed.indexOf("chapter") !== -1) {
-              B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" }, 5000, next)
+              wait("chapter change", function() { return reader.open && reader.reader && reader.reader.state === "ok" }, 5000, next)
               return
             }
             next()
@@ -285,10 +293,10 @@
       var target = B.ids.webtoon
       if (reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip) return cb()
       root.openOn({ mangaId: target.manga, chapterId: target.chapter }, false)
-      B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip }, 15000, function() {
+      wait("webtoon open", function() { return reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip }, 15000, function() {
         var st = B.strip()
         var lastH = 0, stableAt = 0
-        B.until(function() {
+        wait("webtoon layout", function() {
           if (!st || st.contentHeight <= st.height * 2) return false
           if (Math.abs(st.contentHeight - lastH) > 2) { lastH = st.contentHeight; stableAt = B.now(); return false }
           return B.now() - stableAt >= 250
