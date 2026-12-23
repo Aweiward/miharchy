@@ -8,6 +8,7 @@
 #   bench.sh run <label> <tree> <scenario> <size> <reps> [mode]
 #                                         run a scenario <reps> times (plus one warm-up) with <tree>'s window/ and core/
 #                                         (and shell/, the Quickshell root, of a tree that has one)
+# BENCH_PATCH=<file>: a patch (-p1, from the app's root) for the run's copy of the window: a deliberate break.
 # Qt's compiled-QML cache is the label's own dir (BENCH_QML_CACHE, default $TMPROOT/qmlcache/<label>), never
 # ~/.cache/quickshell. It fills during rep 0, so reps 1.. start warm; BENCH_CACHE=empty empties it before every rep,
 # so each rep is a first launch. The window's other caches (Qt's pipeline cache, Mesa's shaders, fontconfig) live under
@@ -183,11 +184,14 @@ case ${1:-} in
     mkdir -p "$results"
     app=$BENCH/app/$label; home=$BENCH/home/$label; mkdir -p "$home"
     steps=$TMPROOT/$label-$scenario.js
-    { echo "(function() {"; cat "$skill/steps/prelude.js" "$skill/steps/$scenario.js"; echo "})()"; } > "$steps"
+    { echo "(function() {"; cat "$skill/steps/prelude.js" "$skill/steps/$scenario.js"; echo "})()"; } | sed "s|@DIR@|$results|g" > "$steps"   # @DIR@: where a step may save files
+    mkdir -p "$results/frames"
     rm -rf "$app"; mkdir -p "$app"; cp -r "$tree/window" "$app/"
     # A tree before the thin root runs `-p window`, with the window's root file shell.qml.
     qsroot=$app/window; main=$app/window/shell.qml
     if [ -d "$tree/shell" ]; then cp -r "$tree/shell" "$app/"; qsroot=$app/shell; main=$app/window/Main.qml; fi
+    # A deliberate break (a proof has to fail on it) goes into the copy, so the tree stays clean and the label says so.
+    [ -z "${BENCH_PATCH:-}" ] || patch -s -d "$app" -p1 < "$BENCH_PATCH"
     qmlcache=${BENCH_QML_CACHE:-$TMPROOT/qmlcache/$label}
     python3 "$verify/patch-window.py" "$app/window" "$steps" "$results"
     python3 - "$main" <<'PY'
@@ -215,6 +219,12 @@ PY
         sync -f "$data"
       fi
       echo "{\"copyMs\": $(( $(date +%s%3N) - c0 ))}" > "$run/copy.json"
+      site=
+      if [ -f "$fix/net" ]; then   # a mock source's site, counting requests (fixture-net.py)
+        python3 "$here/mocksite.py" "$BENCH/fixtures/raw" "$run/net.tsv" "$run/site-port" 9>&- & site=$!
+        for _ in $(seq 100); do [ -f "$run/site-port" ] && break; sleep 0.05; done
+        export MIHARCHY_BENCH_SITE=http://127.0.0.1:$(cat "$run/site-port")
+      fi
       core_start "${BENCH_CORE_TREE:-$tree}" "$data" "$run/core"
       # Core is a login service: by the time a window opens, it has served a library before. BENCH_COLD_CORE=1 skips this.
       [ -n "${BENCH_COLD_CORE:-}" ] || api "$run/core" library.list '{}' > /dev/null
@@ -230,6 +240,7 @@ PY
       wait "$tpid" || true
       date +%s%3N > "$run/t1"
       core_stop "$run/core"
+      [ -z "$site" ] || kill "$site"
       find "$data/covers" -name '*-w*' -type f 2>/dev/null | wc -l > "$run/gridfiles"
       BENCH_NATIVE=$native python3 "$here/collect.py" "$run" "$label" "$tree" "$scenario" "$mode" "$size" "$k" > "$results/$k.json"
       echo "$label $scenario${mode:+ $mode} $size rep $k: $(jq -c '.bench | with_entries(.value |= (if type == "object" then del(.raw) else . end))' "$results/$k.json")"

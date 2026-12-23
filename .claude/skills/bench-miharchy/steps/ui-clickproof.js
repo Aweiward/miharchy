@@ -1,8 +1,11 @@
   // ui-clickproof: real-window generated click proof against independent Mihon v0.21.3 oracle.
   // Covers:
   //   1. All 15 live HUD control rectangles in hidden, shown_unarmed (>250ms dwell), and shown_armed, and each in
-  //      shown_unarmed and shown_armed across all 6 layouts x all 4 inversions. Every click logs one BENCH click
-  //      record (collect.py writes them to the run dir's clicks.jsonl).
+  //      shown_unarmed and shown_armed across all 6 layouts x all 4 inversions, in paged-rtl, paged-ltr, paged-vertical
+  //      and webtoon. Every click logs one BENCH click record (collect.py writes them to the run dir's clicks.jsonl).
+  // BENCH_SHARD=<i>/<n> runs every n-th check only: clickproof.sh splits the proof over n windows at once.
+  // zoomMenu marks an unarmed click on a zoomed page where the tap zone does nothing: no turn and no pan tell a tap
+  // that reached the page from one a control swallowed. There the HUD has to hide and nothing may fire.
   //   2. Generated grid + zone boundary + seeded random points (seed 0x4d69686f) across all 6 layouts,
   //      all 4 inversions, paged-rtl, paged-ltr, paged-vertical, and webtoon (L/M/R thirds, top & bottom)
   //      in hidden, shown_unarmed, and shown_armed (including empty-bar passthrough while armed).
@@ -22,8 +25,7 @@
         shown_unarmed: { total: 0, ok: 0, fail: 0 },
         shown_armed: { total: 0, ok: 0, fail: 0 }
       },
-      controlRects: [],
-      stripControlRects: [],
+      controlRects: {},
       doubleClick: {},
       verticalPaged: {},
       failures: []
@@ -97,7 +99,7 @@
       return {
         open: !!reader.open, panel: !!reader.panelOpen, chapters: !!reader.chaptersOpen, editing: !!reader.editing,
         chapter: r ? r.index : -1, page: r ? r.page : -1, mode: r ? r.mode : "", fit: reader.pageFit, zoom: reader.zoom,
-        stripZoom: reader.stripZoom, bookmarked: !!(r && r.chapters[r.index] && r.chapters[r.index].bookmarked),
+        stripZoom: reader.stripZoom, width: reader.webtoonWidth, bookmarked: !!(r && r.chapters[r.index] && r.chapters[r.index].bookmarked),
         stripY: st && st.visible ? Math.round(st.contentY) : 0,
         viewX: reader.open ? Math.round(reader.flick().contentX) : 0, viewY: reader.open ? Math.round(reader.flick().contentY) : 0
       }
@@ -105,7 +107,7 @@
     function fired(a, b) {
       var out = []
       if (!b.open) return ["closed"]
-      ;["panel", "chapters", "editing", "chapter", "mode", "fit", "zoom", "stripZoom", "bookmarked"].forEach(function(k) { if (a[k] !== b[k]) out.push(k) })
+      ;["panel", "chapters", "editing", "chapter", "mode", "fit", "zoom", "stripZoom", "width", "bookmarked"].forEach(function(k) { if (a[k] !== b[k]) out.push(k) })
       if (Math.abs(b.page - a.page) > 1) out.push("jump")
       return out
     }
@@ -147,10 +149,10 @@
         if (contextMenu.open) key("Esc")
         var guard = 0
         while (reader.reader.mode !== mode && guard++ < 8) reader.run("reader.mode")
-        if (reader.zoom !== 1) reader.run("reader.zoomReset")
-        if (reader.pageFit !== "screen") {
+        if (reader.inStrip ? reader.stripZoom !== 1 : reader.zoom !== 1) reader.run("reader.zoomReset")
+        if (reader.pageFit !== "screen" || String(reader.webtoonWidth) !== "60") {
           var st = root.settingsState
-          root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { pageFit: "screen" }) })
+          root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { pageFit: "screen", webtoonWidth: "60" }) })
         }
         reader.jump(pageIdx)
         wait("jump", function() { return reader.reader && reader.reader.page === pageIdx && B.pageShown(pageIdx) }, 5000, function() {
@@ -179,10 +181,10 @@
       { id: "hudZoomResetBtn", frac: 0.5 },
       { id: "hudZoomOutBtn", frac: 0.5 }
     ]
-    var ctrlMap = {}
+    var MODES = ["paged-rtl", "paged-ltr", "paged-vertical", "webtoon"]
 
     function controlAt(x, y, mode) {
-      var rects = mode === "webtoon" ? res.stripControlRects : res.controlRects
+      var rects = res.controlRects[mode] || []
       for (var i = 0; i < rects.length; i++) {
         var c = rects[i]
         if (x >= c.left && x < c.left + c.w && y >= c.top && y < c.top + c.h) return c
@@ -190,50 +192,44 @@
       return null
     }
 
-    // The controls of the HUD now shown, as rects in the reader's coordinates.
-    function collectControls(into) {
-      controlDefs.forEach(function(def) {
-        var item = find(reader, function(i) { return i.objectName === def.id && i.visible && i.width > 0 && i.height > 0 })
-        if (!item) return
-        var tl = item.mapToItem(reader, 0, 0)
-        var p = item.mapToItem(reader, Math.round(item.width * def.frac), Math.round(item.height / 2))
-        into.push({ name: def.name || def.id, id: def.id, left: Math.round(tl.x), top: Math.round(tl.y), x: Math.round(p.x), y: Math.round(p.y), w: Math.round(item.width), h: Math.round(item.height) })
-      })
-    }
-
-    // Paged first (the matrix clicks those rects), then the strip's HUD, which webtoon records name their control from.
+    // The controls of the HUD in each mode, as rects in the reader's coordinates.
     function discoverControls(cb) {
-      openPaged("paged-rtl", 5, function() {
-        key("i")
-        B.later(80, function() {
-          collectControls(res.controlRects)
-          res.controlRects.forEach(function(c) { ctrlMap[c.name] = c })
+      B.series(MODES.map(function(mode) { return function(next) {
+        openPaged(mode, 5, function() {
           key("i")
-          ensureWebtoon(function() {
-            key("i")
-            B.later(80, function() {
-              collectControls(res.stripControlRects)
-              key("i")
-              B.later(50, cb)
+          B.later(80, function() {
+            res.controlRects[mode] = []
+            controlDefs.forEach(function(def) {
+              var item = find(reader, function(i) { return i.objectName === def.id && i.visible && i.width > 0 && i.height > 0 })
+              if (!item) return
+              var tl = item.mapToItem(reader, 0, 0)
+              var p = item.mapToItem(reader, Math.round(item.width * def.frac), Math.round(item.height / 2))
+              res.controlRects[mode].push({ name: def.name || def.id, id: def.id, left: Math.round(tl.x), top: Math.round(tl.y), x: Math.round(p.x), y: Math.round(p.y), w: Math.round(item.width), h: Math.round(item.height) })
             })
+            key("i")
+            B.later(50, next)
           })
         })
-      })
+      } }), cb)
     }
 
     function checkPagedPoint(mode, layout, invert, x, y, stateKey, tag, expectCtrl, next) {
       var startPage = 5
       openPaged(mode, startPage, function() {
-        // At zoom 1 a press on these two changes nothing, so it could not be told from a tap that passed through.
+        var strip = mode === "webtoon"
+        // At zoom 1 (the strip: at its default width) a press on these changes nothing, so it could not be told from a tap that passed through.
         var under = controlAt(x, y, mode)
-        if (under && (under.id === "hudZoomOutBtn" || under.id === "hudZoomResetBtn")) {
+        if (under && ((under.id === "hudZoomOutBtn" && !strip) || under.id === "hudZoomResetBtn")) {
           reader.run("reader.zoomIn")
           if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
         }
         setTap(layout, invert)
         var oracle = mihonAction(mode, layout, invert, x, y, reader.width, reader.height)
+        if (strip) { B.later(60, go); return }   // the strip settles at its place, and at its width
+        go()
 
         function fire() {
+          if (strip) startPage = reader.reader.page
           var hudBefore = !!reader.hudShown
           var armedBefore = !!reader.hudArmed
           var before = snapshot()
@@ -241,7 +237,7 @@
           var scrubAt = under && under.id === "hudScrubber" ? (x - under.left) / under.w * (reader.reader.pages.length - 1) : null
           var beforeChap = before.chapter, beforeBook = before.bookmarked
           click(reader, x, y)
-          B.later(120, function() {
+          B.later(strip ? 220 : 120, function() {
             var after = snapshot()
             var changed = fired(before, after)
             var stillOpen = after.open
@@ -265,11 +261,16 @@
               else if (expectCtrl.id === "hudScrubber") hit = stillOpen && afterPage !== startPage && Math.abs(afterPage - scrubAt) <= 0.6
               else if (expectCtrl.id === "hudModeBtn") hit = afterMode !== beforeMode
               else if (expectCtrl.id === "hudFitBtn") hit = afterFit !== beforeFit
+              else if (strip && expectCtrl.id === "hudZoomInBtn") hit = Number(after.width) > Number(before.width)
+              else if (strip && expectCtrl.id === "hudZoomOutBtn") hit = Number(after.width) < Number(before.width)
+              else if (strip && expectCtrl.id === "hudZoomResetBtn") hit = String(after.width) === "60" && String(before.width) !== "60"
               else if (expectCtrl.id === "hudZoomInBtn") hit = afterZoom > beforeZoom
               else if (expectCtrl.id === "hudZoomOutBtn") hit = afterZoom < beforeZoom
               else if (expectCtrl.id === "hudZoomResetBtn") hit = afterZoom === 1 && beforeZoom !== 1
               // A control's press never turns by a tap zone as well; only the scrubber moves the page.
-              ok = hudBefore && armedBefore && hit && (expectCtrl.id === "hudScrubber" || actDelta === 0)
+              // In the strip a zone would scroll half a view; a new width moves the strip under its anchor, by less.
+              var quiet = !strip || /Scrubber|Zoom|Mode/.test(expectCtrl.id) || Math.abs(after.stripY - before.stripY) <= 20 || !stillOpen || afterChap !== beforeChap
+              ok = hudBefore && armedBefore && hit && quiet && (expectCtrl.id === "hudScrubber" || strip || actDelta === 0)
             } else {
               var stateOk = stateKey === "hidden" ? !hudBefore : stateKey === "shown_unarmed" ? (hudBefore && !armedBefore) : (hudBefore && armedBefore)
               // On a zoomed page a tap pans or scrolls its way before it turns (Mihon's navigate to pan).
@@ -280,13 +281,15 @@
               // A tap that reaches the page hides the HUD. A control that swallows it leaves the HUD up, which is
               // all that tells the two apart where the tap zone does nothing.
               var reached = stateKey !== "shown_unarmed" || !hudAfter
-              ok = stateOk && reached && changed.length === 0 && (turned || still || panned)
+              var scrolled = strip && Math.abs(after.stripY - before.stripY - oracle.delta * Math.round(reader.height / 2)) <= 20
+              ok = stateOk && reached && changed.length === 0 && (strip ? scrolled : turned || still || panned)
             }
             record(stateKey, ok, {
               tag: tag, mode: mode, layout: layout, inversion: invert, point: [x, y],
               target: expectCtrl ? expectCtrl.name : null, hudBefore: hudBefore, armedBefore: armedBefore,
+              zoomMenu: stateKey === "shown_unarmed" && before.zoom > 1 && oracle.region === "MENU" && !strip,
               expected: stateKey === "shown_armed" && expectCtrl ? { press: expectCtrl.name, page: expectCtrl.id === "hudScrubber" ? Math.round(scrubAt) : undefined } : { delta: oracle.delta, region: oracle.region },
-              observed: { delta: actDelta, changed: changed, page: stillOpen ? afterPage : null, zoom: before.zoom, dx: dx, dy: dy, hudAfter: hudAfter }
+              observed: { delta: actDelta, changed: changed, page: stillOpen ? afterPage : null, zoom: before.zoom, width: [before.width, after.width], dx: dx, dy: strip ? after.stripY - before.stripY : dy, hudAfter: hudAfter }
             })
             if (stillOpen && afterBook !== beforeBook) {
               reader.run("reader.bookmark")
@@ -304,23 +307,25 @@
           })
         }
 
-        if (stateKey === "hidden") {
-          fire()
-        } else if (stateKey === "shown_unarmed") {
-          hover(reader, x, y)
-          B.later(290, fire)
-        } else {
-          key("i")
-          B.later(60, fire)
+        function go() {
+          if (stateKey === "hidden") {
+            fire()
+          } else if (stateKey === "shown_unarmed") {
+            hover(reader, x, y)
+            B.later(290, fire)
+          } else {
+            key("i")
+            B.later(60, fire)
+          }
         }
       })
     }
 
     function ensureWebtoon(cb) {
       var target = B.ids.webtoon
-      if (reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip) return cb()
+      if (reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip && reader.reader.chapters[reader.reader.index].id === target.chapter) return cb()
       root.openOn({ mangaId: target.manga, chapterId: target.chapter }, false)
-      wait("webtoon open", function() { return reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip }, 15000, function() {
+      wait("webtoon open", function() { return reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip && reader.reader.chapters[reader.reader.index].id === target.chapter }, 15000, function() {
         var st = B.strip()
         var lastH = 0, stableAt = 0
         wait("webtoon layout", function() {
@@ -387,22 +392,28 @@
         var steps = []
 
         // 1. All 15 live HUD control rectangles in hidden, shown_unarmed, and shown_armed (45 checks)
-        res.controlRects.forEach(function(c) {
+        res.controlRects["paged-rtl"].forEach(function(c) {
           steps.push(function(n) { checkPagedPoint("paged-rtl", "default", "none", c.x, c.y, "hidden", "ctrl:" + c.name, c, n) })
           steps.push(function(n) { checkPagedPoint("paged-rtl", "default", "none", c.x, c.y, "shown_unarmed", "ctrl:" + c.name, c, n) })
           steps.push(function(n) { checkPagedPoint("paged-rtl", "default", "none", c.x, c.y, "shown_armed", "ctrl:" + c.name, c, n) })
         })
 
-        // 2. Every control across all 6 layouts x all 4 inversions, unarmed and armed (15 x 24 x 2 = 720 checks)
+        // 2. Every control across all 6 layouts x all 4 inversions x all 4 modes, unarmed and armed (15 x 24 x 2 checks
+        // a paged mode; the strip's HUD has no Fit button to press, so 14)
         var layouts = ["default", "l", "kindle", "edge", "rightLeft", "disabled"]
         var invs = ["none", "horizontal", "vertical", "both"]
-        var chBtn = ctrlMap["hudChaptersBtn"]
-        if (res.controlRects.length !== controlDefs.length) { res.disagreements++; res.failures.push({ tag: "controls", found: res.controlRects.map(function(c) { return c.name }) }) }
-        layouts.forEach(function(lay) {
-          invs.forEach(function(inv) {
-            res.controlRects.forEach(function(c) {
-              steps.push(function(n) { checkPagedPoint("paged-rtl", lay, inv, c.x, c.y, "shown_unarmed", "matrix:" + lay + "/" + inv + "/" + c.name, c, n) })
-              steps.push(function(n) { checkPagedPoint("paged-rtl", lay, inv, c.x, c.y, "shown_armed", "matrix:" + lay + "/" + inv + "/" + c.name, c, n) })
+        var chBtn = res.controlRects["paged-rtl"].filter(function(c) { return c.id === "hudChaptersBtn" })[0]
+        MODES.forEach(function(mode) {
+          var rects = res.controlRects[mode]
+          var wanted = controlDefs.filter(function(d) { return mode !== "webtoon" || d.id !== "hudFitBtn" })
+          if (rects.length !== wanted.length) { res.disagreements++; res.failures.push({ tag: "controls", mode: mode, found: rects.map(function(c) { return c.name }) }) }
+          layouts.forEach(function(lay) {
+            invs.forEach(function(inv) {
+              rects.forEach(function(c) {
+                var tag = "matrix:" + mode + "/" + lay + "/" + inv + "/" + c.name
+                steps.push(function(n) { checkPagedPoint(mode, lay, inv, c.x, c.y, "shown_unarmed", tag, c, n) })
+                steps.push(function(n) { checkPagedPoint(mode, lay, inv, c.x, c.y, "shown_armed", tag, c, n) })
+              })
             })
           })
         })
@@ -550,7 +561,9 @@
           })
         })
 
-        B.series(steps, function() {
+        var shard = (Quickshell.env("BENCH_SHARD") || "0/1").split("/").map(Number)
+        res.steps = steps.length
+        B.series(steps.filter(function(s, i) { return i % shard[1] === shard[0] }), function() {
           B.result("clickproof", res)
           B.later(200, done)
         })

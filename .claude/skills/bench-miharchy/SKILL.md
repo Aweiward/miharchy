@@ -29,6 +29,17 @@ python3 $s/look-check.py <qml results> <native results>         # ui-look-shots 
 
 `BENCH_LOOK=1` turns every filter on in `paged` and `strip`. Only `look-check.py` sees a shader that fails to load: a timing run passes without it.
 
+The reader's proofs, each with a report that exits 1 when it does not hold:
+
+```sh
+$s/clickproof.sh <label> . [shards]          # every HUD control and tap zone, 4 modes x 6 layouts x 4 inversions, in parallel windows
+python3 $s/clickproof-report.py <dir> [<dir of a run with BENCH_PATCH=$s/swallow.patch>]
+MIHARCHY_BENCH_DIR=<look-fixture dir> $s/bench.sh run <label> . redecode 40 5    # then redecode-report.py <label>: blank frames, from pixels
+$s/bench.sh run <label> . refetch 2000net 5  # then refetch-report.py <label>: what a source's site is asked, phase by phase
+```
+
+`fixture-net.py` builds `lib-2000net`: a mock source, installed as a signed extension in the scratch core, whose site (`mocksite.py`) logs each request. `BENCH_PATCH=<file>` applies a deliberate break to a run's copy of the window; the tree stays clean.
+
 The gate reads each rule in three classes (P3, `.claude/perf/05-phase3.md`). Hard fails at once: a rep past 1.5 times a bound, an `"of": "any"` rule broken by any rep, errors, missing data. Close runs the scenario once more as `<label>-rerun`, and the gate passes only if the rerun is clean: a median over its bound, 2 or more reps over a worst bound, a slow core fsync in the window. One rep over a worst bound, inside 1.5 times, is a note. A rule's `"reps"` raises its scenario's reps: the first-start webtoon stall probe (`opentrace-webtoon-2000`, native only) takes 55.
 
 `BENCH_NATIVE=1` before `bench.sh run` or `gate.sh` draws the pages with the native page surface (`native/`, built from the tree under test into `$TMPDIR/miharchy-bench/native-<source hash>`), with exactly what the launcher sets for it (the tree's `window/native.sh`: the module on `QML_IMPORT_PATH`, `QV4_GC_TIMELIMIT=1`). Without it the window runs with `MIHARCHY_NATIVE_PAGES=0`: the QML page view, which the window draws only where the module is missing or that flag asks for it. A label holds runs of one flag only; the gate row's code hash covers `native/` and the flag. A native paged, strip or open run the surface did not draw fails the gate, and so does a run without the flag that the surface drew.

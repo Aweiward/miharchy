@@ -1,0 +1,17 @@
+--- a/window/ReaderView.qml
++++ b/window/ReaderView.qml
+@@ -1914,12 +1914,9 @@
+       }
+       onPositionChanged: function(mouse) { view.hudControlMotion(btnMouse, mouse.x, mouse.y) }
+       onPressed: function(mouse) {
+-        if (!view.hudControlReady(btnMouse, mouse.x, mouse.y)) {
+-          mouse.accepted = false
+-          return
+-        }
++        view.hudControlReady(btnMouse, mouse.x, mouse.y)
+       }
+-      onClicked: btn.clicked()
++      onClicked: if (view.hudArmed) btn.clicked()
+     }
+   }
+ 

@@ -1,0 +1,98 @@
+  // Every change that decodes the pages in view again (width, zoom, fit, split, rotate, crop, levels), in the strip and paged:
+  // each frame of the real window for a while after it is saved small, with where the pages sit, and the surface's own
+  // blank count. redecode-report.py reads the pixels: a blank frame is one where part of a page's place shows no page.
+  // Fixture: look-fixture.py's chapter (no black rows in a page). BENCH_MODE=real: real pages, the surface's count only.
+  return [[0, function() {
+    B.hook()
+    var REAL = Quickshell.env("BENCH_MODE") === "real", WATCH = REAL ? 1200 : 450
+    var off = { grayscale: false, invertColors: false, readerDim: "0", tintColor: "off", readerTheme: "black", smartBackground: false, dualPageSplit: false, dualPageInvert: false, rotateWide: false, rotateWideInvert: false,
+      dualPageSplitWebtoon: false, dualPageInvertWebtoon: false, rotateWideWebtoon: false, rotateWideInvertWebtoon: false, cropBordersPaged: false, cropBordersWebtoon: false, autoLevels: false, pageFit: "screen", webtoonWidth: "60" }
+    function set(values) { var st = root.settingsState; root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, values) }) }
+    // Where the pages in view sit, [page, x, y, width, height] in the reader, cut to it.
+    function places() {
+      var out = []
+      var add = function(n, x, y, w, h) {
+        var l = Math.max(0, x), t = Math.max(0, y), r = Math.min(reader.width, x + w), b = Math.min(reader.height, y + h)
+        if (r - l > 1 && b - t > 1) out.push([n, Math.round(l), Math.round(t), Math.round(r - l), Math.round(b - t)])
+      }
+      if (reader.inStrip) {
+        var st = B.strip()
+        for (var n = 0; n < reader.reader.pages.length; n++) {
+          var d = st.itemAtIndex(n)
+          if (!d) continue
+          var p = d.mapToItem(reader, 0, 0), q = d.mapToItem(reader, d.width, d.height)
+          add(n, p.x, p.y, q.x - p.x, q.y - p.y)
+        }
+      } else if (reader.shown) {
+        var f = reader.flick()
+        reader.shown.items.forEach(function(it) { add(it.page, it.x - f.contentX, it.y - f.contentY, it.width, it.height) })
+      }
+      return out
+    }
+    var all = []
+    function watch(name, change) { return function(next) {
+      var frames = 0, blanks = 0, fetches = 0, s = B.surface(), before = s ? s.stats().decodes : 0, end = 0, saved = 0, over = false
+      var onFrame = function() {
+        if (over) return
+        frames++
+        if (B.blankPages() > 0) blanks++
+        if (!REAL) {
+          var k = frames, at = places()
+          reader.grabToImage(function(r) { r.saveToFile("@DIR@/frames/" + (Quickshell.env("BENCH_REP") || 0) + "-" + name + "-" + k + ".png"); saved++ }, Qt.size(Math.round(reader.width / 8), Math.round(reader.height / 8)))
+          B.result("frame", { change: name, k: k, places: at })
+        } else keyRoot.Window.window.update()
+        if (B.now() > end) { over = true; keyRoot.Window.window.afterAnimating.disconnect(onFrame); B.later(250, function() {
+          all.push({ change: name, frames: frames, saved: saved, blankFrames: blanks, decodes: s ? s.stats().decodes - before : null, settledBlank: B.blankPages() })
+          next()
+        }) }
+      }
+      end = B.now() + WATCH
+      keyRoot.Window.window.afterAnimating.connect(onFrame)
+      change()
+      keyRoot.Window.window.update()
+    } }
+    B.settle(function() {
+      set(off)
+      var steps = []
+      var strip = function(name, v) { steps.push(watch("strip-" + name, function() { set(v) })) }
+      var paged = function(name, v) { steps.push(watch("paged-" + name, typeof v === "function" ? v : function() { set(v) })) }
+      steps.push(function(next) {
+        root.openOn({ mangaId: B.ids.webtoon.manga, chapterId: B.ids.webtoon.chapter }, false)
+        B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip && B.pageShown(0) }, 30000, function() {
+          B.later(REAL ? 1500 : 400, function() {
+            var st = B.strip()
+            if (REAL) st.contentY = Math.round(st.height * 2); else reader.jump(1)
+            B.later(REAL ? 1500 : 700, next)
+          })
+        })
+      })
+      strip("wider", { webtoonWidth: "80" }); strip("narrower", { webtoonWidth: "50" }); strip("back", { webtoonWidth: "60" })
+      if (!REAL) {
+        strip("split", { dualPageSplitWebtoon: true }); strip("splitinv", { dualPageInvertWebtoon: true }); strip("split-width", { webtoonWidth: "70" })
+        strip("unsplit", { dualPageSplitWebtoon: false, dualPageInvertWebtoon: false }); strip("rotate", { rotateWideWebtoon: true }); strip("rotateinv", { rotateWideInvertWebtoon: true })
+        strip("rotate-to-split", { rotateWideWebtoon: false, rotateWideInvertWebtoon: false, dualPageSplitWebtoon: true }); strip("whole", { dualPageSplitWebtoon: false, webtoonWidth: "60" })
+      }
+      strip("crop", { cropBordersWebtoon: true }); strip("uncrop", { cropBordersWebtoon: false }); strip("levels", { autoLevels: true }); strip("nolevels", { autoLevels: false })
+      strip("look-wider", { webtoonWidth: "80", grayscale: true, tintColor: "#ff9800", tintMode: "overlay" }); strip("look-back", { webtoonWidth: "60", grayscale: false, tintColor: "off" })
+      // Three widths in one go, faster than a decode.
+      steps.push(watch("strip-burst", function() { set({ webtoonWidth: "70" }); B.later(12, function() { set({ webtoonWidth: "80" }); B.later(12, function() { set({ webtoonWidth: "100" }) }) }) }))
+      steps.push(function(next) {
+        set({ webtoonWidth: "60" })
+        root.openOn({ mangaId: B.ids.ltr.manga, chapterId: B.ids.ltr.chapter }, false)
+        B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" && !reader.inStrip && B.pageShown(reader.reader.page) }, 30000, function() {
+          reader.jump(2)
+          B.until(function() { return B.pageShown(2) }, 10000, function() { B.later(700, next) })
+        })
+      })
+      var run = function(id) { return function() { reader.run(id) } }
+      paged("zoomin", run("reader.zoomIn")); paged("zoomin2", run("reader.zoomIn")); paged("zoomreset", run("reader.zoomReset"))
+      paged("fitwidth", { pageFit: "width" }); paged("fitscreen", { pageFit: "screen" })
+      paged("rotate", { rotateWide: true }); paged("rotateinv", { rotateWideInvert: true }); paged("unrotate", { rotateWide: false, rotateWideInvert: false })
+      paged("split", { dualPageSplit: true }); paged("unsplit", { dualPageSplit: false })
+      paged("crop", { cropBordersPaged: true }); paged("uncrop", { cropBordersPaged: false }); paged("levels", { autoLevels: true }); paged("nolevels", { autoLevels: false })
+      B.series(steps, function() {
+        B.result("redecode", { surface: B.surface() ? 1 : 0, size: reader.width + "x" + reader.height, changes: all })
+        B.later(300, done)
+      })
+    })
+  }]]
