@@ -11,3 +11,5 @@ ts	phase	decision	why	evidence	result
 2026-12-23T08:04:02	blast-radius	a shaded image stays visible under the software renderer	no ShaderEffect draws there	rzt-sw-base and rzt-sw-a both empty, rzt-sw-b shows the page	an older gap, now closed for filters; wide strip pages stay empty there as at 20e2c71
 2026-12-23T08:04:02	blast-radius	a full page cache costs core start 25 ms	init lists and sorts the files	1500 files: 953 to 964 ms, none: 931 to 945 ms	cleared
 2026-12-23T08:35:09	review	grok's findings: fixed 5, 7, 8, 9, 10; rejected 1, 2, 3, 4, 6, 11	1 disproved by a run; the rest in report.md	rzt-looks: looks equal pages at 9 stops; review-grok.md	the fill also held its budget only until it stopped: fixed
+2026-12-23T11:36:04	gate	the opentrace-ltr close line is an old slow mode, not a cost of this work	page list arrives about 20 ms late in some opens	over 60 ms: 9 of 68 at 20e2c71, 8 of 68 at fd0e745; rzt-z-open30-ng median 50, 3 of 31	clean in the rerun
+2026-12-23T11:36:04	final	all proofs rerun on fd0e745	no earlier run is relabelled	rzt-z-*	0 blank, 0 refetches, 0 pixel failures, clickproof 3008 of 3008 on both
