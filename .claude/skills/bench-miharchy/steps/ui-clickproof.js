@@ -250,6 +250,7 @@
             var afterBook = stillOpen ? after.bookmarked : beforeBook
             var actDelta = stillOpen && afterChap === beforeChap ? afterPage - startPage : 0
             var dx = after.viewX - before.viewX, dy = after.viewY - before.viewY
+            var hudAfter = !!reader.hudShown
 
             var ok = false
             if (stateKey === "shown_armed" && expectCtrl) {
@@ -276,13 +277,16 @@
               var turned = oracle.delta !== 0 && actDelta === oracle.delta
               var still = oracle.delta === 0 && actDelta === 0 && dx === 0 && dy === 0
               var panned = before.zoom > 1 && actDelta === 0 && !!way && Math.sign(dx) === way[0] && Math.sign(dy) === way[1]
-              ok = stateOk && changed.length === 0 && (turned || still || panned)
+              // A tap that reaches the page hides the HUD. A control that swallows it leaves the HUD up, which is
+              // all that tells the two apart where the tap zone does nothing.
+              var reached = stateKey !== "shown_unarmed" || !hudAfter
+              ok = stateOk && reached && changed.length === 0 && (turned || still || panned)
             }
             record(stateKey, ok, {
               tag: tag, mode: mode, layout: layout, inversion: invert, point: [x, y],
               target: expectCtrl ? expectCtrl.name : null, hudBefore: hudBefore, armedBefore: armedBefore,
               expected: stateKey === "shown_armed" && expectCtrl ? { press: expectCtrl.name, page: expectCtrl.id === "hudScrubber" ? Math.round(scrubAt) : undefined } : { delta: oracle.delta, region: oracle.region },
-              observed: { delta: actDelta, changed: changed, page: stillOpen ? afterPage : null, zoom: before.zoom, dx: dx, dy: dy }
+              observed: { delta: actDelta, changed: changed, page: stillOpen ? afterPage : null, zoom: before.zoom, dx: dx, dy: dy, hudAfter: hudAfter }
             })
             if (stillOpen && afterBook !== beforeBook) {
               reader.run("reader.bookmark")
@@ -350,11 +354,13 @@
               var actDir = dy > 20 ? 1 : dy < -20 ? -1 : 0
               var stateOk = stateKey === "hidden" ? !hudBefore : (hudBefore && !armedBefore)
               var wantDy = oracle.delta * Math.round(reader.height / 2)
-              var ok = stateOk && changed.length === 0 && Math.abs(dy - wantDy) <= 20
+              var hudAfter = !!reader.hudShown
+              var reached = stateKey !== "shown_unarmed" || !hudAfter
+              var ok = stateOk && reached && changed.length === 0 && Math.abs(dy - wantDy) <= 20
               record(stateKey, ok, {
                 tag: tag, mode: "webtoon", layout: layout, inversion: invert, point: [x, y], target: null,
                 hudBefore: hudBefore, armedBefore: armedBefore,
-                expected: { delta: oracle.delta, region: oracle.region, dy: wantDy }, observed: { delta: actDir, dy: dy, changed: changed }
+                expected: { delta: oracle.delta, region: oracle.region, dy: wantDy }, observed: { delta: actDir, dy: dy, changed: changed, hudAfter: hudAfter }
               })
               next()
             })
