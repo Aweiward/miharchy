@@ -828,11 +828,17 @@ void PageSurface::planStrip() {
             const bool vis = bot > m_scrollY && top < m_scrollY + H;
             if (vis || (viewReady && inflight < kMaxFetch)) { startSlot(i, vis); ++inflight; }
         }
-        if (s.state != Slot::Ready) continue;
+        // A page decoding again still has its last decode, and a scroll meanwhile needs slabs of it as before.
+        if (s.state != Slot::Ready && s.src.isNull()) continue;
         QVector<int> which;
         for (int k = 0; k < s.tiles.size(); ++k) {
             Tile &t = s.tiles[k];
-            const QRectF at = tileAt(i, t);
+            QRectF at;
+            if (s.state == Slot::Ready) at = tileAt(i, t);
+            else {   // its shape may not be the page's shape now
+                for (const Quad &q : quadsOf(i, s.decoded, s.wide, t)) at |= q.rect;
+                at.translate(0, m_scrollY);
+            }
             const qreal tt = at.top(), tb = at.bottom();
             if (tb > z0 && tt < z1) { if (!t.handed && !t.building) which.append(k); }
             else if (t.handed && (tb <= z0 - H || tt >= z1 + H)) { m_drop.append(t.id); t.handed = false; t.id = 0; }
@@ -844,6 +850,7 @@ void PageSurface::planStrip() {
 void PageSurface::startSlot(int i, bool urgent) {
     Slot &s = m_slots[i];
     cancel(s);
+    for (Tile &t : s.tiles) t.building = false;   // cancel() stopped those cuts: planStrip asks for them again
     s.state = Slot::Fetching;
     ++m_fetches;
     const int ep = s.epoch;
@@ -1018,6 +1025,7 @@ void PageSurface::buildTiles(int i, const QVector<int> &which) {
         QPointer<PageSurface> self(this);
         const QImage src = s.src;
         const int ep = s.epoch, y = t.y0 - t.pad, h = t.texH;
+        const qint64 of = src.cacheKey();
         const auto live = s.live;
         pool->start([=] {
             if (live && !*live) return;
@@ -1030,15 +1038,16 @@ void PageSurface::buildTiles(int i, const QVector<int> &which) {
                 else if (f == QImage::Format_RGB888) for (int x = 0; x < src.width(); ++x, in += 3, out += 4) { out[0] = in[0]; out[1] = in[1]; out[2] = in[2]; out[3] = 255; }
                 else for (int x = 0; x < src.width(); ++x, ++in, out += 4) { out[0] = out[1] = out[2] = *in; out[3] = 255; }   // Grayscale8
             }
-            QMetaObject::invokeMethod(self.data(), [=] { if (self) self->tileBuilt(i, ep, k, slab); }, Qt::QueuedConnection);
+            QMetaObject::invokeMethod(self.data(), [=] { if (self) self->tileBuilt(i, ep, of, k, slab); }, Qt::QueuedConnection);
         });
     }
 }
 
-void PageSurface::tileBuilt(int i, int epoch, int k, const QImage &img) {
+void PageSurface::tileBuilt(int i, int epoch, qint64 of, int k, const QImage &img) {
     if (i >= m_slots.size()) return;
     Slot &s = m_slots[i];
-    if (epoch != s.epoch || k >= s.tiles.size() || !s.tiles[k].building) return;
+    // A slab of the last decode can land after the new one did, under the same epoch.
+    if (epoch != s.epoch || of != s.src.cacheKey() || k >= s.tiles.size() || !s.tiles[k].building) return;
     Tile &t = s.tiles[k];
     t.building = false; t.handed = true; t.id = m_nextId++;
     m_create.append({t.id, img, t.y0, t.rows, t.pad});

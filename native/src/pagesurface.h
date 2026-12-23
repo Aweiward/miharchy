@@ -257,7 +257,7 @@ private:
     void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked, const QString &shaped);
     void look();
     void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked, const QString &shaped);
-    void tileBuilt(int i, int epoch, int tile, const QImage &img);
+    void tileBuilt(int i, int epoch, qint64 of, int tile, const QImage &img);   // of: the decode it was cut from
     void buildTiles(int i, const QVector<int> &which);
     void texturesLost();
     Want want() const;
