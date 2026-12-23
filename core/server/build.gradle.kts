@@ -54,5 +54,6 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    maxHeapSize = "256m" // core's own heap, so a decode that would run core out of memory fails here
     jvmArgs("-Djava.awt.headless=true", "--enable-native-access=ALL-UNNAMED")
 }

@@ -57,6 +57,16 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aLargeWebpCoverShrinksWithinCoresHeap() {
+        // ImageIO's WebP reader builds the whole frame on the heap, whatever it skips: 3024x4300 ran core out of memory.
+        val webp = javaClass.getResourceAsStream("/cover-large.webp")!!.readBytes()
+        val out = ImageIO.read(ByteArrayInputStream(thumbnail(webp, THUMB_GRID)!!))
+        assertEquals(512 to 728, out.width to out.height)
+        val top = Color(out.getRGB(256, 80)); val bottom = Color(out.getRGB(256, 650))
+        assertTrue(top.red > 150 && top.green < 90 && bottom.red < 40, "$top, $bottom")
+    }
+
+    @Test
     fun aPngAndAJpegCoverComeOutAtTheGridWidth() {
         for (format in listOf("png", "jpeg")) {
             val out = ImageIO.read(ByteArrayInputStream(thumbnail(image(1400, 1900, format), THUMB_GRID)!!))
