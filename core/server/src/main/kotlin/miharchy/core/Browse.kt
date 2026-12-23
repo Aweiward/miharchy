@@ -91,6 +91,7 @@ suspend fun Host.call(req: JsonObject, seconds: Long = 120): JsonElement {
 class Browse(
     private val db: Database, private val host: Host, private val extensions: Extensions, private val covers: Path, private val downloads: DownloadsFolder,
     private val local: Local = Local { downloads.default.resolveSibling("local") },
+    private val pageCache: PageCache = PageCache(covers.resolveSibling("pages")),
 ) {
     /** Gets the chapters each refresh queues for auto-download (#424). Main sets it to the download queue. */
     var autoDownload: suspend (List<Long>) -> Unit = {}
@@ -101,6 +102,7 @@ class Browse(
 
     // For writes the page route starts but does not wait for.
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val fill = PageFill(background)
 
     init { ownerOnlyDir(covers) }
 
@@ -467,34 +469,56 @@ class Browse(
             val bytes = withContext(Dispatchers.IO) { cbzPage(file, index) } ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
             return Image(bytes, sniff(bytes))
         }
-        return fetchPage(chapter, index)
+        val image = fill.first { fetchPage(chapter, index, keep = true) }
+        // Not on the reader's time: the reply goes out first.
+        background.launch {
+            runCatching {
+                val source = sourceOf(chapter)
+                if (source == LOCAL_SOURCE) return@launch
+                // A fresh list, when it replaced an expired one, is the cached one by now.
+                val list = pageList(chapter, fresh = false, awaitCount = false)
+                fill.from(PageFill.Chapter(chapter, list.size, { !pageCache.has(pageKey(source, list[it])) }) { fetchPage(chapter, it, keep = true).bytes.size }, index)
+            }
+        }
+        return image
     }
 
+    private suspend fun sourceOf(chapter: Long): String = db.readPage { c ->
+        c.query("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?", chapter) { it.getLong(1).toString() }.firstOrNull()
+    } ?: throw ApiError(Kind.notFound, "There is no chapter $chapter.")
+
+    /** A page's name in the cache: its source and its entry in the page list, so new image URLs are new pages. */
+    private fun pageKey(source: String, page: JsonObject) = sha1("$source $page")
+
     /**
-     * A page from the source, which the downloader writes to the .cbz. A page that fails on the cached list asks the
+     * A page from the source, which the downloader writes to the .cbz. The page cache answers first; [keep] puts the page
+     * in it, which a download leaves out: a long queue would push out the chapters being read. A page that fails on the cached list asks the
      * source for the list once more: its image URLs may have expired since.
      */
-    internal suspend fun fetchPage(chapter: Long, index: Int): Image {
+    internal suspend fun fetchPage(chapter: Long, index: Int, keep: Boolean = false): Image {
         val list = pageList(chapter, fresh = false, awaitCount = false)
         return try {
-            fetchPage(chapter, index, list)
+            fetchPage(chapter, index, list, keep)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             val fresh = pageList(chapter, awaitCount = false)
             if (fresh == list) throw e
-            fetchPage(chapter, index, fresh)
+            fetchPage(chapter, index, fresh, keep)
         }
     }
 
-    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
+    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>, keep: Boolean): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
-        val source = db.readPage { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
+        val source = sourceOf(chapter)
         if (source == LOCAL_SOURCE) {
             val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
             return Image(bytes, sniff(bytes))
         }
-        return download(buildJsonObject { put("op", "download"); put("source", source); put("page", page) })
+        val key = pageKey(source, page)
+        val fetch: suspend () -> Image = { download(buildJsonObject { put("op", "download"); put("source", source); put("page", page) }) }
+        if (!keep) return withContext(Dispatchers.IO) { pageCache.get(key) }?.let { Image(it, sniff(it)) } ?: fetch()
+        return pageCache.page(key) { fetch().bytes }.let { Image(it, sniff(it)) }
     }
 
     /** A cover, cached in the data folder under its URL's hash, so a new cover URL fetches again. */

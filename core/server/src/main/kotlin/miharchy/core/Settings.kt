@@ -125,19 +125,20 @@ fun backupParts(c: Connection) = Parts(
 fun backupFolder(c: Connection, default: Path): Path = setting(c, "backupPath").content.takeIf { it.isNotEmpty() }?.let(Path::of) ?: default
 
 /**
- * `settings.get`, `settings.set` and `cache.clear` (#375, ADR 0010). [covers] is the cover cache, core's only cache:
- * chapter pages are read from the source or from a download, never kept.
+ * `settings.get`, `settings.set` and `cache.clear` (#375, ADR 0010). [covers] is the cover cache, [pages] the cache of
+ * chapter pages read from sources.
  */
 class Settings(
     private val db: Database, private val covers: Path, private val downloads: DownloadsFolder = DownloadsFolder(covers.resolveSibling("downloads")),
     private val localDefault: Path = covers.resolveSibling("local"),
     /** Called with a new `downloadsPath`; it refuses or starts the move that stores the key (Main sets `Downloads.moveTo`). Null: a plain store. */
     private val moveDownloads: (suspend (String) -> Unit)? = null,
+    private val pages: PageCache? = null,
 ) {
     val routes: Map<String, Route> = mapOf(
         "settings.get" to { _ -> db.run { c -> reply(c) } },
         "settings.set" to { input -> set(input) },
-        "cache.clear" to { _ -> buildJsonObject { put("freed", clearCovers()) } },
+        "cache.clear" to { _ -> buildJsonObject { put("freed", clearCovers() + (pages?.clear() ?: 0)) } },
         // Settings' storage rows (#385): the window cannot know core's data folder, so core measures it.
         "storage.get" to { _ -> storage() },
         // Mihon's "Data and storage" (#450).
@@ -209,14 +210,14 @@ class Settings(
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { clearOutside(library) }
     }
 
-    /** `{ downloads, cache }` in bytes: the downloads folder, and the covers `cache.clear` would delete. */
+    /** `{ downloads, cache }` in bytes: the downloads folder, and the covers and pages `cache.clear` would delete. */
     private suspend fun storage(): JsonElement {
         val library = db.run { c -> c.query("SELECT id FROM manga WHERE user_favorite_at IS NOT NULL") { it.getLong(1).toString() }.toSet() }
         return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val folder = downloads.path
             val downloaded = if (folder.isDirectory()) Files.walk(folder).use { s -> s.filter { it.isRegularFile() }.mapToLong { runCatching { Files.size(it) }.getOrDefault(0L) }.sum() } else 0L
             buildJsonObject {
-                put("downloads", downloaded); put("cache", outside(library).sumOf { runCatching { Files.size(it) }.getOrDefault(0L) })
+                put("downloads", downloaded); put("cache", outside(library).sumOf { runCatching { Files.size(it) }.getOrDefault(0L) } + (pages?.bytes ?: 0))
             }
         }
     }

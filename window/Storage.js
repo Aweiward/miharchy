@@ -12,7 +12,8 @@ function root(env) {
 
 // Core measures its own folders, which the window cannot know:
 // { downloads, cache } in bytes, cache being the covers of manga outside
-// the library that cache.clear deletes, answering { freed }.
+// the library and the page cache, which cache.clear deletes, answering
+// { freed }.
 var SIZES_PAYLOAD = { route: "storage.get", body: {} }
 var CORE_CLEAR_PAYLOAD = { route: "cache.clear", body: {} }
 

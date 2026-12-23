@@ -60,7 +60,7 @@ class FixtureHttp : HttpSource() {
 
 class BrowseTest {
     private val work = Files.createTempDirectory("browse")
-    private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3)
+    private val png = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 1, 2, 3, 0x49, 0x45, 0x4E, 0x44)   // PNG by its first bytes and its last chunk
 
     @Test
     fun aSourceBrowsesAndReadsThroughItsOwnClient() = runBlocking {
@@ -191,6 +191,16 @@ class BrowseTest {
                     val image = browse.images.getValue("page")(listOf(read.toString(), "1"))
                     assertEquals("image/png", image.contentType)
                     assertTrue("/page1.png" in requests)
+
+                    // The first /page0.png was the expired one. The rest of the chapter comes into the page cache on its own; a page read again, in this core or
+                    // the next, asks the site for nothing.
+                    fun asks() = synchronized(requests) { requests.filter { it.startsWith("/page") } }
+                    kotlinx.coroutines.withTimeout(5000) { while (asks().count { it == "/page0.png" } < 2) kotlinx.coroutines.delay(10) }
+                    val before = asks()
+                    suspend fun readBoth(b: Browse) = (0..1).forEach { assertTrue(b.images.getValue("page")(listOf(read.toString(), "$it")).bytes.contentEquals(png)) }
+                    readBoth(browse)
+                    readBoth(Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads"))))
+                    assertEquals(before, asks())
 
                     r.expect(Kind.webview, "source.latest", body("page" to 1))
                     r.expect(Kind.notFound, "source.popular", buildJsonObject { put("source", "12345") })

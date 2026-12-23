@@ -152,6 +152,13 @@ class SettingsTest {
             assertEquals(0, Settings(db, covers).routes.call("storage.get").getValue("cache").jsonPrimitive.int)
             assertEquals(listOf("1-abc", "3.part"), covers.listDirectoryEntries().map { it.name }.sorted())
             assertEquals(0, Settings(db, work.resolve("none")).routes.call("cache.clear").getValue("freed").jsonPrimitive.int)
+            val pages = PageCache(work.resolve("pages"))
+            val gif = "GIF89a".toByteArray()
+            pages.page("a") { gif }
+            val withPages = Settings(db, covers, pages = pages).routes
+            assertEquals(gif.size, withPages.call("storage.get").getValue("cache").jsonPrimitive.int, "the page cache counts too")
+            assertEquals(gif.size, withPages.call("cache.clear").getValue("freed").jsonPrimitive.int)
+            assertEquals(0, work.resolve("pages").listDirectoryEntries().size)
         }
     }
 

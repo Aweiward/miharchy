@@ -212,6 +212,10 @@ _Avoid_: layout, direction
 A reader setting that hides the plain margins around a page, on all four sides in paged mode and on the left and right in webtoon. The page file stays as it is.
 _Avoid_: trim, whitespace removal
 
+**Page cache**:
+The page images miharchy-core has read from sources and keeps on disk, so a page read again needs no network. The pages used longest ago go first. It is not a **Download**: nothing in it is promised to stay.
+_Avoid_: offline copy, preload
+
 **Color filter**:
 A color laid over the pages in one of Mihon's blend modes. Grayscale, inverted colors and brightness are separate reader settings. None of them change the page file.
 _Avoid_: tint mode, overlay
