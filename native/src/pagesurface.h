@@ -125,7 +125,13 @@ struct Slot {
     std::shared_ptr<std::atomic<bool>> live;
     QImage src;              // webtoon: the whole decoded strip, while the page is near the view
     QVector<Tile> tiles;
-    qint64 bytes() const { qint64 b = src.isNull() ? 0 : src.sizeInBytes(); for (const Tile &t : tiles) if (t.handed || t.building) b += t.bytes(); return b; }
+    // The decode before this one, drawn where the page now sits until this one's tiles in view are up.
+    struct Old { QSize decoded; QString wide; QVector<Tile> tiles; } old;
+    qint64 bytes() const {
+        qint64 b = src.isNull() ? 0 : src.sizeInBytes();
+        for (const QVector<Tile> *ts : {&tiles, &old.tiles}) for (const Tile &t : *ts) if (t.handed || t.building) b += t.bytes();
+        return b;
+    }
 };
 
 // What the item and the render thread share. Held by both, so it outlives either: the render thread can be inside
@@ -243,6 +249,8 @@ private:
     void startSlot(int i, bool urgent);
     void dropSlot(int i);
     void dropTiles(Slot &s);
+    void letGo(QVector<Tile> &tiles);
+    void retireOld();
     void cancel(Slot &s);
     void fail(int i, const QString &reason);
     void sized(int i, int epoch, QSize natural);
@@ -261,6 +269,9 @@ private:
     qreal stripW() const { return m_handed ? width() : m_stripW; }
     QRectF partOf(int i) const;                 // strip: the part of page i drawn, fractions
     QRectF tileAt(int i, const Tile &t) const;  // strip: where tile t of page i draws, in the strip's content
+    bool tilesUp(int i) const;                  // strip: every tile of page i's newest decode in view is up
+    // Strip: a tile of a decode that made "wide" of the page, in the view as the page is laid out now.
+    QVector<Quad> quadsOf(int i, QSize decoded, const QString &wide, const Tile &t) const;
 
     int m_chapter = 0, m_pages = 0, m_current = 0, m_epochSeq = 0;
     bool m_open = false, m_webtoon = false;

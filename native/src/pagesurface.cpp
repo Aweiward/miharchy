@@ -667,6 +667,53 @@ void PageSurface::layout() {
     if (y != m_contentH) { m_contentH = y; emit contentHeightChanged(); }
 }
 
+// A page's natural unit square as an operation (Want::wide) lays it out: each part of it, where that part sits in the
+// shape it makes, and its quarter turn (90 clockwise).
+struct Piece { QRectF from, at; int turn; };
+static QVector<Piece> piecesOf(const QString &op, const QRectF &crop = QRectF(0, 0, 1, 1)) {
+    const QRectF whole(0, 0, 1, 1), top(0, 0, 1, 0.5), bottom(0, 0.5, 1, 0.5), left(0, 0, 0.5, 1), right(0.5, 0, 0.5, 1);
+    if (op.isEmpty()) return {{crop, whole, 0}};
+    if (op.startsWith(QLatin1String("rotate"))) return {{whole, whole, op == QLatin1String("rotate") ? 90 : -90}};
+    const bool leftFirst = op == QLatin1String("splitLeft");
+    return {{right, leftFirst ? bottom : top, 0}, {left, leftFirst ? top : bottom, 0}};
+}
+static QRectF turned(const QRectF &r, int q) {   // in the unit square
+    if (q == 90) return {1 - r.y() - r.height(), r.x(), r.height(), r.width()};
+    if (q == -90) return {r.y(), 1 - r.x() - r.width(), r.height(), r.width()};
+    return r;
+}
+// r, inside from, carried to the same spot of to, a quarter turn q on the way.
+static QRectF carried(const QRectF &r, const QRectF &from, const QRectF &to, int q) {
+    const QRectF u = turned({(r.x() - from.x()) / from.width(), (r.y() - from.y()) / from.height(), r.width() / from.width(), r.height() / from.height()}, q);
+    return {to.x() + u.x() * to.width(), to.y() + u.y() * to.height(), u.width() * to.width(), u.height() * to.height()};
+}
+
+QVector<Quad> PageSurface::quadsOf(int i, QSize decoded, const QString &wide, const Tile &t) const {
+    const QSize n = m_slots[i].natural;
+    const QString op = n.width() > n.height() ? m_wide : QString();
+    const QRectF slot((width() - stripW()) / 2, m_spots[i].y - m_scrollY, stripW(), pageH(i));
+    if (wide == op) {
+        const QRectF p = partOf(i);
+        const qreal f = slot.height() / (decoded.height() * p.height());
+        return {{QRectF(slot.x(), slot.y() + (t.y0 - p.y() * decoded.height()) * f, slot.width(), t.rows * f), QRectF(p.x() * t.texW, t.pad, p.width() * t.texW, t.rows)}};
+    }
+    const QRectF rows(0, double(t.y0) / decoded.height(), 1, double(t.rows) / decoded.height());
+    QVector<Quad> out;
+    for (const Piece &was : piecesOf(wide)) {
+        const QRectF had = rows & was.at;
+        if (had.isEmpty()) continue;
+        const QRectF page = carried(had, was.at, was.from, -was.turn);
+        for (const Piece &now : piecesOf(op, partOf(i))) {
+            const QRectF both = page & now.from;
+            if (both.isEmpty()) continue;
+            const QRectF at = carried(both, now.from, now.at, now.turn), src = carried(both, was.from, was.at, was.turn);
+            out.append({QRectF(slot.x() + at.x() * slot.width(), slot.y() + at.y() * slot.height(), at.width() * slot.width(), at.height() * slot.height()),
+                        QRectF(src.x() * t.texW, src.y() * decoded.height() - t.y0 + t.pad, src.width() * t.texW, src.height() * decoded.height()), now.turn - was.turn});
+        }
+    }
+    return out;
+}
+
 bool PageSurface::tileUp(const Tile &t) const {
     if (!t.handed) return false;
     QMutexLocker l(&m_render->mu);
@@ -829,13 +876,25 @@ void PageSurface::startSlot(int i, bool urgent) {
     }, Qt::QueuedConnection);
 }
 
-void PageSurface::dropTiles(Slot &s) {
+void PageSurface::letGo(QVector<Tile> &tiles) {
     QSet<quint64> ids;
-    for (Tile &t : s.tiles) if (t.handed) { m_drop.append(t.id); ids.insert(t.id); }
+    for (const Tile &t : std::as_const(tiles)) if (t.handed) { m_drop.append(t.id); ids.insert(t.id); }
     // Not yet at a sync (a hidden window has none): the image goes now, not when the window draws again.
     if (!ids.isEmpty()) m_create.removeIf([&ids](const Create &c) { return ids.contains(c.id); });
-    s.tiles.clear();
+    tiles.clear();
+}
+
+void PageSurface::dropTiles(Slot &s) {
+    letGo(s.old.tiles);
+    letGo(s.tiles);
     s.src = QImage();
+}
+
+// At a sync: a page whose new tiles in view are up, or that left the view, lets its old ones go. This same sync draws
+// the new ones, so the swap shows in one frame.
+void PageSurface::retireOld() {
+    for (int i = 0; i < m_slots.size(); ++i)
+        if (!m_slots[i].old.tiles.isEmpty() && (!inView(i) || tilesUp(i))) letGo(m_slots[i].old.tiles);
 }
 
 void PageSurface::cancel(Slot &s) {
@@ -887,12 +946,20 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
     sized(i, epoch, natural);
     if (i >= m_slots.size() || m_slots[i].epoch != epoch) return;   // the new layout put it out of range
     Slot &s = m_slots[i];
-    dropTiles(s);   // a re-decode replaces the old tiles
+    // A re-decode replaces the old tiles. The new ones show only after a worker cuts them (the strip) and a frame uploads
+    // them, so a page in view keeps the last tiles that covered it until then.
+    if (inView(i) && !s.tiles.isEmpty() && (s.old.tiles.isEmpty() || tilesUp(i))) {
+        letGo(s.old.tiles);
+        s.tiles.removeIf([](const Tile &t) { return !t.handed; });
+        s.old = {s.decoded, s.wide, s.tiles};
+        s.tiles.clear();
+    }
+    letGo(s.tiles);
     const bool scanned = sc.done && !s.scan.done;
     s.jpeg = jpeg; s.scan = sc; s.baked = baked; s.wide = shaped;
     take(s, img);
-    // New tiles for a page on screen (decoded again for a larger size) draw nothing until a paint places them after
-    // the upload: the page is awaited again, so the upload asks for that paint.
+    // A page on screen decoded again draws its old tile until a paint places the new one after the upload: the page is
+    // awaited again, so the upload asks for that paint.
     if (!m_webtoon && inView(i)) m_render->waiting = true;
     // ReaderView lays the page out with its crop now, inside this call: the frame that first draws it has both.
     if (scanned) emit pageScanned(i, sc.qml);
@@ -984,13 +1051,18 @@ bool PageSurface::pageShown(int n) const {
     if (!m_open || n < 0 || n >= m_slots.size() || !inView(n)) return false;
     const Slot &s = m_slots[n];
     // Paged: a page decoding again for a new size still shows its old texture.
+    if (!m_webtoon) return tilesUp(n) || (!s.old.tiles.isEmpty() && tileUp(s.old.tiles[0]));
+    return s.state == Slot::Ready && tilesUp(n);
+}
+
+bool PageSurface::tilesUp(int i) const {
+    const Slot &s = m_slots[i];
     if (!m_webtoon) return !s.tiles.isEmpty() && tileUp(s.tiles[0]);
-    if (s.state != Slot::Ready || s.tiles.isEmpty()) return false;
     for (const Tile &t : s.tiles) {
-        const QRectF at = tileAt(n, t);
+        const QRectF at = tileAt(i, t);
         if (at.bottom() > m_scrollY && at.top() < m_scrollY + height() && !tileUp(t)) return false;
     }
-    return true;
+    return !s.tiles.isEmpty();
 }
 
 int PageSurface::blankInView() const {
@@ -999,8 +1071,20 @@ int PageSurface::blankInView() const {
     for (int i = 0; i < m_pages; ++i) {
         if (!inView(i)) continue;
         const Slot &s = m_slots[i];
-        if (!m_webtoon) { blank += s.tiles.isEmpty() || !tileUp(s.tiles[0]); continue; }
-        if (s.state != Slot::Ready || s.tiles.isEmpty()) { ++blank; continue; }
+        if (!m_webtoon) { blank += !pageShown(i); continue; }
+        if (s.state != Slot::Ready || !s.old.tiles.isEmpty()) {   // decoding again: what it draws has to cover its place
+            const QRectF view(0, 0, width(), height());
+            const QRectF place = QRectF((width() - stripW()) / 2, m_spots[i].y - m_scrollY, stripW(), pageH(i)) & view;
+            qreal drawn = 0;
+            const bool old = !s.old.tiles.isEmpty();
+            for (const Tile &t : old ? s.old.tiles : s.tiles) {
+                if (!tileUp(t)) continue;
+                for (const Quad &q : quadsOf(i, old ? s.old.decoded : s.decoded, old ? s.old.wide : s.wide, t)) { const QRectF r = q.rect & place; drawn += r.width() * r.height(); }
+            }
+            blank += drawn < 0.998 * place.width() * place.height();
+            continue;
+        }
+        if (s.tiles.isEmpty()) { ++blank; continue; }
         for (const Tile &t : s.tiles) {
             const QRectF at = tileAt(i, t);
             if (at.bottom() > m_scrollY && at.top() < m_scrollY + height() && !tileUp(t)) ++blank;
@@ -1031,6 +1115,7 @@ void PageSurface::texturesLost() {
     bool any = false;
     for (Slot &s : m_slots) {
         bool lost = false;
+        letGo(s.old.tiles);
         for (Tile &t : s.tiles) {
             if (!t.handed || pending.contains(t.id)) continue;
             lost = true;
@@ -1048,6 +1133,7 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     auto *root = static_cast<Root *>(old);
     if (!root) { texturesLost(); root = new Root(m_render); }
     QRhi *rhi = static_cast<QRhi *>(window()->rendererInterface()->getResource(window(), QSGRendererInterface::RhiResource));
+    retireOld();
     QSet<quint64> dropped;
     for (quint64 id : std::as_const(m_drop)) {
         dropped.insert(id);
@@ -1070,32 +1156,36 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
             n->setFiltering(QSGTexture::Linear);
         }
         n->setSourceRect(0, c.pad, c.img.width(), c.rows);   // pixels; the padding rows stay out of the picture
-        n->at = QRectF();   // a reused node's geometry is written again
+        n->at.clear();   // a reused node's geometry is written again
         root->nodes[c.id] = n;
         m_render->commit.append({c.id, c.img, rhi ? n->texture()->rhiTexture() : nullptr});
     }
     m_create.clear();
 
-    struct Show { quint64 id; QRectF rect, src; int turn; };   // src: texture pixels; null keeps the node's own
+    struct Show { quint64 id; QVector<Quad> quads; };
     QVector<Show> show;
     if (!m_webtoon) {
         // Only the pages laid out: one still loading or failed shows nothing, never the page before it.
         bool all = true;
         for (const Placed &p : placed()) {
-            if (!pageShown(p.page)) { all = false; continue; }
-            const Tile &t = m_slots[p.page].tiles[0];
-            show.append({t.id, p.rect, QRectF(p.part.x() * t.texW, p.part.y() * t.texH, p.part.width() * t.texW, p.part.height() * t.texH), p.turn});
+            if (!tilesUp(p.page)) all = false;
+            if (!pageShown(p.page)) continue;
+            const Slot &s = m_slots[p.page];
+            const Tile &t = s.old.tiles.isEmpty() ? s.tiles[0] : s.old.tiles[0];
+            show.append({t.id, {{p.rect, QRectF(p.part.x() * t.texW, p.part.y() * t.texH, p.part.width() * t.texW, p.part.height() * t.texH), p.turn}}});
         }
         if (all) m_render->waiting = false;
     } else {
         for (int i = 0; i < m_slots.size() && i < m_spots.size(); ++i) {
             const Slot &s = m_slots[i];
-            if (s.state != Slot::Ready || !inView(i)) continue;
-            const QRectF p = partOf(i);
-            for (const Tile &t : s.tiles) {
-                const QRectF at = tileAt(i, t).translated(0, -m_scrollY);
-                if (at.top() < height() && at.bottom() > 0 && tileUp(t))
-                    show.append({t.id, at, QRectF(p.x() * t.texW, t.pad, p.width() * t.texW, t.rows), 0});
+            if (!inView(i)) continue;
+            // A page decoding again draws what it has, laid out as the page is now.
+            const bool old = !s.old.tiles.isEmpty();
+            for (const Tile &t : old ? s.old.tiles : s.tiles) {
+                if (!tileUp(t)) continue;
+                QVector<Quad> quads = quadsOf(i, old ? s.old.decoded : s.decoded, old ? s.old.wide : s.wide, t);
+                quads.removeIf([this](const Quad &q) { return q.rect.top() >= height() || q.rect.bottom() <= 0; });
+                if (!quads.isEmpty()) show.append({t.id, quads});
             }
         }
     }
@@ -1106,7 +1196,7 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         auto it = root->nodes.find(s.id);
         if (it == root->nodes.end()) continue;
         if (!it->second->parent()) root->appendChildNode(it->second);
-        it->second->place(s.rect, s.src, s.turn);
+        it->second->place(s.quads);
         it->second->setLook(rhi && !m_lookNow.vert.isEmpty() ? m_lookNow : Look{});   // no QRhi: no materials of our own
     }
     return root;

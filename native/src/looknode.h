@@ -31,13 +31,14 @@ struct LookShader : QSGMaterialShader {
         setShaderFileName(VertexStage, vert);
         setShaderFileName(FragmentStage, frag);
     }
-    // look.vert's uniform block (std140): matrix, opacity, sat, invert, gain, tint (vec4, at 80), mode.
+    // look.vert's uniform block (std140): matrix, opacity, sat, invert, gain, tint (vec4, at 80), mode, then the wide
+    // operation and the levels, which the decode has done already: none.
     bool updateUniformData(RenderState &state, QSGMaterial *m, QSGMaterial *) override {
         char *buf = state.uniformData()->data();
         if (state.isMatrixDirty()) { const QMatrix4x4 mx = state.combinedMatrix(); memcpy(buf, mx.constData(), 64); }
         const Look &l = static_cast<LookMaterial *>(m)->look;
         const float opacity = state.opacity();
-        const float head[4] = {opacity, l.sat, l.invert, l.gain}, tail[5] = {l.r, l.g, l.b, l.a, l.mode};
+        const float head[4] = {opacity, l.sat, l.invert, l.gain}, tail[8] = {l.r, l.g, l.b, l.a, l.mode, 0, 1, 0};
         memcpy(buf + 64, head, sizeof head);
         memcpy(buf + 80, tail, sizeof tail);
         return true;
@@ -52,12 +53,18 @@ struct LookShader : QSGMaterialShader {
 
 inline QSGMaterialShader *LookMaterial::createShader(QSGRendererInterface::RenderMode) const { return new LookShader(look.vert, look.frag); }
 
-// A tile's node: Qt's texture node, with the look and the pager's quarter turn.
+// One rectangle a tile draws. rect: where; src: texture pixels; turn: 90 clockwise, -90 the other way, 180, 0 upright.
+struct Quad {
+    QRectF rect, src;
+    int turn = 0;
+    bool operator==(const Quad &o) const { return rect == o.rect && src == o.src && turn == o.turn; }
+};
+
+// A tile's node: Qt's texture node, with the look, the pager's quarter turn, and more than one rectangle.
 struct TileNode : QSGSimpleTextureNode {
     std::unique_ptr<LookMaterial> mat;
     QSGMaterial *plain = nullptr, *opaque = nullptr;
-    QRectF at, src;
-    int turn = 0;
+    QVector<Quad> at;
     bool direct = false;   // the geometry was written here: Qt's cached rect no longer says what it holds
 
     ~TileNode() override { setLook(Look{}); }
@@ -79,23 +86,27 @@ struct TileNode : QSGSimpleTextureNode {
         } else if (changed) markDirty(DirtyMaterial);
     }
 
-    // rect: where it draws; source: texture pixels; quarter: 90 clockwise, -90 the other way, 0 upright.
-    void place(const QRectF &rect, const QRectF &source, int quarter) {
-        if (!quarter && !direct) { setRect(rect); setSourceRect(source); return; }
-        if (direct && rect == at && source == src && quarter == turn) return;
-        direct = true; at = rect; src = source; turn = quarter;
+    void place(const QVector<Quad> &quads) {
+        if (quads.size() == 1 && !quads[0].turn && !direct) { setRect(quads[0].rect); setSourceRect(quads[0].src); return; }
+        if (direct && quads == at) return;
+        direct = true; at = quads;
         const QSizeF s = texture()->textureSize();
         const QRectF sub = texture()->normalizedTextureSubRect();
-        const QRectF n(sub.x() + source.x() / s.width() * sub.width(), sub.y() + source.y() / s.height() * sub.height(),
-                       source.width() / s.width() * sub.width(), source.height() / s.height() * sub.height());
-        QSGGeometry::updateTexturedRectGeometry(geometry(), rect, n);
-        if (quarter) {
+        const int n = int(quads.size());
+        geometry()->allocate(6 * n - 2);   // one triangle strip: two repeated corners join a rectangle to the next
+        QSGGeometry::TexturedPoint2D *v = geometry()->vertexDataAsTexturedPoint2D();
+        for (int k = 0; k < n; ++k, v += 6) {
+            const Quad &q = quads[k];
+            const QPointF uv(sub.x() + q.src.x() / s.width() * sub.width(), sub.y() + q.src.y() / s.height() * sub.height());
+            const QPointF wh(q.src.width() / s.width() * sub.width(), q.src.height() / s.height() * sub.height());
             // The strip's corners: top left, bottom left, top right, bottom right. Each takes the texture corner that
             // lands there when the page turns.
-            QSGGeometry::TexturedPoint2D *v = geometry()->vertexDataAsTexturedPoint2D();
-            const QPointF tl(v[0].tx, v[0].ty), bl(v[1].tx, v[1].ty), tr(v[2].tx, v[2].ty), br(v[3].tx, v[3].ty);
-            const QPointF to[4] = {quarter > 0 ? bl : tr, quarter > 0 ? br : tl, quarter > 0 ? tl : br, quarter > 0 ? tr : bl};
-            for (int i = 0; i < 4; ++i) { v[i].tx = float(to[i].x()); v[i].ty = float(to[i].y()); }
+            static const int corner[4][4] = {{0, 1, 2, 3}, {1, 3, 0, 2}, {3, 2, 1, 0}, {2, 0, 3, 1}};
+            const int *c = corner[((q.turn / 90) % 4 + 4) % 4];
+            for (int i = 0; i < 4; ++i)
+                v[i].set(float(i & 2 ? q.rect.right() : q.rect.left()), float(i & 1 ? q.rect.bottom() : q.rect.top()),
+                         float(uv.x() + (c[i] & 2 ? wh.x() : 0)), float(uv.y() + (c[i] & 1 ? wh.y() : 0)));
+            if (k) { v[-2] = v[-3]; v[-1] = v[0]; }
         }
         markDirty(DirtyGeometry);
     }
