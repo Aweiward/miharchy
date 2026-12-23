@@ -75,6 +75,12 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aCoverTooTallForTheHeapKeepsItsOriginal() {
+        assertNull(thumbnail(image(520, 16000, "png"), THUMB_GRID), "the thumbnail itself would be too big")
+        assertNull(thumbnail(javaClass.getResourceAsStream("/cover-tall.webp")!!.readBytes(), THUMB_GRID), "the decoded copy would be too big")
+    }
+
+    @Test
     fun aPngAndAJpegCoverComeOutAtTheGridWidth() {
         for (format in listOf("png", "jpeg")) {
             val out = ImageIO.read(ByteArrayInputStream(thumbnail(image(1400, 1900, format), THUMB_GRID)!!))

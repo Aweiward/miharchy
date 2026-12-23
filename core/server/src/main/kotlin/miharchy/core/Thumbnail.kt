@@ -3,6 +3,7 @@ package miharchy.core
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferByte
+import java.awt.image.DataBufferInt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -163,6 +164,12 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
 /** The most pixels a WebP may have to decode through ImageIO, which builds the whole frame on the heap whatever it skips. */
 private const val WEBP_HEAP_MAX_PIXELS = 4_000_000L
 
+/**
+ * The most pixels a thumbnail may hold on the heap, decoded or scaled: 32 MB each, so both shrink threads fit in core's
+ * heap. A cover over it serves its original. It matters: an OutOfMemoryError exits core, and core shrinks covers at start.
+ */
+private const val HEAP_MAX_PIXELS = 8_000_000L
+
 /** libwebp's two calls the covers need; null when the library or a symbol is missing. */
 private val webp: Pair<MethodHandle, MethodHandle>? by lazy {
     try {
@@ -196,10 +203,13 @@ private fun webpDecode(file: Path, width: Int): BufferedImage? {
             val skip = imageIoSkip(full, tall, width)
             val w = (full + skip - 1) / skip
             val h = (tall + skip - 1) / skip
+            if (w.toLong() * h > HEAP_MAX_PIXELS) return null
+            val alpha = (3 until pixels.byteSize() step 4).any { pixels.get(JAVA_BYTE, it) != (-1).toByte() }
+            val img = BufferedImage(w, h, if (alpha) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
             // BGRA bytes read as a little-endian int are the ARGB a BufferedImage takes.
-            val argb = IntArray(w * h) { pixels.get(JAVA_INT, ((it / w) * skip.toLong() * full + (it % w) * skip) * 4) }
-            val type = if (argb.any { it ushr 24 != 0xFF }) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB
-            BufferedImage(w, h, type).apply { setRGB(0, 0, w, h, argb, 0, w) }
+            val argb = (img.raster.dataBuffer as DataBufferInt).data
+            for (i in argb.indices) argb[i] = pixels.get(JAVA_INT, ((i / w) * skip.toLong() * full + (i % w) * skip) * 4)
+            img
         }
     } catch (e: Exception) {
         null
@@ -263,6 +273,7 @@ fun thumbnail(file: Path, width: Int): ByteArray? {
     } ?: return null
     val alpha = source.colorModel.hasAlpha()
     val height = maxOf(1, Math.round(source.height.toDouble() * width / source.width).toInt())
+    if (width.toLong() * height > HEAP_MAX_PIXELS) return null
     val out = BufferedImage(width, height, if (alpha) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
     out.createGraphics().apply {
         setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)
