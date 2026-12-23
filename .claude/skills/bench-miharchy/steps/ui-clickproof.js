@@ -220,12 +220,21 @@
         // At zoom 1 (the strip: at its default width) a press on these changes nothing, so it could not be told from a tap that passed through.
         var under = controlAt(x, y, mode)
         if (under && ((under.id === "hudZoomOutBtn" && !strip) || under.id === "hudZoomResetBtn")) {
-          reader.run("reader.zoomIn")
+          if (!strip) reader.run("reader.zoomIn")
           if (reader.hudShown) reader.hudEvent({ type: "hide", pinned: false })
         }
         setTap(layout, invert)
         var oracle = mihonAction(mode, layout, invert, x, y, reader.width, reader.height)
-        if (strip) { B.later(60, go); return }   // the strip settles at its place, and at its width
+        // The strip settles at its place, and at its width: a save's late answer can put the width before this one back.
+        if (strip) {
+          var width = under && under.id === "hudZoomResetBtn" ? "70" : "60"
+          var hold = function(left) {
+            if (String(reader.webtoonWidth) !== width) { var st = root.settingsState; root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, { webtoonWidth: width }) }) }
+            if (left) B.later(30, function() { hold(left - 1) }); else go()
+          }
+          hold(3)
+          return
+        }
         go()
 
         function fire() {
@@ -268,8 +277,9 @@
               else if (expectCtrl.id === "hudZoomOutBtn") hit = afterZoom < beforeZoom
               else if (expectCtrl.id === "hudZoomResetBtn") hit = afterZoom === 1 && beforeZoom !== 1
               // A control's press never turns by a tap zone as well; only the scrubber moves the page.
-              // In the strip a zone would scroll half a view; a new width moves the strip under its anchor, by less.
-              var quiet = !strip || /Scrubber|Zoom|Mode/.test(expectCtrl.id) || Math.abs(after.stripY - before.stripY) <= 20 || !stillOpen || afterChap !== beforeChap
+              // In the strip a zone would scroll half a view, unless the press itself moves the strip. A new width does,
+              // and there a tap that also reached the page shows in the HUD, which any tap hides.
+              var quiet = !strip || /Scrubber|Mode/.test(expectCtrl.id) || (/Zoom/.test(expectCtrl.id) ? hudAfter : Math.abs(after.stripY - before.stripY) <= 20) || !stillOpen || afterChap !== beforeChap
               ok = hudBefore && armedBefore && hit && quiet && (expectCtrl.id === "hudScrubber" || strip || actDelta === 0)
             } else {
               var stateOk = stateKey === "hidden" ? !hudBefore : stateKey === "shown_unarmed" ? (hudBefore && !armedBefore) : (hudBefore && armedBefore)
@@ -471,6 +481,14 @@
           ;["l", "kindle", "edge", "rightLeft"].forEach(function(lay) {
             steps.push(function(n) { checkWebtoonPoint(lay, inv, Math.round(w * 0.16), topY, "shown_unarmed", "wt:" + lay + "/" + inv + "/topL", n) })
             steps.push(function(n) { checkWebtoonPoint(lay, inv, Math.round(w * 0.84), botY, "shown_unarmed", "wt:" + lay + "/" + inv + "/botR", n) })
+          })
+        })
+
+        layouts.forEach(function(lay) {
+          ;["none", "both"].forEach(function(inv) {
+            thirds.forEach(function(th) {
+              steps.push(function(n) { checkPagedPoint("webtoon", lay, inv, Math.round(w * th[1]), Math.round(h * (th[0] === "middle" ? 0.5 : 0.8)), "hidden", "wt-hidden:" + lay + "/" + inv + "/" + th[0], null, n) })
+            })
           })
         })
 
