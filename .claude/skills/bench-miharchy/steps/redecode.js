@@ -4,11 +4,11 @@
   // Fixture: look-fixture.py's chapter (no black rows in a page). BENCH_MODE=real: real pages, the surface's count only.
   return [[0, function() {
     B.hook()
+    var REAL = Quickshell.env("BENCH_MODE") === "real", WATCH = REAL ? 1200 : 450
     // A page is never decoded above its own size: the synthetic wide page is 1380 px, so on a 2752 px reader only a strip
     // under 50% decodes it again for a new width.
-    var BASE = Quickshell.env("BENCH_MODE") === "real" ? "60" : "30"
+    var BASE = REAL ? "60" : "30"
     var W = function(real, narrow) { return REAL ? real : narrow }
-    var REAL = Quickshell.env("BENCH_MODE") === "real", WATCH = REAL ? 1200 : 450
     var off = { grayscale: false, invertColors: false, readerDim: "0", tintColor: "off", readerTheme: "black", smartBackground: false, dualPageSplit: false, dualPageInvert: false, rotateWide: false, rotateWideInvert: false,
       dualPageSplitWebtoon: false, dualPageInvertWebtoon: false, rotateWideWebtoon: false, rotateWideInvertWebtoon: false, cropBordersPaged: false, cropBordersWebtoon: false, autoLevels: false, pageFit: "screen", webtoonWidth: BASE }
     function set(values) { var st = root.settingsState; root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, values) }) }

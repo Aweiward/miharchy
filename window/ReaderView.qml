@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import "Chapters.js" as Chapters
@@ -1381,30 +1380,11 @@ Rectangle {
     onTriggered: view.exitNow()
   }
 
-  // The color look's pixel pass (look.frag): grayscale, vibrance, invert,
-  // brighten and the blend modes (#441). What needs only the dim and the
-  // default tint draws as two Rectangles below instead.
-  Component {
-    id: lookEffect
-    ShaderEffect {
-      property real sat: view.look.sat
-      property real invert: view.look.invert ? 1 : 0
-      property real gain: view.look.gain
-      property vector4d tint: Qt.vector4d(view.look.rgba[0], view.look.rgba[1], view.look.rgba[2], view.look.rgba[3])
-      property real mode: view.look.mode
-      fragmentShader: "look.frag.qsb"
-    }
-  }
-
-  // The pages, paged or the strip. The native surface colors its own pages;
-  // the QML page view draws them once more through look.frag, only while the
-  // look needs it. Off, the layer and its texture do not exist.
+  // The pages, paged or the strip. Each page colors itself: the native
+  // surface in its page material, the QML page view through PageLook.
   Item {
     id: pagesLayer
     anchors.fill: parent
-    // Not before the chapter is in: until then nativeChapter is null either way, and the layer's texture stays in VRAM.
-    layer.enabled: view.look.shader && view.reader !== null && view.reader.state === "ok" && view.nativeChapter === null
-    layer.effect: lookEffect
 
     // The page shown, sized by the page fit. A page larger than the view
     // scrolls; a new page starts at its top, and on the side the reading
@@ -1470,14 +1450,9 @@ Rectangle {
             id: image
             readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
             onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
-            // Auto levels: the page drawn once more through the stretch, only
-            // while it has one. A page out of view has none until it shows.
+            // A page out of view has no levels until it shows.
             readonly property var stretch: Scan.effect(slot.item ? slot.item.levels : null)
-            layer.enabled: stretch !== null
-            layer.effect: MultiEffect {
-              contrast: image.stretch ? image.stretch.contrast : 0
-              brightness: image.stretch ? image.stretch.brightness : 0
-            }
+            shaded: (view.look.shader || stretch !== null) && implicitWidth > 0
             // Turned sideways (rotate wide pages), the image keeps its own
             // shape and turns inside the slot's box.
             anchors.centerIn: parent
@@ -1503,6 +1478,17 @@ Rectangle {
             cache: true
             smooth: true
             mipmap: true
+          }
+
+          Loader {
+            anchors.fill: image
+            rotation: image.rotation
+            active: image.shaded
+            sourceComponent: PageLook {
+              source: image
+              look: view.look
+              stretch: image.stretch
+            }
           }
         }
       }
@@ -1564,15 +1550,21 @@ Rectangle {
         // What happens to this page if it is wide (Reader.WIDE_OPS), "" else.
         readonly property string wideOp: natSize.width > natSize.height ? view.stripWide : ""
         readonly property var placed: Reader.place(Reader.stripShape(natSize, wideOp), wideOp === "" && view.cropping && view.scans[modelData] ? view.scans[modelData].strip || null : null, "width", { width: strip.width, height: strip.height }, 1)
-        // The QML page view turns a wide page in a shader, over the image:
-        // the surface does it itself, on the decode worker.
+        // The surface turns, levels and colors its pages itself. Beside the
+        // image, not in it: the image hides.
+        shaded: !view.nativeInStrip && (wideOp !== "" || stretch !== null || view.look.shader) && implicitWidth > 0
         Loader {
-          anchors.fill: parent
-          active: stripPage.wideOp !== "" && !view.nativeInStrip && stripPage.status === Image.Ready
-          sourceComponent: ShaderEffect {
-            property var source: stripPage
-            property real op: Reader.WIDE_OPS.indexOf(stripPage.wideOp)
-            fragmentShader: "wide.frag.qsb"
+          parent: stripPage.parent
+          x: stripPage.x
+          y: stripPage.y
+          width: stripPage.width
+          height: stripPage.height
+          active: stripPage.shaded
+          sourceComponent: PageLook {
+            source: stripPage
+            look: view.look
+            stretch: stripPage.stretch
+            wideOp: stripPage.wideOp
           }
         }
         readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
@@ -1581,11 +1573,6 @@ Rectangle {
         // With no size from core (a format its reader lacks), the first, whole decode gives it.
         onImplicitWidthChanged: if (implicitWidth > 0 && !natural && !(modelData in view.pageSizes)) view.sized(modelData, implicitWidth, implicitHeight)
         readonly property var stretch: view.nativeInStrip ? null : Scan.effect(view.leveling && view.scans[modelData] && view.scans[modelData].levels ? view.scans[modelData].levels.strip : null)
-        layer.enabled: stretch !== null
-        layer.effect: MultiEffect {
-          contrast: stripPage.stretch ? stripPage.stretch.contrast : 0
-          brightness: stripPage.stretch ? stripPage.stretch.brightness : 0
-        }
         width: strip.width
         // A page still loading takes room, so the strip never asks for every
         // page at once. Drawn by the surface: as placed from core's size and the crop.
@@ -1600,6 +1587,8 @@ Rectangle {
         sourceSize.height: wideOp.indexOf("rotate") === 0 ? placed.sourceWidth : 0
         sourceClipRect: placed.clip ? Qt.rect(placed.clip.x, placed.clip.y, placed.clip.width, placed.clip.height) : Qt.rect(0, 0, 0, 0)
         fillMode: Image.PreserveAspectFit
+        // Decoded again for a new width, turn or crop: the old picture stays until then.
+        retainWhileLoading: true
         asynchronous: true
         smooth: true
       }
@@ -1632,7 +1621,7 @@ Rectangle {
     Rectangle {
       anchors.centerIn: parent
       layer.enabled: view.look.shader
-      layer.effect: lookEffect
+      layer.effect: PageLook { look: view.look }
       width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 34)
       height: lines.implicitHeight + view.theme.fontSize * 3
       color: Qt.alpha(view.theme.panel, 1)

@@ -1,7 +1,8 @@
 #version 440
-// The reader's color look, one function for both page surfaces (Mihon v0.21.3): saturation (grayscale, vibrance), invert,
-// brightness gain, then the color filter in its blend. ReaderView runs it over the QML page view; the native surface
-// (native/src/pagesurface.cpp) runs the same file as its page material. Reader.lookColor is this in JS, for the reader's
+// The reader's page pass, one function for both page surfaces: the color look (Mihon v0.21.3) is saturation (grayscale,
+// vibrance), invert, brightness gain, then the color filter in its blend. PageLook.qml runs it on each page image of the
+// QML page view, with the strip's wide pages and Auto levels; the native surface (native/src/looknode.h) runs the same
+// file as its page material, and does those two as it decodes. Reader.lookColor is this in JS, for the reader's
 // background. Rebuild: qsb --qt6 -o look.frag.qsb look.frag
 layout(location = 0) in vec2 qt_TexCoord0;
 layout(location = 0) out vec4 fragColor;
@@ -13,11 +14,20 @@ layout(std140, binding = 0) uniform buf {
     float gain;    // 1 + brightness: below 1 Mihon's black overlay, above 1 brighter
     vec4 tint;     // the color filter, not premultiplied
     float mode;    // 0 none, then Reader.BLEND_MODES from 1
+    float op;      // Reader.WIDE_OPS: 1 rotate clockwise, 2 the other way, 3 halves stacked right one first, 4 left first
+    float levelGain, levelBase;   // Auto levels: gain * color + base
 };
 layout(binding = 1) uniform sampler2D source;
 void main() {
-    vec4 p = texture(source, qt_TexCoord0);
+    // The item has the shape the page shows in; each pixel reads the page where op says.
+    vec2 t = qt_TexCoord0, uv = t;
+    int o = int(op + 0.5);
+    if (o == 1) uv = vec2(t.y, 1.0 - t.x);
+    else if (o == 2) uv = vec2(1.0 - t.y, t.x);
+    else if (o == 3 || o == 4) uv = vec2(t.x * 0.5 + ((t.y < 0.5) == (o == 3) ? 0.5 : 0.0), fract(t.y * 2.0));
+    vec4 p = texture(source, uv);
     vec3 d = p.a > 0.0 ? p.rgb / p.a : vec3(0.0);
+    d = clamp(d * levelGain + levelBase, 0.0, 1.0);
     d = mix(vec3(dot(d, vec3(0.213, 0.715, 0.072))), d, sat);   // Android's ColorMatrix.setSaturation weights
     d = clamp(d, 0.0, 1.0);
     d = mix(d, 1.0 - d, invert);

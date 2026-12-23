@@ -12,6 +12,9 @@ layout(std140, binding = 0) uniform buf {
     float gain;
     vec4 tint;
     float mode;
+    float op;
+    float levelGain;
+    float levelBase;
 };
 void main() {
     qt_TexCoord0 = qt_MultiTexCoord0;

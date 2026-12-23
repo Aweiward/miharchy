@@ -84,10 +84,10 @@ function levels(luma, w, r) {
   return white - black > NARROW || white - black < FLAT ? null : { black: black, white: white }
 }
 
-// Levels -> MultiEffect's contrast and brightness for the linear stretch
-// that maps black to 0 and white to 1, the same for all three channels.
-// Its shader draws (v - 0.5) * (1 + contrast) + 0.5 + brightness, and Qt
-// 6.11 does not clamp contrast to its documented -1..1. null: no effect.
+// Levels -> the contrast and brightness of the linear stretch that maps
+// black to 0 and white to 1, the same for all three channels:
+// (v - 0.5) * (1 + contrast) + 0.5 + brightness, which PageLook.qml draws
+// and native bakes into the pixels it decodes. null: no effect.
 function effect(l) {
   if (!l) return null
   var gain = 255 / (l.white - l.black)

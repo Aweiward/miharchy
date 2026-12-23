@@ -156,7 +156,7 @@ Scanned scanOf(QImage small, QElapsedTimer t) {
 }
 
 // Auto levels in the pixels: Scan.effect's stretch, black to 0 and white to 255 on each colour channel, as
-// MultiEffect draws it on the QML path. RGBA (pages), RGB (strips) or gray.
+// look.frag draws it on the QML path. RGBA (pages), RGB (strips) or gray.
 void bake(QImage &img, Lv l) {
     uchar lut[256];
     for (int c = 0; c < 256; ++c) lut[c] = uchar(qBound(0L, std::lround((c - l.black) * 255.0 / (l.white - l.black)), 255L));

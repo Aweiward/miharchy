@@ -132,7 +132,7 @@ test("levels read the part shown: inside the crop box, and each half on its own"
 });
 
 test("the effect stretches the black point to black and the white point to white, linearly", () => {
-  // MultiEffect's shader: (v - 0.5) * (1 + contrast) + 0.5 + brightness.
+  // The stretch: (v - 0.5) * (1 + contrast) + 0.5 + brightness.
   const shade = (e, v) => ((v / 255 - 0.5) * (1 + e.contrast) + 0.5 + e.brightness) * 255;
   const e = S.effect({ black: 60, white: 190 });
   assert.ok(Math.abs(shade(e, 60)) < 1e-9 && Math.abs(shade(e, 190) - 255) < 1e-9);

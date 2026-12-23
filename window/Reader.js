@@ -449,7 +449,7 @@ function turnOf(values) {
 }
 
 // What a wide page does in the strip (Mihon's webtoon rotate and split), ""
-// for nothing: the native surface and wide.frag both take these names.
+// for nothing: the native surface and look.frag both take these names.
 // Rotate wins, as in Mihon. splitRight: the halves stacked, the right one on
 // top; invert puts the left one there.
 var WIDE_OPS = ["", "rotate", "rotateBack", "splitRight", "splitLeft"]

@@ -36,6 +36,9 @@ Image {
   property string fileUrl: ""
   property string loadedUrl: ""
   property bool hold: false
+  // Another item draws this image's texture (PageLook.qml): the image itself is hidden, and still loads and uploads.
+  property bool shaded: false
+  opacity: shaded ? 0 : 1
 
   onUrlChanged: Qt.callLater(load)
   onConfigChanged: Qt.callLater(load)
@@ -63,8 +66,9 @@ Image {
     apply()
   }
 
+  // An image that shows already stays while the reader works out a new way to show it.
   function apply() {
-    source = hold ? "" : fileUrl
+    if (!hold || String(source) !== fileUrl) source = hold ? "" : fileUrl
   }
 
   function fail() {
