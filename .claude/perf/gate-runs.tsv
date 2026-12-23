@@ -58,3 +58,4 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-21T22:03:40Z	cp2-ng	0da5e66	7e55bb4759dd	701f626cee42	fail	11 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w,strip-2000
 2026-12-22T11:36:09Z	rdp-base-ng	24a453e	7e55bb4759dd	701f626cee42	fail	11 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w,transition-2000n
 2026-12-22T21:56:01Z	rdp-final-ng	f020387	de97d52f893d	1de74a7b2338	fail	10 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
+2026-12-23T02:52:08Z	rdp-final2-ng	5a0c41b	691f6433da37	1de74a7b2338	fail	10 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
