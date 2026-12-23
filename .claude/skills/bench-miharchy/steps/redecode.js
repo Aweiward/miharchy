@@ -4,9 +4,13 @@
   // Fixture: look-fixture.py's chapter (no black rows in a page). BENCH_MODE=real: real pages, the surface's count only.
   return [[0, function() {
     B.hook()
+    // A page is never decoded above its own size: the synthetic wide page is 1380 px, so on a 2752 px reader only a strip
+    // under 50% decodes it again for a new width.
+    var BASE = Quickshell.env("BENCH_MODE") === "real" ? "60" : "30"
+    var W = function(real, narrow) { return REAL ? real : narrow }
     var REAL = Quickshell.env("BENCH_MODE") === "real", WATCH = REAL ? 1200 : 450
     var off = { grayscale: false, invertColors: false, readerDim: "0", tintColor: "off", readerTheme: "black", smartBackground: false, dualPageSplit: false, dualPageInvert: false, rotateWide: false, rotateWideInvert: false,
-      dualPageSplitWebtoon: false, dualPageInvertWebtoon: false, rotateWideWebtoon: false, rotateWideInvertWebtoon: false, cropBordersPaged: false, cropBordersWebtoon: false, autoLevels: false, pageFit: "screen", webtoonWidth: "60" }
+      dualPageSplitWebtoon: false, dualPageInvertWebtoon: false, rotateWideWebtoon: false, rotateWideInvertWebtoon: false, cropBordersPaged: false, cropBordersWebtoon: false, autoLevels: false, pageFit: "screen", webtoonWidth: BASE }
     function set(values) { var st = root.settingsState; root.settingsState = Object.assign({}, st, { values: Object.assign({}, st.values, values) }) }
     // Where the pages in view sit, [page, x, y, width, height] in the reader, cut to it.
     function places() {
@@ -66,18 +70,18 @@
           })
         })
       })
-      strip("wider", { webtoonWidth: "80" }); strip("narrower", { webtoonWidth: "50" }); strip("back", { webtoonWidth: "60" })
+      strip("wider", { webtoonWidth: W("80", "40") }); strip("narrower", { webtoonWidth: W("50", "25") }); strip("back", { webtoonWidth: BASE })
       if (!REAL) {
-        strip("split", { dualPageSplitWebtoon: true }); strip("splitinv", { dualPageInvertWebtoon: true }); strip("split-width", { webtoonWidth: "70" })
+        strip("split", { dualPageSplitWebtoon: true }); strip("splitinv", { dualPageInvertWebtoon: true }); strip("split-width", { webtoonWidth: "35" })
         strip("unsplit", { dualPageSplitWebtoon: false, dualPageInvertWebtoon: false }); strip("rotate", { rotateWideWebtoon: true }); strip("rotateinv", { rotateWideInvertWebtoon: true })
-        strip("rotate-to-split", { rotateWideWebtoon: false, rotateWideInvertWebtoon: false, dualPageSplitWebtoon: true }); strip("whole", { dualPageSplitWebtoon: false, webtoonWidth: "60" })
+        strip("rotate-to-split", { rotateWideWebtoon: false, rotateWideInvertWebtoon: false, dualPageSplitWebtoon: true }); strip("whole", { dualPageSplitWebtoon: false, webtoonWidth: BASE })
       }
       strip("crop", { cropBordersWebtoon: true }); strip("uncrop", { cropBordersWebtoon: false }); strip("levels", { autoLevels: true }); strip("nolevels", { autoLevels: false })
-      strip("look-wider", { webtoonWidth: "80", grayscale: true, tintColor: "#ff9800", tintMode: "overlay" }); strip("look-back", { webtoonWidth: "60", grayscale: false, tintColor: "off" })
+      strip("look-wider", { webtoonWidth: W("80", "40"), grayscale: true, tintColor: "#ff9800", tintMode: "overlay" }); strip("look-back", { webtoonWidth: BASE, grayscale: false, tintColor: "off" })
       // Three widths in one go, faster than a decode.
-      steps.push(watch("strip-burst", function() { set({ webtoonWidth: "70" }); B.later(12, function() { set({ webtoonWidth: "80" }); B.later(12, function() { set({ webtoonWidth: "100" }) }) }) }))
+      steps.push(watch("strip-burst", function() { set({ webtoonWidth: W("70", "33") }); B.later(12, function() { set({ webtoonWidth: W("80", "36") }); B.later(12, function() { set({ webtoonWidth: W("100", "40") }) }) }) }))
       steps.push(function(next) {
-        set({ webtoonWidth: "60" })
+        set({ webtoonWidth: BASE })
         root.openOn({ mangaId: B.ids.ltr.manga, chapterId: B.ids.ltr.chapter }, false)
         B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" && !reader.inStrip && B.pageShown(reader.reader.page) }, 30000, function() {
           reader.jump(2)

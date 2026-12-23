@@ -53,4 +53,8 @@ for label in sys.argv[1:]:
             print(f"{c:24} {sum(frames[c]):7} {str(px[c]):32} {worst[c]:6.0%} {str(count[c]):28} {decodes[c][-1]}")
         print(f"TOTAL pixel-blank {sum(map(sum, px.values()))}, surface count {sum(map(sum, count.values()))}, frames {sum(map(sum, frames.values()))}")
         bad |= sum(map(sum, px.values())) > 0
+        # Native counts its decodes. A change that decodes nothing cannot blank a page, so it proves nothing: these have to.
+        idle = [c for c in ("strip-wider", "strip-narrower", "strip-split", "strip-rotate", "strip-levels", "paged-zoomin", "paged-crop") if c in decodes and 0 in decodes[c]]
+        if idle:
+            print("NO DECODE in", ", ".join(idle)); bad = True
 sys.exit(bad)
