@@ -5,3 +5,8 @@ step	decision	why	evidence	result
 2	Build look.vert with qsb -b	native filters drew nothing without it	pixel check: 9 looks off by up to 251 of 255	797e2f2; 0 of 12 looks off by more than 1
 3	Strip stale() compares the wide operation, passed as a parameter	split, inverted split and both turns share one shape; image text keys are untrusted	strip frames differed 60%; security review	8aa21eb, a7dd5b9
 3	s panel never scrolls past the cursor row's top	QML opened scrolled past the Default row	panel-top frame differed 7%	b50806b
+4	A page decoded again on screen waits for its new texture before the paint	native split drew a blank frame at 560, 820 and 1100 px; the pixel check ran only at 1440 and did not count wide frames	grok review 1; v6 shots at four widths	6fa1215; check fails on differing frames
+4	The clickproof checks what each click did: zoom pan way, scrubber page, scroll size	five checks could pass without the click working	grok review 1 finding 3	eaf7249
+4	The QML filter layer waits for the chapter	native allocated a view-sized layer while nativeChapter was still null	rss.tsv: 205 MiB peak with filters on against 178 off, then 178 against 178	5a0c41b; every final run repeated on it
+4	An unarmed click must hide the HUD	12 center taps on a zoomed page changed nothing either way	grok review 2; ReaderHud tap hides the HUD	1de73b3
+4	Keep the QML view-sized layer	a shader per page image is untried and a larger change	filter bench: QML VRAM +45 to +50 MiB	reported as a missed target
