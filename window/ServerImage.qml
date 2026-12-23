@@ -37,8 +37,9 @@ Image {
   property string loadedUrl: ""
   property bool hold: false
   // Another item draws this image's texture (PageLook.qml): the image itself is hidden, and still loads and uploads.
+  // The software renderer runs no shader, so there the plain image stays.
   property bool shaded: false
-  opacity: shaded ? 0 : 1
+  opacity: shaded && GraphicsInfo.api !== GraphicsInfo.Software ? 0 : 1
 
   onUrlChanged: Qt.callLater(load)
   onConfigChanged: Qt.callLater(load)
