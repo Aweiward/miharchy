@@ -127,13 +127,7 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
     val (tj, scales) = turbo ?: return null
     return try {
         Arena.ofConfined().use { arena ->
-            val jpeg = FileChannel.open(file, StandardOpenOption.READ).use { ch ->
-                val jpeg = arena.allocate(ch.size())
-                val buf = jpeg.asByteBuffer()
-                while (buf.hasRemaining() && ch.read(buf) >= 0) Unit
-                if (buf.hasRemaining()) return null
-                jpeg
-            }
+            val jpeg = read(file, arena) ?: return null
             val handle = tj.getValue("tj3Init").invoke(1) as MemorySegment // TJINIT_DECOMPRESS
             if (handle.address() == 0L) return null
             try {
@@ -166,6 +160,62 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
     }
 }
 
+/** The most pixels a WebP may have to decode through ImageIO, which builds the whole frame on the heap whatever it skips. */
+private const val WEBP_HEAP_MAX_PIXELS = 4_000_000L
+
+/** libwebp's two calls the covers need; null when the library or a symbol is missing. */
+private val webp: Pair<MethodHandle, MethodHandle>? by lazy {
+    try {
+        val lib = SymbolLookup.libraryLookup("libwebp.so.7", Arena.global())
+        fun call(name: String, fd: FunctionDescriptor) = Linker.nativeLinker().downcallHandle(lib.find(name).get(), fd)
+        call("WebPGetInfo", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS)) to
+            call("WebPDecodeBGRAInto", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_INT))
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+}
+
+/**
+ * A WebP file decoded by libwebp into native memory, with only every skipped row and column copied to the heap. Null on any
+ * trouble (no library, not a still WebP, no wider than [width], a decode over [DECODE_MAX_BYTES]).
+ */
+private fun webpDecode(file: Path, width: Int): BufferedImage? {
+    val (info, decode) = webp ?: return null
+    return try {
+        Arena.ofConfined().use { arena ->
+            val data = read(file, arena) ?: return null
+            val size = arena.allocate(8)
+            if (info.invoke(data, data.byteSize(), size, size.asSlice(4)) as Int == 0) return null
+            val full = size.get(JAVA_INT, 0)
+            val tall = size.get(JAVA_INT, 4)
+            if (full <= width || full.toLong() * tall * 4 > DECODE_MAX_BYTES) return null
+            val pixels = arena.allocate(full.toLong() * tall * 4, 4)
+            if ((decode.invoke(data, data.byteSize(), pixels, pixels.byteSize(), full * 4) as MemorySegment).address() == 0L) return null
+            val skip = imageIoSkip(full, tall, width)
+            val w = (full + skip - 1) / skip
+            val h = (tall + skip - 1) / skip
+            // BGRA bytes read as a little-endian int are the ARGB a BufferedImage takes.
+            val argb = IntArray(w * h) { pixels.get(JAVA_INT, ((it / w) * skip.toLong() * full + (it % w) * skip) * 4) }
+            val type = if (argb.any { it ushr 24 != 0xFF }) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB
+            BufferedImage(w, h, type).apply { setRGB(0, 0, w, h, argb, 0, w) }
+        }
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+}
+
+/** The whole file in native memory, or null when it ends early. */
+private fun read(file: Path, arena: Arena): MemorySegment? = FileChannel.open(file, StandardOpenOption.READ).use { ch ->
+    val data = arena.allocate(ch.size())
+    val buf = data.asByteBuffer()
+    while (buf.hasRemaining() && ch.read(buf) >= 0) Unit
+    data.takeUnless { buf.hasRemaining() }
+}
+
 /**
  * The rows and columns ImageIO skips: down to twice [width], and further while the decode would pass [DECODE_MAX_BYTES] at
  * 4 bytes a pixel (a 16-bit PNG takes twice that). A tall, narrow cover would otherwise decode whole onto the heap.
@@ -188,17 +238,18 @@ private fun isJpeg(file: Path): Boolean = try {
 /**
  * The cover file as an image [width] pixels wide: a JPEG, or a PNG when it has transparency. Null when ImageIO cannot read
  * the file or the image is no wider. The file is read from disk, never whole onto the heap. A JPEG decodes at a DCT scale
- * in libturbojpeg; any other format decodes with its rows and columns skipped down to twice the width, then scales
- * bilinearly: a 2880x4096 cover takes milliseconds, not a full decode.
+ * in libturbojpeg and a WebP in libwebp's native memory; any other format decodes with its rows and columns skipped down to
+ * twice the width. Then it scales bilinearly. A large WebP that libwebp did not decode answers null, so the original is served.
  */
 fun thumbnail(file: Path, width: Int): ByteArray? {
-    val source = (if (isJpeg(file)) turboDecode(file, width) else null) ?: try {
+    val source = (if (isJpeg(file)) turboDecode(file, width) else webpDecode(file, width)) ?: try {
         ImageIO.createImageInputStream(file.toFile())?.use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
                 reader.setInput(input, true, true)
                 val full = reader.getWidth(0)
                 if (full <= width) return null
+                if (reader.formatName.equals("webp", true) && full.toLong() * reader.getHeight(0) > WEBP_HEAP_MAX_PIXELS) return null
                 val param = reader.defaultReadParam
                 val skip = imageIoSkip(full, reader.getHeight(0), width)
                 if (skip > 1) param.setSourceSubsampling(skip, skip, 0, 0)

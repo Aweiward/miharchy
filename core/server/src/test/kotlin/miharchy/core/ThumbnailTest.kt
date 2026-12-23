@@ -67,6 +67,14 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aTransparentWebpCoverKeepsItsAlpha() {
+        val webp = javaClass.getResourceAsStream("/cover-alpha.webp")!!.readBytes()
+        val out = ImageIO.read(ByteArrayInputStream(thumbnail(webp, THUMB_GRID)!!))
+        val color = Color(out.getRGB(256, 300), true)
+        assertTrue(color.alpha in 110..145 && color.red > 180 && color.blue < 60, "$color ${color.alpha}")
+    }
+
+    @Test
     fun aPngAndAJpegCoverComeOutAtTheGridWidth() {
         for (format in listOf("png", "jpeg")) {
             val out = ImageIO.read(ByteArrayInputStream(thumbnail(image(1400, 1900, format), THUMB_GRID)!!))

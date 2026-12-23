@@ -49,6 +49,8 @@ application {
         "--enable-native-access=ALL-UNNAMED",
         // ponytail: a fixed heap; size it to the machine, as NanoYomi does, if large libraries need more.
         "-Xmx256m", "-XX:+UseSerialGC",
+        // An OutOfMemoryError can stop the listener and leave the process up; exit, so systemd restarts core.
+        "-XX:+ExitOnOutOfMemoryError",
     )
 }
 
