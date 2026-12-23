@@ -64,6 +64,18 @@ class PageCacheTest {
     }
 
     @Test
+    fun theFillAsksOnceForAPageItCannotKeepAndHoldsItsBudgetOverRestarts() = runBlocking {
+        val asked = java.util.Collections.synchronizedList(mutableListOf<Int>())
+        val fill = PageFill(this + Dispatchers.Default, budget = 60)
+        // Page 6 fails, page 4 is served and not kept.
+        val chapter = PageFill.Chapter(1, 20, { it == 4 || it == 6 || it !in asked }) { asked += it; if (it == 6) error("down"); 10 }
+        for (index in listOf(5, 5, 5, 8, 9)) { fill.from(chapter, index); delay(100) }
+        assertEquals(1, asked.count { it == 6 })
+        assertEquals(1, asked.count { it == 4 })
+        assertEquals(7, asked.size, "60 bytes at 10 a page, and the page that failed")
+    }
+
+    @Test
     fun theFillGoesOutwardAfterTheReaderAndStopsAtItsBudget() = runBlocking {
         val got = java.util.Collections.synchronizedList(mutableListOf(5))
         val fill = PageFill(this + Dispatchers.Default, budget = 40)

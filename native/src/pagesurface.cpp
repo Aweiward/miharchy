@@ -1097,7 +1097,7 @@ QVariantMap PageSurface::stats() const {
     qint64 bytes = 0; int textures = 0;
     for (const Slot &s : m_slots) {
         bytes += s.bytes();
-        for (const Tile &t : s.tiles) if (t.handed) ++textures;
+        for (const Tile &t : s.old.tiles + s.tiles) if (t.handed) ++textures;
     }
     return {{"decodes", m_decodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}, {"preloaded", m_adopted ? 1 : 0},
             {"decodesStale", m_decodesStale}, {"decodesCancelled", int(*m_decodesCancelled)}};

@@ -125,6 +125,10 @@ class PageFill(private val scope: CoroutineScope, private val budget: Long = PAG
     private val reading = AtomicInteger()
     @Volatile private var spot: Spot? = null
     private var running = false   // under this
+    // What the fill did in the chapter it is in, over every start: only the running fill touches these.
+    private var id = -1L
+    private var spent = 0L
+    private val refused = HashSet<Int>()
 
     /** Runs the reader's own fetch: the fill waits for it. */
     suspend fun <T> first(block: suspend () -> T): T {
@@ -139,21 +143,19 @@ class PageFill(private val scope: CoroutineScope, private val budget: Long = PAG
     }
 
     private suspend fun fill() {
-        var id = -1L
-        var spent = 0L
         while (true) {
             val s = spot!!
-            if (s.chapter.id != id) { id = s.chapter.id; spent = 0 }
+            if (s.chapter.id != id) { id = s.chapter.id; spent = 0; refused.clear() }
             val next = if (spent >= budget || System.nanoTime() - s.at > idleMs * 1_000_000) null
-                else outward(s.index, s.chapter.pages).firstOrNull(s.chapter.missing)
+                else outward(s.index, s.chapter.pages).firstOrNull { it !in refused && s.chapter.missing(it) }
             // A page read while this one decided to stop starts the next round here, not a second fill.
             if (next == null) { if (stop(s)) return else continue }
             if (reading.get() > 0) { delay(20); continue }
             val size = runCatching { s.chapter.fetch(next) }.getOrNull()
+            // A page that failed, or that is served but never kept (an error page), is the reader's to ask for again.
+            if (size == null || s.chapter.missing(next)) refused += next
             if (size == null) { if (stop(s)) return else continue }
             spent += size
-            // A page that is served but never kept (an error page) would be asked for without end.
-            if (s.chapter.missing(next) && stop(s)) return
         }
     }
 
