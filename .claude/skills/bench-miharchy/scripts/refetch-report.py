@@ -31,6 +31,8 @@ for label in sys.argv[1:]:
                      ("window RSS max MiB", res["rss"]["all"]["rss"]["max"] / 1024), ("VRAM max MiB", res["rss"]["all"]["vram"]["max"] / 1024), ("core RSS max MiB", res["rss"]["all"]["core"]["max"] / 1024)):
             rows.setdefault(k, []).append(round(v, 1))
         rows.setdefault("rev", []).append(res["rev"])
+    if not rows:
+        bad.append(f"{label}: no results in {bench}"); continue
     print(f"== {label} rev {set(rows.pop('rev'))}, {len(rows['open ms'])} reps")
     for k, v in rows.items():
         print(f"  {k:22} {span(v)}")

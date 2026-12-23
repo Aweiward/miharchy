@@ -34,7 +34,7 @@ The reader's proofs, each with a report that exits 1 when it does not hold:
 ```sh
 $s/clickproof.sh <label> . [shards]          # every HUD control and tap zone, 4 modes x 6 layouts x 4 inversions, in parallel windows
 python3 $s/clickproof-report.py <dir> [<dir of a run with BENCH_PATCH=$s/swallow.patch>]
-MIHARCHY_BENCH_DIR=<look-fixture dir> $s/bench.sh run <label> . redecode 40 5    # then redecode-report.py <label>: blank frames, from pixels
+MIHARCHY_BENCH_DIR=<look-fixture dir> $s/bench.sh run <label> . redecode 40 5    # then redecode-report.py <label>: blank frames, from pixels; the fixture needs look-fixture.py's tall page
 $s/bench.sh run <label> . refetch 2000net 5  # then refetch-report.py <label>: what a source's site is asked, phase by phase
 ```
 

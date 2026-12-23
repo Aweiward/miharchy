@@ -36,6 +36,8 @@ strip = os.path.join(raw, "Zero_Scans_synthetic")
 os.makedirs(strip, exist_ok=True)
 for n in range(10):
     (wide(1380, 690) if n == 1 else bars(690, 700, "s%d" % (n + 1))).save(os.path.join(strip, "%03d.png" % n))
+# Taller than eight views: its far slabs are dropped while the reader is at its other end.
+bars(1380, 16000, "tall").save(os.path.join(strip, "010.png"))
 os.makedirs(os.path.join(bench, "fixtures"), exist_ok=True)
 json.dump([{"chapters": 3, "read": 1, "cats": 1}], open(os.path.join(bench, "fixtures", "shape.json"), "w"))
 if not os.path.exists(os.path.join(bench, "fixtures", "covers")):

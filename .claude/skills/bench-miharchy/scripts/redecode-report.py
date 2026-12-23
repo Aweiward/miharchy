@@ -45,7 +45,10 @@ def blank_rows(png, places):
 
 bad = False
 for label in sys.argv[1:]:
-    for res in sorted(glob.glob(f"{bench}/results/{label}/redecode*")):
+    found = sorted(glob.glob(f"{bench}/results/{label}/redecode*"))
+    if not found:
+        print(f"NO RESULTS for {label} in {bench}"); bad = True
+    for res in found:
         name = os.path.basename(res)
         px, worst, shown, count, frames, decodes, revs, reps = defaultdict(list), defaultdict(float), {}, defaultdict(list), defaultdict(list), defaultdict(list), set(), 0
         unsaved, away, mode_real = 0, defaultdict(float), "-real-" in name
@@ -77,13 +80,20 @@ for label in sys.argv[1:]:
         print(f"{'change':24} {'frames':>7} {'pixel-blank frames, each run':32} {'worst':>6} {'surface count, each run':28} decodes")
         for c in count:
             print(f"{c:24} {sum(frames[c]):7} {str(px[c]):32} {worst[c]:6.0%} {str(count[c]):28} {decodes[c][-1]}")
+        # A jump to slabs that were dropped waits for a cut and an upload whatever else runs. A re-decode may add nothing.
+        jump = {c: px.pop(c) for c in list(px) if c.startswith("strip-jump")}
+        if jump:
+            alone = max(jump["strip-jump"])
+            slow = [c for c, v in jump.items() if max(v) > alone + 1]
+            print(f"a jump alone blanks {alone} frames; longer during a re-decode: {', '.join(slow) or 'none'}")
+            bad |= bool(slow)
         print(f"TOTAL pixel-blank {sum(map(sum, px.values()))}, surface count {sum(map(sum, count.values()))}, frames {sum(map(sum, frames.values()))}")
         bad |= sum(map(sum, px.values())) > 0
         off = {c: round(v, 1) for c, v in away.items() if v > 2}
         print(f"frames not saved {unsaved}; frames off their settled layout: {off or 'none'}")
         bad |= bool(unsaved or off)
         # Native counts its decodes. A change that decodes nothing cannot blank a page, so it proves nothing: these have to.
-        idle = [c for c in ("strip-wider", "strip-narrower", "strip-split", "strip-rotate", "strip-levels", "paged-zoomin", "paged-crop") if c in decodes and 0 in decodes[c]]
+        idle = [c for c in ("strip-wider", "strip-narrower", "strip-split", "strip-rotate", "strip-levels", "strip-jump-levels", "strip-jump-wider", "paged-zoomin", "paged-crop") if c in decodes and 0 in decodes[c]]
         if idle:
             print("NO DECODE in", ", ".join(idle)); bad = True
 sys.exit(bad)

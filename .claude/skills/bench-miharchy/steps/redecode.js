@@ -80,6 +80,19 @@
       strip("look-wider", { webtoonWidth: W("80", "40"), grayscale: true, tintColor: "#ff9800", tintMode: "overlay" }); strip("look-back", { webtoonWidth: BASE, grayscale: false, tintColor: "off" })
       // Three widths in one go, faster than a decode.
       steps.push(watch("strip-burst", function() { set({ webtoonWidth: W("70", "33") }); B.later(12, function() { set({ webtoonWidth: W("80", "36") }); B.later(12, function() { set({ webtoonWidth: W("100", "40") }) }) }) }))
+      // The end of a tall page, then its top in one jump, whose slabs were dropped: alone, and with a change that decodes
+      // the page again. The jump alone waits for a cut and an upload; the re-decode must add nothing to that.
+      if (!REAL) {
+        var TALL = 10, tallTop = function() { var st = B.strip(), d = st.itemAtIndex(TALL); if (d) st.contentY = d.y + 40 }
+        var away = function(next) {
+          set({ webtoonWidth: BASE, autoLevels: false }); reader.jump(TALL)
+          B.later(900, function() { tallTop(); B.later(300, function() { B.strip().contentY += 7 * reader.height; B.later(900, next) }) })
+        }
+        steps.push(away, watch("strip-jump", tallTop))
+        steps.push(away, watch("strip-jump-levels", function() { set({ autoLevels: true }); tallTop() }))
+        steps.push(away, watch("strip-jump-wider", function() { set({ webtoonWidth: "40" }); B.strip().forceLayout(); tallTop() }))
+        steps.push(function(next) { set({ autoLevels: false }); next() })
+      }
       steps.push(function(next) {
         set({ webtoonWidth: BASE })
         root.openOn({ mangaId: B.ids.ltr.manga, chapterId: B.ids.ltr.chapter }, false)
