@@ -161,9 +161,6 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
     }
 }
 
-/** The most pixels a WebP may have to decode through ImageIO, which builds the whole frame on the heap whatever it skips. */
-private const val WEBP_HEAP_MAX_PIXELS = 4_000_000L
-
 /**
  * The most pixels a thumbnail may hold on the heap, decoded or scaled: 32 MB each, so both shrink threads fit in core's
  * heap. A cover over it serves its original. It matters: an OutOfMemoryError exits core, and core shrinks covers at start.
@@ -249,17 +246,18 @@ private fun isJpeg(file: Path): Boolean = try {
  * The cover file as an image [width] pixels wide: a JPEG, or a PNG when it has transparency. Null when ImageIO cannot read
  * the file or the image is no wider. The file is read from disk, never whole onto the heap. A JPEG decodes at a DCT scale
  * in libturbojpeg and a WebP in libwebp's native memory; any other format decodes with its rows and columns skipped down to
- * twice the width. Then it scales bilinearly. A large WebP that libwebp did not decode answers null, so the original is served.
+ * twice the width. Then it scales bilinearly. A WebP that libwebp did not decode answers null, so the original is served.
  */
 fun thumbnail(file: Path, width: Int): ByteArray? {
     val source = (if (isJpeg(file)) turboDecode(file, width) else webpDecode(file, width)) ?: try {
         ImageIO.createImageInputStream(file.toFile())?.use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
+                // ImageIO's WebP reader builds the whole frame on the heap, and trusts a header libwebp refuses.
+                if (reader.formatName.equals("webp", true)) return null
                 reader.setInput(input, true, true)
                 val full = reader.getWidth(0)
                 if (full <= width) return null
-                if (reader.formatName.equals("webp", true) && full.toLong() * reader.getHeight(0) > WEBP_HEAP_MAX_PIXELS) return null
                 val param = reader.defaultReadParam
                 val skip = imageIoSkip(full, reader.getHeight(0), width)
                 if (skip > 1) param.setSourceSubsampling(skip, skip, 0, 0)

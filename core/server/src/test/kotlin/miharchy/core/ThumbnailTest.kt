@@ -81,6 +81,16 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aWebpWhoseHeaderLiesAboutItsSizeKeepsItsOriginal() {
+        // A 600x800 VP8X canvas around the 3024x4300 frame: libwebp refuses it, and ImageIO would trust the canvas.
+        val frame = javaClass.getResourceAsStream("/cover-large.webp")!!.readBytes().drop(12)
+        fun le(value: Int, bytes: Int) = List(bytes) { (value ushr (8 * it)).toByte() }
+        fun ascii(s: String) = s.toByteArray().toList()
+        val body = ascii("WEBPVP8X") + le(10, 4) + le(0, 4) + le(599, 3) + le(799, 3) + frame
+        assertNull(thumbnail((ascii("RIFF") + le(body.size, 4) + body).toByteArray(), THUMB_GRID))
+    }
+
+    @Test
     fun aPngAndAJpegCoverComeOutAtTheGridWidth() {
         for (format in listOf("png", "jpeg")) {
             val out = ImageIO.read(ByteArrayInputStream(thumbnail(image(1400, 1900, format), THUMB_GRID)!!))
