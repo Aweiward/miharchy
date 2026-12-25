@@ -124,7 +124,8 @@ fun startHost(dataDir: File): Host {
     downloadsDir().deleteRecursively() // leftovers from a run that crashed before the app read them
     val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     Injekt.addSingleton<Application>(app)
-    Injekt.addSingletonFactory { NetworkHelper(app) }
+    // Built now, not on the first source call: see the cache in [NetworkHelper].
+    Injekt.addSingleton(NetworkHelper(app))
     Injekt.addSingletonFactory { json }
     // Mihon provides these too, and extensions fetch them by type (MANGA Plus needs ProtoBuf).
     Injekt.addSingletonFactory<kotlinx.serialization.protobuf.ProtoBuf> { kotlinx.serialization.protobuf.ProtoBuf }
