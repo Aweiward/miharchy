@@ -48,7 +48,11 @@ application {
         // sqlite-jdbc loads its native library; JDK 24 and later warn, and later JDKs block it, without this.
         "--enable-native-access=ALL-UNNAMED",
         // ponytail: a fixed heap; size it to the machine, as NanoYomi does, if large libraries need more.
-        "-Xmx256m", "-XX:+UseSerialGC",
+        "-Xmx256m",
+        // G1 kept small, not Serial: Serial let cover thumbnails' garbage fill the whole heap before a full collection,
+        // and core peaked about 135 MB higher while it shrank a library's covers. With the covers already made this
+        // peaks about 40 MB above Serial.
+        "-XX:+UseG1GC", "-Xms32m", "-XX:MinHeapFreeRatio=10", "-XX:MaxHeapFreeRatio=30", "-XX:ParallelGCThreads=4", "-XX:ConcGCThreads=1",
         // An OutOfMemoryError can stop the listener and leave the process up; exit, so systemd restarts core.
         "-XX:+ExitOnOutOfMemoryError",
     )
