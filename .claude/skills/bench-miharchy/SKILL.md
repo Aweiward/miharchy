@@ -44,6 +44,10 @@ The gate reads each rule in three classes (P3, `.claude/perf/05-phase3.md`). Har
 
 `BENCH_NATIVE=1` before `bench.sh run` or `gate.sh` draws the pages with the native page surface (`native/`, built from the tree under test into `$TMPDIR/miharchy-bench/native-<source hash>`), with exactly what the launcher sets for it (the tree's `window/native.sh`: the module on `QML_IMPORT_PATH`, `QV4_GC_TIMELIMIT=1`). Without it the window runs with `MIHARCHY_NATIVE_PAGES=0`: the QML page view, which the window draws only where the module is missing or that flag asks for it. A label holds runs of one flag only; the gate row's code hash covers `native/` and the flag. A native paged, strip or open run the surface did not draw fails the gate, and so does a run without the flag that the surface drew.
 
+Every bench folder shares one headless screen, so `bench.sh` takes one lock, `~/.cache/miharchy-bench/.lock`, whatever `MIHARCHY_BENCH_DIR` says. Two windows at once tile to half width.
+
+`BENCH_WRITES=1` records every byte core and its host write under the run's data folder (`core/writes.tsv`); `disk-report.py <label>` sums them by folder.
+
 Raw runs stay in `~/.cache/miharchy-bench/runs/<label>/<scenario>-<size>-<rep>/`: `window.log` (every `DRIVER BENCH` line), `rss.tsv` (every 200 ms: ms, window Rss kB, Pss kB, VRAM kB, image-folder bytes, core RSS kB) and `core/core.log`. `results/<label>/` holds one JSON per rep.
 
 ## Scenarios (`steps/`)

@@ -1,13 +1,15 @@
   // Every change that decodes the pages in view again (width, zoom, fit, split, rotate, crop, levels), in the strip and paged:
   // each frame of the real window for a while after it is saved small, with where the pages sit, and the surface's own
   // blank count. redecode-report.py reads the pixels: a blank frame is one where part of a page's place shows no page.
-  // Fixture: look-fixture.py's chapter (no black rows in a page). BENCH_MODE=real: real pages, the surface's count only.
+  // Fixture: look-fixture.py's chapter (no black rows in a page). BENCH_MODE=real: real pages on a magenta background,
+  // which no page has, and every change also resizes the pages' box (a strip change takes another width, a paged one
+  // another height, as a window resize does), so each of them decodes the pages in view again.
   return [[0, function() {
     B.hook()
     var REAL = Quickshell.env("BENCH_MODE") === "real", WATCH = REAL ? 1200 : 450
     // A page is never decoded above its own size: the synthetic wide page is 1380 px, so on a 2752 px reader only a strip
     // under 50% decodes it again for a new width.
-    var BASE = REAL ? "60" : "30"
+    var BASE = REAL ? "18" : "30"
     var W = function(real, narrow) { return REAL ? real : narrow }
     var off = { grayscale: false, invertColors: false, readerDim: "0", tintColor: "off", readerTheme: "black", smartBackground: false, dualPageSplit: false, dualPageInvert: false, rotateWide: false, rotateWideInvert: false,
       dualPageSplitWebtoon: false, dualPageInvertWebtoon: false, rotateWideWebtoon: false, rotateWideInvertWebtoon: false, cropBordersPaged: false, cropBordersWebtoon: false, autoLevels: false, pageFit: "screen", webtoonWidth: BASE }
@@ -35,18 +37,17 @@
     }
     var all = []
     function watch(name, change) { return function(next) {
-      var frames = 0, blanks = 0, fetches = 0, s = B.surface(), before = s ? s.stats().decodes : 0, end = 0, saved = 0, over = false
+      var frames = 0, blanks = 0, soft = 0, s = B.surface(), before = s ? s.stats() : null, end = 0, saved = 0, over = false
       var onFrame = function() {
         if (over) return
         frames++
         if (B.blankPages() > 0) blanks++
-        if (!REAL) {
-          var k = frames, at = places()
-          reader.grabToImage(function(r) { r.saveToFile("@DIR@/frames/" + (Quickshell.env("BENCH_REP") || 0) + "-" + name + "-" + k + ".png"); saved++ }, Qt.size(Math.round(reader.width / 8), Math.round(reader.height / 8)))
-          B.result("frame", { change: name, k: k, places: at })
-        } else keyRoot.Window.window.update()
+        if (s && s.stats().soft > 0) soft++
+        var k = frames, at = places()
+        reader.grabToImage(function(r) { r.saveToFile("@DIR@/frames/" + (Quickshell.env("BENCH_REP") || 0) + "-" + name + "-" + k + ".png"); saved++ }, Qt.size(Math.round(reader.width / 8), Math.round(reader.height / 8)))
+        B.result("frame", { change: name, k: k, w: reader.width, places: at })
         if (B.now() > end) { over = true; keyRoot.Window.window.afterAnimating.disconnect(onFrame); B.later(250, function() {
-          all.push({ change: name, frames: frames, saved: saved, blankFrames: blanks, decodes: s ? s.stats().decodes - before : null, settledBlank: B.blankPages() })
+          all.push({ change: name, frames: frames, saved: saved, blankFrames: blanks, softFrames: soft, decodes: s ? s.stats().decodes - before.decodes : null, viewDecodes: s ? s.stats().viewDecodes - before.viewDecodes : null, settledBlank: B.blankPages() })
           next()
         }) }
       }
@@ -58,39 +59,51 @@
     B.settle(function() {
       set(off)
       var steps = []
-      var strip = function(name, v) { steps.push(watch("strip-" + name, function() { set(v) })) }
-      var paged = function(name, v) { steps.push(watch("paged-" + name, typeof v === "function" ? v : function() { set(v) })) }
+      // Real pages: a strip change that names no width takes the other of two, and a paged change takes the other of two
+      // page box heights.
+      var width = BASE, small = false
+      var resized = function(v) {
+        if (!REAL) return v
+        var out = Object.assign({}, v)
+        width = out.webtoonWidth !== undefined && out.webtoonWidth !== width ? out.webtoonWidth : width === "14" ? "18" : "14"
+        out.webtoonWidth = width
+        return out
+      }
+      var box = function() { if (REAL) { small = !small; reader.anchors.bottomMargin = small ? Math.round(reader.parent.height * 0.65) : 0 } }
+      var strip = function(name, v) { steps.push(watch("strip-" + name, function() { set(resized(v)) })) }
+      var paged = function(name, v) { steps.push(watch("paged-" + name, function() { box(); if (typeof v === "function") v(); else set(v) })) }
       steps.push(function(next) {
         root.openOn({ mangaId: B.ids.webtoon.manga, chapterId: B.ids.webtoon.chapter }, false)
         B.until(function() { return reader.open && reader.reader && reader.reader.state === "ok" && reader.inStrip && B.pageShown(0) }, 30000, function() {
           B.later(REAL ? 1500 : 400, function() {
             var st = B.strip()
+            if (REAL) reader.color = "#ff00ff"
             if (REAL) st.contentY = Math.round(st.height * 2); else reader.jump(1)
             B.later(REAL ? 1500 : 700, next)
           })
         })
       })
-      strip("wider", { webtoonWidth: W("80", "40") }); strip("narrower", { webtoonWidth: W("50", "25") }); strip("back", { webtoonWidth: BASE })
+      strip("wider", { webtoonWidth: W("16", "40") }); strip("narrower", { webtoonWidth: W("12", "25") }); strip("back", { webtoonWidth: BASE })
       if (!REAL) {
         strip("split", { dualPageSplitWebtoon: true }); strip("splitinv", { dualPageInvertWebtoon: true }); strip("split-width", { webtoonWidth: "35" })
         strip("unsplit", { dualPageSplitWebtoon: false, dualPageInvertWebtoon: false }); strip("rotate", { rotateWideWebtoon: true }); strip("rotateinv", { rotateWideInvertWebtoon: true })
         strip("rotate-to-split", { rotateWideWebtoon: false, rotateWideInvertWebtoon: false, dualPageSplitWebtoon: true }); strip("whole", { dualPageSplitWebtoon: false, webtoonWidth: BASE })
       }
       strip("crop", { cropBordersWebtoon: true }); strip("uncrop", { cropBordersWebtoon: false }); strip("levels", { autoLevels: true }); strip("nolevels", { autoLevels: false })
-      strip("look-wider", { webtoonWidth: W("80", "40"), grayscale: true, tintColor: "#ff9800", tintMode: "overlay" }); strip("look-back", { webtoonWidth: BASE, grayscale: false, tintColor: "off" })
+      strip("look-wider", { webtoonWidth: W("16", "40"), grayscale: true, tintColor: "#ff9800", tintMode: "overlay" }); strip("look-back", { webtoonWidth: BASE, grayscale: false, tintColor: "off" })
       // Three widths in one go, faster than a decode.
-      steps.push(watch("strip-burst", function() { set({ webtoonWidth: W("70", "33") }); B.later(12, function() { set({ webtoonWidth: W("80", "36") }); B.later(12, function() { set({ webtoonWidth: W("100", "40") }) }) }) }))
+      steps.push(watch("strip-burst", function() { set({ webtoonWidth: W("12", "33") }); B.later(12, function() { set({ webtoonWidth: W("14", "36") }); B.later(12, function() { set({ webtoonWidth: W("16", "40") }) }) }) }))
       // The end of a tall page, then its top in one jump, whose slabs were dropped: alone, and with a change that decodes
       // the page again. The jump alone waits for a cut and an upload; the re-decode must add nothing to that.
-      if (!REAL) {
-        var TALL = 10, tallTop = function() { var st = B.strip(), d = st.itemAtIndex(TALL); if (d) st.contentY = d.y + 40 }
+      {
+        var TALL = REAL ? 5 : 10, tallTop = function() { var st = B.strip(), d = st.itemAtIndex(TALL); if (d) st.contentY = d.y + 40 }
         var away = function(next) {
           set({ webtoonWidth: BASE, autoLevels: false }); reader.jump(TALL)
           B.later(900, function() { tallTop(); B.later(300, function() { B.strip().contentY += 7 * reader.height; B.later(900, next) }) })
         }
         steps.push(away, watch("strip-jump", tallTop))
         steps.push(away, watch("strip-jump-levels", function() { set({ autoLevels: true }); tallTop() }))
-        steps.push(away, watch("strip-jump-wider", function() { set({ webtoonWidth: "40" }); B.strip().forceLayout(); tallTop() }))
+        steps.push(away, watch("strip-jump-wider", function() { set({ webtoonWidth: W("14", "40") }); B.strip().forceLayout(); tallTop() }))
         steps.push(function(next) { set({ autoLevels: false }); next() })
       }
       steps.push(function(next) {

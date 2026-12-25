@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """refetch-report.py <label...>: the refetch scenario's requests per phase, from the mock site's log. A refetch is a
 request for a path the site had answered before. Median and range over the reps; rep 0 is the warm-up. Exits 1 when a rep
-asks for a page twice, a turn fails, a reopen asks for anything, or the chapter was not filled to its last page."""
+asks for a page twice, a turn fails, a reopen asks for anything, or the chapter was not filled to its last page.
+An incognito label (refetch-incognito-*) has no fill, and its pages leave with the reader: there a reopen has to ask again."""
 import glob, json, os, statistics as st, sys
 
 bench = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
@@ -23,7 +24,12 @@ for label in sys.argv[1:]:
             rows.setdefault(m["name"] + " refetches", []).append(sum(1 for k, p in enumerate(now) if p in seen or p in now[:k]))
             seen.update(now)
         got = {p for p in seen if p.startswith("/page/")}
-        if len(got) != 40:
+        incognito = "-incognito-" in run
+        if incognito != bool(res["bench"]["refetch"].get("incognito")):
+            bad.append(f"{label} rep {rep}: incognito is {res['bench']['refetch'].get('incognito')}")
+        if incognito and not rows["reopen requests"][-1]:
+            bad.append(f"{label} rep {rep}: the reopen asked for nothing, so pages stayed behind after the close")
+        if not incognito and len(got) != 40:
             bad.append(f"{label} rep {rep}: {len(got)} of 40 pages asked for")
         r = res["bench"]["refetch"]
         for k, v in (("open ms", r["open"]), ("reopen ms", r["reopen"]), ("forward p50 ms", r["forward"]["p50"]), ("forward max ms", r["forward"]["max"]),
@@ -36,6 +42,7 @@ for label in sys.argv[1:]:
     print(f"== {label} rev {set(rows.pop('rev'))}, {len(rows['open ms'])} reps")
     for k, v in rows.items():
         print(f"  {k:22} {span(v)}")
-    bad += [f"{label}: {k}" for k, v in rows.items() if (k.endswith("refetches") or k in ("reopen requests", "failed turns")) and max(v) > 0]
+    exempt = ("reopen requests", "reopen refetches") if any("-incognito-" in r for r in glob.glob(f"{bench}/runs/{label}/refetch-*")) else ()
+    bad += [f"{label}: {k}" for k, v in rows.items() if k not in exempt and (k.endswith("refetches") or k in ("reopen requests", "failed turns")) and max(v) > 0]
 print("\n".join("FAIL " + b for b in bad) or "ok: every page asked for once")
 sys.exit(bool(bad))

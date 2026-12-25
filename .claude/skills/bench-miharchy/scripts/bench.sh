@@ -27,10 +27,15 @@ skill=$(dirname "$here")
 verify=$(dirname "$skill")/verify-miharchy/scripts
 BENCH=${MIHARCHY_BENCH_DIR:-$HOME/.cache/miharchy-bench}
 TMPROOT=${TMPDIR:-/tmp}/miharchy-bench
+# One lock for every bench folder: they share the headless screen, so two runs would tile their windows.
+LOCK=$HOME/.cache/miharchy-bench/.lock
 SWAY=$TMPROOT/sway
 mkdir -p "$BENCH" "$TMPROOT"
 shim=$BENCH/lib/fsyncshim.so
 [ "$shim" -nt "$here/fsyncshim.c" ] || { mkdir -p "$BENCH/lib"; cc -shared -fPIC -O2 -o "$shim" "$here/fsyncshim.c" -ldl; }
+# BENCH_WRITES=1: every byte core and its host write under the run's data folder, in core/writes.tsv (writeshim.c).
+wshim=$BENCH/lib/writeshim.so
+[ "$wshim" -nt "$here/writeshim.c" ] || cc -shared -fPIC -O2 -o "$wshim" "$here/writeshim.c" -ldl
 # The clock plugin's build is keyed by its sources' content, so worktrees with the same sources share it (a checkout's
 # fresh mtimes no longer send cmake at a build dir configured from another worktree).
 cb=$BENCH/clock-build-$(cat "$skill/clock/CMakeLists.txt" "$skill/clock/clock.h" | sha1sum | cut -c1-12); clock=$cb/qml
@@ -68,7 +73,9 @@ core_start() { # <tree> <data dir> <run dir>
   # Every fsync core makes lands in fsync.tsv with its duration; BENCH_CORE_ENV adds e.g. a slow save (FSYNC_DELAY_MS).
   # Core and the window close the lock (fd 9): a core or a crash reporter that outlives its run must not hold it.
   # shellcheck disable=SC2086
-  ( cd /tmp && env LD_PRELOAD="$shim" FSYNC_LOG="$3/fsync.tsv" ${BENCH_CORE_ENV:-} MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null 9>&- )
+  local preload=$shim writes=
+  [ -z "${BENCH_WRITES:-}" ] || { preload="$shim $wshim"; writes="WRITES_LOG=$3/writes.tsv WRITES_ROOT=$2/"; }
+  ( cd /tmp && env LD_PRELOAD="$preload" FSYNC_LOG="$3/fsync.tsv" $writes ${BENCH_CORE_ENV:-} MIHARCHY_CORE_DATA=$2 MIHARCHY_CORE_CONFIG=$3/core.json MIHARCHY_CORE_PORT=$port setsid -f "$bin" >> "$3/core.log" 2>&1 < /dev/null 9>&- )
   for _ in $(seq 240); do
     if ss -ltn | grep -q ":$port "; then ss -ltnp | grep ":$port " | grep -o 'pid=[0-9]*' | head -1 | cut -d= -f2 > "$3/pid"; return; fi
     sleep 0.25
@@ -113,7 +120,7 @@ sample() { # <timeout pid> <runtime dir> <core pid> <out>
 case ${1:-} in
   sway) sway_up ;;
   fixture)
-    exec 9> "$BENCH/.lock"; flock 9
+    exec 9> "$LOCK"; flock 9
     size=$2; out=$BENCH/fixtures/lib-$size
     [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
     tree=$(cd "$skill/../../.." && pwd); tmp=$BENCH/fixtures/.build-$size
@@ -135,7 +142,7 @@ case ${1:-} in
     mv "$tmp/data" "$tmp/snapshot"; mkdir -p "$out"; mv "$tmp/snapshot" "$out/data"; mv "$tmp/ids.json" "$out/"; rm -rf "$tmp"
     echo "fixture ready: $out ($(jq -c . "$out/ids.json"))" ;;
   slices)
-    exec 9> "$BENCH/.lock"; flock 9
+    exec 9> "$LOCK"; flock 9
     size=$2; from=$BENCH/fixtures/lib-${size}w; out=$BENCH/fixtures/lib-${size}s
     [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
     tmp=$BENCH/fixtures/.build-${size}s; rm -rf "$tmp"; mkdir -p "$tmp"
@@ -144,7 +151,7 @@ case ${1:-} in
     mkdir -p "$out"; mv "$tmp/data" "$out/data"; mv "$tmp/ids.json" "$out/"; rm -rf "$tmp"
     echo "fixture ready: $out ($(jq -c .slices "$out/ids.json"))" ;;
   grid)
-    exec 9> "$BENCH/.lock"; flock 9
+    exec 9> "$LOCK"; flock 9
     size=$2; tree=$(cd "$3" && pwd); from=$BENCH/fixtures/lib-$size; out=$BENCH/fixtures/lib-${size}w
     [ -f "$out/ids.json" ] && { echo "fixture ready: $out"; exit 0; }
     tmp=$BENCH/fixtures/.build-${size}w; rm -rf "$tmp"; mkdir -p "$tmp"
@@ -158,7 +165,7 @@ case ${1:-} in
   run)
     label=$2; tree=$(cd "$3" && pwd); scenario=$4; size=$5; reps=$6; mode=${7:-}
     fix=$BENCH/fixtures/lib-$size; [ -f "$fix/ids.json" ] || { echo "run: bench.sh fixture $size first" >&2; exit 1; }
-    exec 9> "$BENCH/.lock"; flock 9
+    exec 9> "$LOCK"; flock 9
     results=$BENCH/results/$label/$scenario${mode:+-$mode}-$size
     if compgen -G "$results/*.json" > /dev/null; then echo "run: $results holds runs already; pick a new label" >&2; exit 1; fi
     # No window: a client fetches pages while a save is stuck in fsync. It runs under this lock (fd 9 stays open).
