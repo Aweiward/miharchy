@@ -49,6 +49,8 @@ Scope {
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
   // The top overlay's scope, editing prefix and hint (Overlays.js).
+  // A view's commands are listed once, over the whole table (about 1 ms): as the view shows, not on its first key.
+  onOverlayChanged: Qt.callLater(Commands.commandsIn, overlay.scope)
   readonly property var overlay: Overlays.top({ trackAsk: trackAsk, contextMenu: contextMenu, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, pane: paneDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
 
