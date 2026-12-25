@@ -657,3 +657,11 @@ test("choosing a tracker row keeps a logged-out tracker's stored state", () => {
   const mal = L.rows(p).find((r) => r.kind === "tracker" && r.id === 1);
   assert.deepEqual(JSON.parse(L.choose(p, mal).value), { 1: "include", 3: "exclude" }, "Kitsu's exclude stays; a bad state goes");
 });
+
+test("a sort leaves nothing on a manga that a row comparison can see", () => {
+  // Model.listChanges compares rows with JSON.stringify: a cached value in it would rewrite unchanged rows.
+  const list = [manga(1, "Berserk"), manga(2, "ajin")];
+  const before = JSON.stringify(list);
+  L.sorted(list, { librarySort: "title", librarySortDirection: "asc" });
+  assert.equal(JSON.stringify(list), before);
+});

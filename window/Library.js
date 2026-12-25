@@ -542,9 +542,15 @@ function searchTest(terms) {
   }
 }
 
-// Each title is lowercased once, kept on the manga: a sort compares a title about a dozen times.
+// Each title is lowercased once, kept on the manga: a sort compares a title about a dozen times. Not enumerable, so
+// Model.listChanges' row comparison and the row model never see it.
+function lower(m) {
+  if (m.lower === undefined) Object.defineProperty(m, "lower", { value: m.title.toLowerCase() })
+  return m.lower
+}
+
 function byTitle(a, b) {
-  return (a.lower || (a.lower = a.title.toLowerCase())).localeCompare(b.lower || (b.lower = b.title.toLowerCase()))
+  return lower(a).localeCompare(lower(b))
 }
 
 function comparator(prefs) {
