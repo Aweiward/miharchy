@@ -104,8 +104,10 @@ for label in sys.argv[1:]:
         bad |= bool(unsaved or off)
         # Native counts its decodes. A change that decodes nothing cannot blank a page, so it proves nothing: these have to.
         # Real pages: every change resizes the pages' box, so every one but the plain jump has to decode a page in view.
+        # Synthetic pages: the listed changes have to decode any page (a zoom in decodes a neighbor, not the page shown).
         must = [c for c in count if c != "strip-jump"] if mode_real else ["strip-wider", "strip-narrower", "strip-split", "strip-rotate", "strip-levels", "strip-jump-levels", "strip-jump-wider", "paged-zoomin", "paged-crop"]
-        idle = [c for c in must if c in views and 0 in views[c]]
+        did = views if mode_real else decodes
+        idle = [c for c in must if c in did and 0 in did[c]]
         if idle:
             print("NO DECODE in", ", ".join(idle)); bad = True
 sys.exit(bad)

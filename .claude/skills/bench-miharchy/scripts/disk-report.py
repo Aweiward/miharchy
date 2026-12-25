@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """disk-report.py <label...>: what core and its host wrote to disk while the refetch scenario read a chapter, from
 writeshim.c's log (bench.sh run with BENCH_WRITES=1 BENCH_KEEP=1), by folder, and the page images left in the data folder
-afterwards. Writes count from the first open to the end of the run. Exits 1 when an incognito run wrote a byte of the page
-cache, of a page's temporary file or of the host's HTTP cache, or left a page image behind; or when a normal run shows no page cache bytes, which
-would mean the count sees nothing."""
+afterwards. Writes count from the first open to the end of the run. Exits 1 when an incognito run wrote a byte anywhere but INCOGNITO_MAY, or left a page image behind; or when a normal run
+shows no page cache bytes, which would mean the count sees nothing."""
 import glob, json, os, sys
 
 bench = os.environ.get("MIHARCHY_BENCH_DIR", os.path.expanduser("~/.cache/miharchy-bench"))
 FOLDERS = ["pages/", "host/cache/downloads/", "host/cache/network/", "core.db", "host/files/"]
+# What an incognito read may still write: the database, the host's cookies and user agents, and the library's cover
+# thumbnails, which core makes in the background. A write anywhere else fails the run.
+INCOGNITO_MAY = ("core.db", "host/files/", "other: covers")
 IMAGE = (b"\xff\xd8\xff", b"\x89PNG", b"RIFF", b"GIF8")
 
 
@@ -50,8 +52,9 @@ for label in sys.argv[1:]:
                 bytes_[key] = bytes_.get(key, 0) + int(n)
         left = images(data)
         print(f"{label} {name}: " + (", ".join(f"{k} {v} B" for k, v in sorted(bytes_.items())) or "nothing written") + f"; page images left: {len(left)}")
-        if incognito and (any(bytes_.get(k, 0) for k in ("pages/", "host/cache/downloads/", "host/cache/network/")) or left):
-            bad.append(f"{label} {name}: an incognito read wrote to a disk cache, or left page images {left[:5]}")
+        wrote = sorted(k for k, v in bytes_.items() if v and k not in INCOGNITO_MAY)
+        if incognito and (wrote or left):
+            bad.append(f"{label} {name}: an incognito read wrote {wrote}, or left page images {left[:5]}")
         if not incognito and not bytes_.get("pages/", 0):
             bad.append(f"{label} {name}: a normal read logged no page cache bytes")
 print("\n".join("FAIL " + b for b in bad) or "ok")
