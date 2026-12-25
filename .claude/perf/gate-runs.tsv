@@ -62,3 +62,8 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-23T11:04:58Z	rzt-base-ng	20e2c71	691f6433da37	bdbe290f3ea1	fail	10 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
 2026-12-23T15:04:55Z	rzt-z-ng	fd0e745	fd8b15fcc12c	af79ddd77312	fail	9 failed; reran coldstart-2000w,coldstart-5000w,opentrace-ltr-2000w,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
 2026-12-23T18:23:56Z	rzt-y-ng	7f103b2	15a215664c68	09707aa55d7a	fail	10 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
+2026-12-25T04:33:28Z	g0-base	dd37913	106fd5b9a983	09707aa55d7a	fail	9 failed; reran coldstart-2000w,coldstart-5000w,paged-ltr-2000,paged-ltr-2000w,paged-rtl-2000w,paged-vertical-2000w
+2026-12-25T12:14:35Z	g0-final	f141009	b8eb96e7b5a1	70fdacef57f5	pass	0 failed; reran transition-2000n
+2026-12-25T13:18:05Z	g0-final-b	f141009	b8eb96e7b5a1	70fdacef57f5	pass	0 failed
+2026-12-25T17:27:24Z	g2-final	168b8d0	9e27481ea037	70fdacef57f5	pass	0 failed
+2026-12-25T18:30:57Z	g2-final-b	168b8d0	9e27481ea037	70fdacef57f5	pass	0 failed
