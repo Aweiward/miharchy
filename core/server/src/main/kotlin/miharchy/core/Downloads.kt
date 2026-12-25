@@ -468,9 +468,18 @@ fun pageOrder(names: Sequence<String>): List<String> = names
 fun isPageName(name: String) = name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "heic", "heif", "jxl", "bmp")
 
 fun cbzPage(file: Path, index: Int): ByteArray? = ZipFile(file.toFile()).use { z ->
-    val name = pageEntries(z).elementAtOrNull(index) ?: return null
-    z.getInputStream(z.getEntry(name)).use { it.readBytes() }
+    val entry = z.getEntry(pageEntries(z).elementAtOrNull(index) ?: return null)
+    z.getInputStream(entry).use { input ->
+        // One array of the declared size: readBytes() doubles a buffer and then copies it, three times the page. A size
+        // a zip does not state, or states too large for a page, is not trusted with the allocation.
+        val size = entry.size.takeIf { it in 0..DECLARED_PAGE_BYTES }?.toInt() ?: return@use input.readBytes()
+        val page = ByteArray(size)
+        val read = input.readNBytes(page, 0, size)
+        if (read == size) page else page.copyOf(read)
+    }
 }
+
+private const val DECLARED_PAGE_BYTES = 64L shl 20
 
 /** Mihon's `ChapterDirNameParts.dirName` with no hash and ASCII allowed: the scanlator and the name made valid together. */
 fun chapterDirName(name: String, scanlator: String?): String =
