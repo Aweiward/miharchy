@@ -320,6 +320,7 @@ function trackerTest(prefs) {
   var rows = trackerRows(prefs)
   var ids = function(state) { return rows.filter(function(r) { return r.state === state }).map(function(r) { return r.id }) }
   var include = ids("include"), exclude = ids("exclude")
+  if (!include.length && !exclude.length) return function() { return true }
   return function(m) {
     var has = (m.trackers || []).map(function(t) { return t.id })
     var any = function(list) { return list.some(function(id) { return has.indexOf(id) !== -1 }) }
@@ -526,6 +527,8 @@ function parseSearch(query) {
 
 // Whether a manga holds every term of parseSearch().
 function searchTest(terms) {
+  // No search: no per-manga work (the fields below lowercase every name of every manga).
+  if (!terms.length) return function() { return true }
   return function(m) {
     var low = function(s) { return s == null ? "" : String(s).toLowerCase() }
     var fields = { title: [low(m.title)], author: [low(m.author)], artist: [low(m.artist)], genre: [].concat(m.genre == null ? [] : m.genre).map(low) }
@@ -539,8 +542,9 @@ function searchTest(terms) {
   }
 }
 
+// Each title is lowercased once, kept on the manga: a sort compares a title about a dozen times.
 function byTitle(a, b) {
-  return a.title.toLowerCase().localeCompare(b.title.toLowerCase())
+  return (a.lower || (a.lower = a.title.toLowerCase())).localeCompare(b.lower || (b.lower = b.title.toLowerCase()))
 }
 
 function comparator(prefs) {

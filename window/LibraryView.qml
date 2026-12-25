@@ -85,7 +85,8 @@ Item {
   // Only a category has a sort of its own: by source or status, the library's.
   readonly property var tabbed: shownId < Model.ALL ? prefs : Library.tabPrefs(prefs, shownId, sortSaves[shownId] || connection.categoryMeta[shownId])
   // switcher and switcherIndex update one after the other.
-  readonly property var manga: shown ? Library.sorted(shown.manga, tabbed) : []
+  // shown.manga is already sorted by prefs (Library.apply): only a tab with its own sort sorts again.
+  readonly property var manga: !shown ? [] : tabbed === prefs ? shown.manga : Library.sorted(shown.manga, tabbed)
   // The selection, or the cursor's manga with none, as on Updates.
   readonly property var targets: Updates.chosen(manga, selected, cursor)
   readonly property var targetIds: targets.map(function(m) { return m.id })
@@ -594,18 +595,20 @@ Item {
     visible: view.switcher.length > 1 || view.editing || view.summary !== "" || view.toolbarShown
 
     Repeater {
-      model: view.switcher.length > 1 ? view.switcher : []
+      // The count, not the tabs: each tab holds its manga, and a view converts its whole model (about 100 ms of
+      // the start-up at 5000 manga).
+      model: view.switcher.length > 1 ? view.switcher.length : 0
 
       Text {
         id: tabName
         textFormat: Text.PlainText
-        required property var modelData
         required property int index
+        readonly property var tab: view.switcher[index] || null
         anchors.bottom: parent.bottom
         width: view.fits[index] || 0
         visible: width > 0
         elide: Text.ElideRight
-        text: Library.tabLabel(modelData, view.prefs, view.query)
+        text: tab ? Library.tabLabel(tab, view.prefs, view.query) : ""
         color: index === view.switcherIndex ? view.theme.foreground : view.theme.muted
         font.underline: index === view.switcherIndex
         font.family: view.theme.fontFamily
