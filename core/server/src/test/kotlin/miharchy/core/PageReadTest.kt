@@ -29,6 +29,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 
 /** A page never waits for the database thread: it is served while a write transaction is open on it. */
 class PageReadTest {
@@ -172,6 +173,54 @@ class PageReadTest {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    @Test
+    fun anIncognitoChapterOpenStopsTheFillAnEarlierReadStarted() {
+        val filling = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val asked = java.util.Collections.synchronizedList(mutableListOf<String>())
+        Site {
+            asked += it.requestURI.path
+            if (it.requestURI.path == "/page1.png") { filling.countDown(); release.await() }
+            png
+        }.use { site ->
+            FixtureSite.base = site.url
+            FixtureSite.chapters = listOf("/c/read")
+            FixtureSite.pageGen = ""
+            FixtureSite.expired = emptySet()
+            FixtureSite.pageCount = 3
+            try {
+                TestRepo(work, "eu.kanade.tachiyomi.extension.en.fixturehttp").use { repo ->
+                    val (ks, key) = repo.keystore("fillstop")
+                    repo.publish(key, 1, repo.jar(listOf(FixtureHttp::class.java), ks))
+                    Database(work.resolve("core.db")).use { db ->
+                        val extensions = Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true)
+                        kotlinx.coroutines.runBlocking {
+                            extensions.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
+                            extensions.routes.call("extension.install", buildJsonObject { put("pkgName", repo.pkg) })
+                        }
+                        val browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))
+                        val chapter = kotlinx.coroutines.runBlocking {
+                            val source = browse.routes.call("source.list")["sources"]!!.jsonArray.last().jsonObject["id"]!!.jsonPrimitive.content
+                            val manga = browse.routes.call("source.popular", buildJsonObject { put("source", source); put("page", 1) })["mangas"]!!.jsonArray[0].jsonObject["id"]!!.jsonPrimitive.long
+                            browse.routes.call("manga.refresh", buildJsonObject { put("id", manga) })["chapters"]!!.jsonArray.single().jsonObject["id"]!!.jsonPrimitive.long
+                        }
+                        serving(db, browse) { page ->
+                            assertEquals(200, page(chapter, 0).first)
+                            withContext(Dispatchers.IO) { assertTrue(filling.await(5, java.util.concurrent.TimeUnit.SECONDS), "the fill never asked for page 1") }
+                            browse.routes.call("chapter.pages", buildJsonObject { put("id", chapter); put("private", true) })
+                            release.countDown()
+                            withContext(Dispatchers.Default) { delay(500) }
+                            assertFalse("/page2.png" in asked, "the fill went on after the incognito open: $asked")
+                        }
+                    }
+                }
+            } finally {
+                release.countDown()
+                FixtureSite.pageCount = 2
             }
         }
     }

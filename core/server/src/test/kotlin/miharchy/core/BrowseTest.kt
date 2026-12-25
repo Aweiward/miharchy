@@ -30,6 +30,7 @@ object FixtureSite {
     // The page URLs' suffix, and the paths the site no longer serves: an expired page URL.
     @Volatile var pageGen = ""
     @Volatile var expired: Set<String> = emptySet()
+    @Volatile var pageCount = 2
 }
 
 /** A source whose client adds a header the fixture site requires, as an extension's interceptor would. */
@@ -53,7 +54,7 @@ class FixtureHttp : HttpSource() {
         }
         return SMangaUpdate(details, FixtureSite.chapters.map { u -> SChapter.create().apply { url = u; name = "Chapter $u"; date_upload = 1_700_000_000_000 } })
     }
-    override suspend fun getPageList(chapter: SChapter) = FixtureSite.pageLists++.let { _ -> FixtureSite.pageGen.let { listOf(Page(0, "", "$baseUrl/page0$it.png"), Page(1, "", "$baseUrl/page1$it.png")) } }
+    override suspend fun getPageList(chapter: SChapter) = FixtureSite.pageLists++.let { _ -> FixtureSite.pageGen.let { gen -> List(FixtureSite.pageCount) { Page(it, "", "$baseUrl/page$it$gen.png") } } }
     override fun getMangaUrl(manga: SManga) = baseUrl + manga.url
     override fun getChapterUrl(chapter: SChapter) = baseUrl + chapter.url
 }
