@@ -28,7 +28,7 @@ verify=$(dirname "$skill")/verify-miharchy/scripts
 BENCH=${MIHARCHY_BENCH_DIR:-$HOME/.cache/miharchy-bench}
 TMPROOT=${TMPDIR:-/tmp}/miharchy-bench
 # One lock for every bench folder: they share the headless screen, so two runs would tile their windows.
-LOCK=$HOME/.cache/miharchy-bench/.lock
+LOCK=${BENCH_LOCK:-$HOME/.cache/miharchy-bench/.lock}   # BENCH_LOCK: clickproof.sh's shards, each on its own screen
 SWAY=$TMPROOT/sway
 mkdir -p "$BENCH" "$TMPROOT"
 shim=$BENCH/lib/fsyncshim.so
@@ -48,7 +48,7 @@ sway_up() {
   # The user's monitor: 3440x1440 at 165 Hz, scale 1.25 (hyprctl monitors).
   printf '%s\n' "output HEADLESS-1 mode ${BENCH_MODE_LINE:-3440x1440@165Hz} scale ${BENCH_SCALE:-1.25}" "default_border none" "focus_follows_mouse no" > "$SWAY/config"
   ( cd "$SWAY" && XDG_RUNTIME_DIR=$SWAY/rt WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_RENDER_DRM_DEVICE=/dev/dri/renderD128 WLR_LIBINPUT_NO_DEVICES=1 \
-      setsid -f sway -c "$SWAY/config" > "$SWAY/sway.log" 2>&1 < /dev/null )
+      setsid -f sway -c "$SWAY/config" > "$SWAY/sway.log" 2>&1 < /dev/null 9>&- )   # sway must not keep the lock
   for _ in $(seq 50); do [ -S "$SWAY/rt/wayland-1" ] && break; sleep 0.1; done
   [ -S "$SWAY/rt/wayland-1" ] || { echo "headless sway did not start; see $SWAY/sway.log" >&2; exit 1; }
   echo "$SWAY/rt/wayland-1"

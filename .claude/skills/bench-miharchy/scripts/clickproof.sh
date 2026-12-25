@@ -6,7 +6,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); label=$1 tree=$(cd "$2" && pwd) n=${3:-8}
 B=${MIHARCHY_BENCH_DIR:-$HOME/.cache/miharchy-bench}; T=${TMPDIR:-/tmp}; out=$B/clickproof/$label
 [ ! -e "$out" ] || { echo "clickproof: $out exists; pick a new label" >&2; exit 1; }
-exec 8> "$B/.lock"; flock 8
+# The shared screen lock, held for the whole run. Each shard has its own sway, and so its own lock (BENCH_LOCK).
+exec 8> "$HOME/.cache/miharchy-bench/.lock"; flock 8
 mkdir -p "$out"
 # The native build is shared: build it once here, not once a shard.
 if [ "${BENCH_NATIVE:-}" = 1 ]; then
@@ -17,7 +18,7 @@ for i in $(seq 0 $((n - 1))); do
   s=$out/shard-$i; t=$T/cp$$-$i; mkdir -p "$s/bench" "$t/miharchy-bench"   # short: sway's socket path has a length limit
   ln -s "$B"/fixtures "$B"/lib "$B"/clock-build-* "$s/bench/"
   [ -z "${nb:-}" ] || ln -s "$nb" "$t/miharchy-bench/"
-  ( export MIHARCHY_BENCH_DIR=$s/bench TMPDIR=$t BENCH_SHARD=$i/$n BENCH_TIMEOUT=1500
+  ( export MIHARCHY_BENCH_DIR=$s/bench TMPDIR=$t BENCH_SHARD=$i/$n BENCH_TIMEOUT=1500 BENCH_LOCK=$s/bench/.lock
     "$here/bench.sh" sway; "$here/bench.sh" run "$label" "$tree" ui-clickproof 2000h 0 ) > "$s/log" 2>&1 8>&- &
 done
 wait
