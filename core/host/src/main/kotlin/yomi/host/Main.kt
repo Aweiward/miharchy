@@ -147,6 +147,13 @@ class Host {
         fun str(k: String) = req[k]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing '$k'")
         fun source() = sources[str("source")] ?: throw IllegalArgumentException("unknown source ${str("source")}")
         fun page() = req["page"]?.jsonPrimitive?.int ?: 1
+        // An incognito read's source calls: nothing they fetch reaches the disk.
+        val incognito = req["memory"]?.jsonPrimitive?.boolean == true
+        suspend fun <T> unkept(block: suspend () -> T): T {
+            if (!incognito) return block()
+            NetworkHelper.unkept.incrementAndGet()
+            try { return block() } finally { NetworkHelper.unkept.decrementAndGet() }
+        }
 
         return when (str("op")) {
             "load" -> JsonArray(load(File(str("jar")), str("signingKey")).map { it.toJson() })
@@ -203,19 +210,20 @@ class Host {
                     found?.let { put("mangas", JsonArray(it.map { m -> m.toJson() })) }
                 }
             }
-            "pages" -> JsonArray(source().getPageList(chapterFrom(req["chapter"]!!.jsonObject)).map { it.toJson() })
+            "pages" -> JsonArray(unkept { source().getPageList(chapterFrom(req["chapter"]!!.jsonObject)) }.map { it.toJson() })
             // Downloads through the source's client so its interceptors (decryption, auth) run, then replies with the file path.
             "download" -> {
                 val src = source() as? HttpSource ?: throw IllegalArgumentException("not an HttpSource")
                 val request = (req["page"] as? JsonObject)?.let { p ->
                     val page = Page(p["index"]!!.jsonPrimitive.int, p.s("url") ?: "", p.s("imageUrl"))
-                    if (page.imageUrl == null) page.imageUrl = src.getImageUrl(page)
+                    if (page.imageUrl == null) page.imageUrl = unkept { src.getImageUrl(page) }
                     src.hostImageRequest(page)
                 } ?: GET(str("url"), src.headers)
                 // Incognito: nothing of the page may reach the disk, so no temp file and no OkHttp cache entry.
-                if (req["memory"]?.jsonPrimitive?.boolean == true) {
-                    val unkept = src.client.newBuilder().cache(null).build()
-                    return JsonPrimitive(unkept.newCall(request).awaitSuccess().use { Base64.getEncoder().encodeToString(it.body.bytes()) })
+                if (incognito) {
+                    val client = src.client.newBuilder().cache(null).build()
+                    // unkept too: an interceptor may fetch a key through the source's own client.
+                    return JsonPrimitive(unkept { client.newCall(request).awaitSuccess().use { Base64.getEncoder().encodeToString(it.body.bytes()) } })
                 }
                 val file = File.createTempFile("img", ".bin", downloadsDir())
                 try {

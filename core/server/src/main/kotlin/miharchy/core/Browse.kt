@@ -137,7 +137,7 @@ class Browse(
             val args = listOfNotNull<Any>(idList(ids), since).toTypedArray()
             buildJsonObject { put("chapters", JsonArray(db.run { c -> chapterRows(c, where, *args) })) }
         },
-        "chapter.pages" to { input -> chapterPages(input.id("id")) },
+        "chapter.pages" to { input -> chapterPages(input.id("id"), (input["private"] as? JsonPrimitive)?.booleanOrNull == true) },
         // The reader closed an incognito session: its pages leave core's memory.
         "page.forget" to { _ -> pageCache.forget(); JsonObject(emptyMap()) },
     )
@@ -409,8 +409,8 @@ class Browse(
         }
     }
 
-    private suspend fun chapterPages(id: Long): JsonObject {
-        val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false).size
+    private suspend fun chapterPages(id: Long, private: Boolean): JsonObject {
+        val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false, private = private).size
         return buildJsonObject {
             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
             put("chapter", readState(id))
@@ -437,7 +437,7 @@ class Browse(
      * A chapter's page list: the source's list when [fresh], else the one cached since it was last fetched.
      * A new page count is stored before the call returns, unless [awaitCount] is false: the page route never waits for a write.
      */
-    internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true): List<JsonObject> {
+    internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true, private: Boolean = false): List<JsonObject> {
         val (source, chapter, known) = db.readPage { c ->
             c.prepareStatement(
                 """SELECT m.source_id, ch.remote_url, ch.remote_name, ch.remote_chapter_number, ch.remote_scanlator, ch.remote_date_upload,
@@ -459,7 +459,7 @@ class Browse(
             }
         }
         if (!fresh) synchronized(pages) { pages[id] }?.let { return it }
-        val list = call(buildJsonObject { put("op", "pages"); put("source", source); put("chapter", chapter) }).jsonArray.map { it.jsonObject }
+        val list = call(buildJsonObject { put("op", "pages"); put("source", source); put("chapter", chapter); if (private) put("memory", true) }).jsonArray.map { it.jsonObject }
         synchronized(pages) { pages[id] = list }
         // Suwayomi's pageCount, which History and Up next show.
         if (list.size != known) {
@@ -507,13 +507,13 @@ class Browse(
      * source for the list once more: its image URLs may have expired since.
      */
     internal suspend fun fetchPage(chapter: Long, index: Int, keep: Boolean = false, private: Boolean = false): Image {
-        val list = pageList(chapter, fresh = false, awaitCount = false)
+        val list = pageList(chapter, fresh = false, awaitCount = false, private = private)
         return try {
             fetchPage(chapter, index, list, keep, private)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            val fresh = pageList(chapter, awaitCount = false)
+            val fresh = pageList(chapter, awaitCount = false, private = private)
             if (fresh == list) throw e
             fetchPage(chapter, index, fresh, keep, private)
         }

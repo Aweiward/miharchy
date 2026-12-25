@@ -241,8 +241,13 @@ function preloadedPage(r, reply, config) {
   return next.state === "ok" ? next.pages[next.page] : ""
 }
 
+// A chapter.pages request for chapter id. Incognito says so: core's source then keeps the list out of its disk cache.
+function listPayload(r, id) {
+  return { route: "chapter.pages", body: r.incognito ? { id: id, private: true } : { id: id } }
+}
+
 function pagesPayload(r) {
-  return r.state === "loading" ? { route: "chapter.pages", body: { id: chapterId(r) } } : null
+  return r.state === "loading" ? listPayload(r, chapterId(r)) : null
 }
 
 function last(r) {
@@ -1062,6 +1067,7 @@ if (typeof module !== "undefined") {
     routeCommand: routeCommand,
     chapterId: chapterId,
     chapterName: chapterName,
+    listPayload: listPayload,
     pagesPayload: pagesPayload,
     reduce: reduce,
     restoreTap: restoreTap,

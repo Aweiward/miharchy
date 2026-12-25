@@ -533,6 +533,9 @@ test("in incognito every page request says so, and nothing downloads ahead", () 
   const at = (incognito) => R.reduce(R.open(5, chapters, 12, "paged-ltr", incognito), { type: "pages", reply, config });
   assert.deepEqual(at(true).pages, ["http://127.0.0.1:1/api/page/12/0/private", "http://127.0.0.1:1/api/page/12/1/private"]);
   assert.deepEqual(R.nativeChapter(at(true), config), { chapter: 12, count: 2, incognito: true });
+  const list = (incognito) => R.pagesPayload(R.open(5, chapters, 12, "paged-ltr", incognito)).body;
+  assert.deepEqual(list(true), { id: 12, private: true });
+  assert.deepEqual(list(false), { id: 12 });
   assert.deepEqual(R.nativeChapter(at(false), config), { chapter: 12, count: 2 });
   assert.deepEqual(R.ahead(at(true), "10"), []);
 });

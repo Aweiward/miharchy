@@ -729,7 +729,7 @@ Rectangle {
     if (id === null || id === preloaded.id) return
     var cfg = config
     preloaded = { id: id, reply: null, config: null, page: "" }
-    send({ route: "chapter.pages", body: { id: id } }, function(reply) {
+    send(Reader.listPayload(reader, id), function(reply) {
       if (view.preloaded.id !== id || reply.state !== "ok") return
       view.preloaded = { id: id, reply: reply, config: cfg, page: Reader.preloadedPage(view.reader, reply, cfg) }
     })
