@@ -127,9 +127,12 @@ struct Slot {
     QVector<Tile> tiles;
     // The decode before this one, drawn where the page now sits until this one's tiles in view are up.
     struct Old { QSize decoded; QString wide; QVector<Tile> tiles; } old;
+    // A tall strip page, whole and small, in one tile: drawn under the page while a slab in view is not up, so a jump
+    // to slabs that were dropped shows the page soft, never blank. softWas is the decode before, until soft is up.
+    Old soft, softWas;
     qint64 bytes() const {
         qint64 b = src.isNull() ? 0 : src.sizeInBytes();
-        for (const QVector<Tile> *ts : {&tiles, &old.tiles}) for (const Tile &t : *ts) if (t.handed || t.building) b += t.bytes();
+        for (const QVector<Tile> *ts : {&tiles, &old.tiles, &soft.tiles, &softWas.tiles}) for (const Tile &t : *ts) if (t.handed || t.building) b += t.bytes();
         return b;
     }
 };
@@ -261,6 +264,8 @@ private:
     void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked, const QString &shaped);
     void tileBuilt(int i, int epoch, qint64 of, int tile, const QImage &img);   // of: the decode it was cut from
     void buildTiles(int i, const QVector<int> &which);
+    void buildSoft(int i);
+    void softBuilt(int i, int epoch, qint64 of, const QImage &img);
     void texturesLost();
     Want want() const;
     void refreshWant();
@@ -272,6 +277,8 @@ private:
     QRectF partOf(int i) const;                 // strip: the part of page i drawn, fractions
     QRectF tileAt(int i, const Tile &t) const;  // strip: where tile t of page i draws, in the strip's content
     bool tilesUp(int i) const;                  // strip: every tile of page i's newest decode in view is up
+    bool covered(int i) const;                  // strip: the tiles page i draws now cover all of its place in view
+    const Slot::Old *softOf(int i) const;       // strip: page i's small whole picture that is up, or null
     // Strip: a tile of a decode that made "wide" of the page, in the view as the page is laid out now.
     QVector<Quad> quadsOf(int i, QSize decoded, const QString &wide, const Tile &t) const;
 
@@ -298,7 +305,8 @@ private:
     struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true, webtoon = false; Scanned scan; Lv baked; QString wide; };
     Ahead m_ahead;
     quint64 m_nextId = 1;
-    int m_fetches = 0, m_decodes = 0;               // since open
+    int m_fetches = 0, m_decodes = 0, m_viewDecodes = 0;   // since open; viewDecodes: of a page in view
+    int m_softShown = 0;                            // pages drawn with their small picture under them, last sync
     // Since open: decodes that finished for a page no longer wanted, and decodes stopped because their page was dropped.
     int m_decodesStale = 0;
     std::shared_ptr<std::atomic<int>> m_decodesCancelled = std::make_shared<std::atomic<int>>(0);

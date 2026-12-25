@@ -24,6 +24,7 @@
 
 namespace {
 constexpr int kSlab = 1024;              // webtoon: rows per texture
+constexpr int kSoft = 1 << 18;           // webtoon: pixels of a tall page's small whole picture (1 MiB)
 constexpr int kMaxFetch = 4;             // prefetch fetches and decodes in flight; the current page never waits for this
 // Decoded pixels kept in paged mode: the current page, then three next to one previous until it is full. 48 MB gave no
 // better sweep tail than 32 (p99 0.23-0.53 vs 0.22-0.45 ms) for 17 MB more VRAM.
@@ -473,7 +474,7 @@ void PageSurface::open(int chapter, int pages, bool webtoon, int startPage) {
         m_adopted = true;
     }
     if (m_ahead.chapter == chapter) preload(-1, -1);
-    m_open = true; m_scrollY = 0; m_fetches = m_decodes = m_decodesStale = 0; *m_decodesCancelled = 0;
+    m_open = true; m_scrollY = 0; m_fetches = m_decodes = m_viewDecodes = m_decodesStale = 0; *m_decodesCancelled = 0;
     QQuickItem *flick = parentItem();
     m_handed = webtoon && flick && flick->metaObject()->indexOfProperty("contentY") >= 0;
     if (m_handed) {
@@ -845,6 +846,8 @@ void PageSurface::planStrip() {
             else if (t.handed && (tb <= z0 - H || tt >= z1 + H)) { m_drop.append(t.id); t.handed = false; t.id = 0; }
         }
         if (!which.isEmpty()) buildTiles(i, which);
+        // A page of one or two slabs stays whole near the view; a taller one has slabs a jump can miss.
+        if (s.state == Slot::Ready && s.tiles.size() > 2 && s.soft.tiles.isEmpty()) buildSoft(i);
     }
 }
 
@@ -852,6 +855,7 @@ void PageSurface::startSlot(int i, bool urgent) {
     Slot &s = m_slots[i];
     cancel(s);
     for (Tile &t : s.tiles) t.building = false;   // cancel() stopped those cuts: planStrip asks for them again
+    if (!s.soft.tiles.isEmpty() && s.soft.tiles[0].building) s.soft = {};
     s.state = Slot::Fetching;
     ++m_fetches;
     const int ep = s.epoch;
@@ -896,14 +900,19 @@ void PageSurface::letGo(QVector<Tile> &tiles) {
 void PageSurface::dropTiles(Slot &s) {
     letGo(s.old.tiles);
     letGo(s.tiles);
+    letGo(s.soft.tiles);
+    letGo(s.softWas.tiles);
     s.src = QImage();
 }
 
 // At a sync: a page whose new tiles in view are up, or that left the view, lets its old ones go. This same sync draws
 // the new ones, so the swap shows in one frame.
 void PageSurface::retireOld() {
-    for (int i = 0; i < m_slots.size(); ++i)
-        if (!m_slots[i].old.tiles.isEmpty() && (!inView(i) || tilesUp(i))) letGo(m_slots[i].old.tiles);
+    for (int i = 0; i < m_slots.size(); ++i) {
+        Slot &s = m_slots[i];
+        if (!s.old.tiles.isEmpty() && (!inView(i) || tilesUp(i))) letGo(s.old.tiles);
+        if (!s.softWas.tiles.isEmpty() && !s.soft.tiles.isEmpty() && tileUp(s.soft.tiles[0])) letGo(s.softWas.tiles);
+    }
 }
 
 void PageSurface::cancel(Slot &s) {
@@ -951,6 +960,7 @@ void PageSurface::sized(int i, int epoch, QSize natural) {
 void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked, const QString &shaped) {
     ++m_decodes;
     if (i >= m_slots.size() || m_slots[i].epoch != epoch) { ++m_decodesStale; return; }
+    if (inView(i)) ++m_viewDecodes;
     if (img.isNull()) { fail(i, err); return; }
     sized(i, epoch, natural);
     if (i >= m_slots.size() || m_slots[i].epoch != epoch) return;   // the new layout put it out of range
@@ -964,6 +974,10 @@ void PageSurface::decoded(int i, int epoch, const QImage &img, QSize natural, bo
         s.tiles.clear();
     }
     letGo(s.tiles);
+    // The new decode's small picture is made after its slabs: the last one that is up stays until then.
+    if (!s.soft.tiles.isEmpty() && tileUp(s.soft.tiles[0])) { letGo(s.softWas.tiles); s.softWas = s.soft; }
+    else letGo(s.soft.tiles);
+    s.soft = {};
     const bool scanned = sc.done && !s.scan.done;
     s.jpeg = jpeg; s.scan = sc; s.baked = baked; s.wide = shaped;
     take(s, img);
@@ -1056,6 +1070,57 @@ void PageSurface::tileBuilt(int i, int epoch, qint64 of, int k, const QImage &im
     update();
 }
 
+void PageSurface::buildSoft(int i) {
+    Slot &s = m_slots[i];
+    const double k = std::min(1.0, std::sqrt(double(kSoft) / (double(s.src.width()) * s.src.height())));
+    const QSize size(qMax(1, qRound(s.src.width() * k)), qMax(1, qRound(s.src.height() * k)));
+    Tile t; t.texW = size.width(); t.rows = t.texH = size.height(); t.building = true;
+    s.soft = {size, s.wide, {t}};
+    QPointer<PageSurface> self(this);
+    const QImage src = s.src;
+    const int ep = s.epoch;
+    const qint64 of = src.cacheKey();
+    const auto live = s.live;
+    // After this page's slabs on the same thread: a page in view shows sharp no later for it.
+    (inView(i) ? &m_cut : &m_pool)->start([=] {
+        if (live && !*live) return;
+        const QImage::Format f = src.format() == QImage::Format_RGBA8888_Premultiplied ? src.format() : QImage::Format_RGBA8888;
+        const QImage small = src.scaled(size * 2, Qt::IgnoreAspectRatio, Qt::FastTransformation)
+                                 .scaled(size, Qt::IgnoreAspectRatio, Qt::SmoothTransformation).convertToFormat(f);
+        QMetaObject::invokeMethod(self.data(), [=] { if (self) self->softBuilt(i, ep, of, small); }, Qt::QueuedConnection);
+    });
+}
+
+void PageSurface::softBuilt(int i, int epoch, qint64 of, const QImage &img) {
+    if (i >= m_slots.size()) return;
+    Slot &s = m_slots[i];
+    if (epoch != s.epoch || of != s.src.cacheKey() || s.soft.tiles.isEmpty() || !s.soft.tiles[0].building) return;
+    Tile &t = s.soft.tiles[0];
+    t.building = false; t.handed = true; t.id = m_nextId++;
+    m_create.append({t.id, img, 0, t.rows, 0});
+    update();
+}
+
+const Slot::Old *PageSurface::softOf(int i) const {
+    const Slot &s = m_slots[i];
+    for (const Slot::Old *o : {&s.soft, &s.softWas}) if (!o->tiles.isEmpty() && tileUp(o->tiles[0])) return o;
+    return nullptr;
+}
+
+bool PageSurface::covered(int i) const {
+    const Slot &s = m_slots[i];
+    if (s.state == Slot::Ready && s.old.tiles.isEmpty()) return tilesUp(i);
+    // Decoding again: what it draws has to cover its place as the page is laid out now.
+    const QRectF place = QRectF((width() - stripW()) / 2, m_spots[i].y - m_scrollY, stripW(), pageH(i)) & QRectF(0, 0, width(), height());
+    const bool old = !s.old.tiles.isEmpty();
+    qreal drawn = 0;
+    for (const Tile &t : old ? s.old.tiles : s.tiles) {
+        if (!tileUp(t)) continue;
+        for (const Quad &q : quadsOf(i, old ? s.old.decoded : s.decoded, old ? s.old.wide : s.wide, t)) { const QRectF r = q.rect & place; drawn += r.width() * r.height(); }
+    }
+    return drawn >= 0.998 * place.width() * place.height();
+}
+
 // ---- the bench contract ----
 
 bool PageSurface::pageShown(int n) const {
@@ -1083,18 +1148,8 @@ int PageSurface::blankInView() const {
         if (!inView(i)) continue;
         const Slot &s = m_slots[i];
         if (!m_webtoon) { blank += !pageShown(i); continue; }
-        if (s.state != Slot::Ready || !s.old.tiles.isEmpty()) {   // decoding again: what it draws has to cover its place
-            const QRectF view(0, 0, width(), height());
-            const QRectF place = QRectF((width() - stripW()) / 2, m_spots[i].y - m_scrollY, stripW(), pageH(i)) & view;
-            qreal drawn = 0;
-            const bool old = !s.old.tiles.isEmpty();
-            for (const Tile &t : old ? s.old.tiles : s.tiles) {
-                if (!tileUp(t)) continue;
-                for (const Quad &q : quadsOf(i, old ? s.old.decoded : s.decoded, old ? s.old.wide : s.wide, t)) { const QRectF r = q.rect & place; drawn += r.width() * r.height(); }
-            }
-            blank += drawn < 0.998 * place.width() * place.height();
-            continue;
-        }
+        if (softOf(i)) continue;   // the whole page, small, is under whatever is missing
+        if (s.state != Slot::Ready || !s.old.tiles.isEmpty()) { blank += !covered(i); continue; }
         if (s.tiles.isEmpty()) { ++blank; continue; }
         for (const Tile &t : s.tiles) {
             const QRectF at = tileAt(i, t);
@@ -1108,10 +1163,10 @@ QVariantMap PageSurface::stats() const {
     qint64 bytes = 0; int textures = 0;
     for (const Slot &s : m_slots) {
         bytes += s.bytes();
-        for (const Tile &t : s.old.tiles + s.tiles) if (t.handed) ++textures;
+        for (const Tile &t : s.old.tiles + s.tiles + s.soft.tiles + s.softWas.tiles) if (t.handed) ++textures;
     }
-    return {{"decodes", m_decodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}, {"preloaded", m_adopted ? 1 : 0},
-            {"decodesStale", m_decodesStale}, {"decodesCancelled", int(*m_decodesCancelled)}};
+    return {{"decodes", m_decodes}, {"viewDecodes", m_viewDecodes}, {"fetches", m_fetches}, {"bytes", bytes}, {"textures", textures}, {"preloaded", m_adopted ? 1 : 0},
+            {"soft", m_softShown}, {"decodesStale", m_decodesStale}, {"decodesCancelled", int(*m_decodesCancelled)}};
 }
 
 // ---- sync (render thread, GUI thread blocked) ----
@@ -1127,6 +1182,8 @@ void PageSurface::texturesLost() {
     for (Slot &s : m_slots) {
         bool lost = false;
         letGo(s.old.tiles);
+        letGo(s.softWas.tiles);
+        if (!s.soft.tiles.isEmpty() && s.soft.tiles[0].handed && !pending.contains(s.soft.tiles[0].id)) { s.soft = {}; any = true; }
         for (Tile &t : s.tiles) {
             if (!t.handed || pending.contains(t.id)) continue;
             lost = true;
@@ -1149,7 +1206,8 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     for (quint64 id : std::as_const(m_drop)) {
         dropped.insert(id);
         auto it = root->nodes.find(id);
-        if (it != root->nodes.end()) { root->give(it->second, rhi != nullptr); root->nodes.erase(it); }
+        // A small picture's texture is not one a slab can take.
+        if (it != root->nodes.end()) { const QSize sz = it->second->texture()->textureSize(); root->give(it->second, rhi != nullptr && qint64(sz.width()) * sz.height() > kSoft * 5 / 4); root->nodes.erase(it); }
         m_render->commit.removeIf([id](const RenderSide::Commit &c) { return c.id == id; });
         QMutexLocker l(&m_render->mu);
         m_render->up.remove(id);
@@ -1173,8 +1231,9 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     }
     m_create.clear();
 
-    struct Show { quint64 id; QVector<Quad> quads; };
+    struct Show { quint64 id; QVector<Quad> quads; bool under = false; };
     QVector<Show> show;
+    m_softShown = 0;
     if (!m_webtoon) {
         // Only the pages laid out: one still loading or failed shows nothing, never the page before it.
         bool all = true;
@@ -1190,6 +1249,10 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
         for (int i = 0; i < m_slots.size() && i < m_spots.size(); ++i) {
             const Slot &s = m_slots[i];
             if (!inView(i)) continue;
+            if (const Slot::Old *soft = softOf(i); soft && !covered(i)) {
+                show.append({soft->tiles[0].id, quadsOf(i, soft->decoded, soft->wide, soft->tiles[0]), true});
+                ++m_softShown;
+            }
             // A page decoding again draws what it has, laid out as the page is now.
             const bool old = !s.old.tiles.isEmpty();
             for (const Tile &t : old ? s.old.tiles : s.tiles) {
@@ -1206,7 +1269,7 @@ QSGNode *PageSurface::updatePaintNode(QSGNode *old, UpdatePaintNodeData *) {
     for (const Show &s : std::as_const(show)) {
         auto it = root->nodes.find(s.id);
         if (it == root->nodes.end()) continue;
-        if (!it->second->parent()) root->appendChildNode(it->second);
+        if (!it->second->parent()) s.under ? root->prependChildNode(it->second) : root->appendChildNode(it->second);
         it->second->place(s.quads);
         it->second->setLook(rhi && !m_lookNow.vert.isEmpty() ? m_lookNow : Look{});   // no QRhi: no materials of our own
     }
