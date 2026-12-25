@@ -88,7 +88,7 @@ class Fetcher : public QObject {
 public:
     using Done = std::function<void(int, QByteArray, QSize)>;
     void setCore(const QString &url, const QByteArray &secret);
-    void get(int chapter, int index, bool urgent, Done done);
+    void get(int chapter, int index, bool incognito, bool urgent, Done done);
 private:
     QNetworkAccessManager *m_nam = nullptr;
     QString m_url;
@@ -168,6 +168,8 @@ class PageSurface : public QQuickItem {
     Q_PROPERTY(QVariantList shaders READ shaders WRITE setShaders NOTIFY lookChanged)
     Q_PROPERTY(int turn READ turn WRITE setTurn NOTIFY lookChanged)
     Q_PROPERTY(QString wide READ wide WRITE setWide NOTIFY lookChanged)
+    // Incognito mode: page requests say so, and core keeps none of them on disk. Set before open().
+    Q_PROPERTY(bool incognito MEMBER m_incognito)
     // Counts the opens: a strip delegate places its page for the open it was made in (placeStrip), not a later one.
     Q_PROPERTY(int session READ session NOTIFY openChanged)
 public:
@@ -286,7 +288,7 @@ private:
     QVector<Placed> m_layout;                       // paged, by page; empty: goTo's page fit to the item
     QString m_fit = QStringLiteral("screen");
     qreal m_boxW = 0, m_boxH = 0, m_zoom = 1;
-    bool m_crop = false, m_levels = false;
+    bool m_crop = false, m_levels = false, m_incognito = false;
     int m_turn = 0;
     QString m_wide;
     QVariantMap m_lookMap;

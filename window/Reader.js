@@ -565,7 +565,9 @@ function reduce(r, event) {
   switch (event.type) {
     case "pages":
       var f = event.reply.state === "ok" ? event.reply.data : null
-      var pages = f ? (f.pages || []).map(function(p) { return Model.coverUrl(event.config, p) }) : []
+      // Incognito: every page request says so, and core keeps none of them on disk.
+      var mark = r.incognito ? "/private" : ""
+      var pages = f ? (f.pages || []).map(function(p) { return Model.coverUrl(event.config, p) + mark }) : []
       if (!pages.length) {
         var why = f ? { state: "error", message: "This chapter has no pages.", kind: "" } : { state: event.reply.state, message: event.reply.message, kind: event.reply.kind || "" }
         return copy(r, { state: why.state, message: why.message, kind: why.kind, retried: "", failedAt: Model.failedAt(r.retried, why, event.now) })
@@ -675,6 +677,8 @@ function trackPayload(r) {
 // Mihon also waits until the chapter open and the next are downloaded and
 // a quarter of the pages are read; this queues as the chapter opens.
 function ahead(r, count) {
+  // A download writes the chapter to disk, which incognito does not.
+  if (r.incognito) return []
   return r.chapters.slice(r.index + 1).filter(function(c) { return !c.read }).slice(0, Number(count) || 0)
 }
 
@@ -999,10 +1003,11 @@ var nativeSeen = { pages: null, config: null, chapter: null }
 function nativeChapter(r, config) {
   if (!r || r.state !== "ok" || !config) return null
   if (r.pages === nativeSeen.pages && config === nativeSeen.config) return nativeSeen.chapter
-  var m = /\/api\/page\/(\d+)\/0$/.exec(r.pages[0])
+  var m = /\/api\/page\/(\d+)\/0(\/private)?$/.exec(r.pages[0])
   var chapter = m ? { chapter: Number(m[1]), count: r.pages.length } : null
+  if (chapter && m[2]) chapter.incognito = true
   var base = m ? config.url + "/api/page/" + m[1] + "/" : ""
-  for (var i = 0; chapter && i < r.pages.length; i++) if (r.pages[i] !== base + i) chapter = null
+  for (var i = 0; chapter && i < r.pages.length; i++) if (r.pages[i] !== base + i + (m[2] || "")) chapter = null
   nativeSeen = { pages: r.pages, config: config, chapter: chapter }
   return chapter
 }

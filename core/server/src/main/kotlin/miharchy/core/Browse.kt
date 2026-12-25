@@ -41,6 +41,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.ResultSet
+import java.util.Base64
 import java.util.concurrent.Executors
 
 /** An image route's reply. */
@@ -137,6 +138,8 @@ class Browse(
             buildJsonObject { put("chapters", JsonArray(db.run { c -> chapterRows(c, where, *args) })) }
         },
         "chapter.pages" to { input -> chapterPages(input.id("id")) },
+        // The reader closed an incognito session: its pages leave core's memory.
+        "page.forget" to { _ -> pageCache.forget(); JsonObject(emptyMap()) },
     )
 
     val images: Map<String, ImageRoute> = mapOf(
@@ -147,11 +150,14 @@ class Browse(
             if (id == null || path.size > 2 || (width != null && width <= 0)) throw ApiError(Kind.notFound, "No such cover.")
             if (width == null) cover(id) else coverThumb(id, width)
         },
+        // page/<chapter>/<index>, and .../private from a reader in incognito mode. The flag is on each request, so no
+        // restart of core can forget it.
         "page" to { path ->
             val chapter = path.getOrNull(0)?.toLongOrNull()
             val index = path.getOrNull(1)?.toIntOrNull()
-            if (chapter == null || index == null || path.size != 2) throw ApiError(Kind.notFound, "No such page.")
-            page(chapter, index)
+            val private = path.getOrNull(2) == "private"
+            if (chapter == null || index == null || path.size != (if (private) 3 else 2)) throw ApiError(Kind.notFound, "No such page.")
+            page(chapter, index, private)
         },
     )
 
@@ -464,10 +470,15 @@ class Browse(
     }
 
     /** A page from the chapter's .cbz when it is downloaded, else from the source. */
-    private suspend fun page(chapter: Long, index: Int): Image {
+    private suspend fun page(chapter: Long, index: Int, private: Boolean): Image {
         archive(chapter)?.let { file ->
             val bytes = withContext(Dispatchers.IO) { cbzPage(file, index) } ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
             return Image(bytes, sniff(bytes))
+        }
+        // Incognito: no fill, and one still running for the chapter read before writes no more.
+        if (private) {
+            fill.stop()
+            return fetchPage(chapter, index, private = true)
         }
         val image = fill.first { fetchPage(chapter, index, keep = true) }
         // Not on the reader's time: the reply goes out first.
@@ -495,20 +506,20 @@ class Browse(
      * in it, which a download leaves out: a long queue would push out the chapters being read. A page that fails on the cached list asks the
      * source for the list once more: its image URLs may have expired since.
      */
-    internal suspend fun fetchPage(chapter: Long, index: Int, keep: Boolean = false): Image {
+    internal suspend fun fetchPage(chapter: Long, index: Int, keep: Boolean = false, private: Boolean = false): Image {
         val list = pageList(chapter, fresh = false, awaitCount = false)
         return try {
-            fetchPage(chapter, index, list, keep)
+            fetchPage(chapter, index, list, keep, private)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             val fresh = pageList(chapter, awaitCount = false)
             if (fresh == list) throw e
-            fetchPage(chapter, index, fresh, keep)
+            fetchPage(chapter, index, fresh, keep, private)
         }
     }
 
-    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>, keep: Boolean): Image {
+    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>, keep: Boolean, private: Boolean): Image {
         val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
         val source = sourceOf(chapter)
         if (source == LOCAL_SOURCE) {
@@ -516,7 +527,8 @@ class Browse(
             return Image(bytes, sniff(bytes))
         }
         val key = pageKey(source, page)
-        val fetch: suspend () -> Image = { download(buildJsonObject { put("op", "download"); put("source", source); put("page", page) }) }
+        val fetch: suspend () -> Image = { download(buildJsonObject { put("op", "download"); put("source", source); put("page", page); if (private) put("memory", true) }) }
+        if (private) return pageCache.unkept(key) { fetch().bytes }.let { Image(it, sniff(it)) }
         if (!keep) return withContext(Dispatchers.IO) { pageCache.get(key) }?.let { Image(it, sniff(it)) } ?: fetch()
         return pageCache.page(key) { fetch().bytes }.let { Image(it, sniff(it)) }
     }
@@ -667,9 +679,11 @@ class Browse(
         try { coverThumb(id, THUMB_GRID) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
 
-    /** The host writes the image to a temporary file; core reads it and deletes it. */
+    /** The host writes the image to a temporary file; core reads it and deletes it. With "memory" it replies the bytes. */
     private suspend fun download(req: JsonObject): Image {
-        val path = host.call(req).jsonPrimitive.content
+        val reply = host.call(req).jsonPrimitive.content
+        if ("memory" in req) return Base64.getDecoder().decode(reply).let { Image(it, sniff(it)) }
+        val path = reply
         return withContext(Dispatchers.IO) {
             val file = File(path)
             try {

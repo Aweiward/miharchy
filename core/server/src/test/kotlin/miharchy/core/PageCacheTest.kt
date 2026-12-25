@@ -37,6 +37,26 @@ class PageCacheTest {
     }
 
     @Test
+    fun anIncognitoReadWritesNothingAndItsPagesLeaveWithTheSession() = runBlocking {
+        val cache = PageCache(dir)
+        cache.page("normal") { png(100) }
+        val used = Files.getLastModifiedTime(dir.resolve("normal"))
+        delay(20)
+        val asked = AtomicInteger()
+        val fetch: suspend () -> ByteArray = { asked.incrementAndGet(); png(100) }
+        repeat(2) { assertContentEquals(png(100), cache.unkept("private", fetch)) }
+        assertContentEquals(png(100), cache.unkept("normal", fetch))
+        assertEquals(1, asked.get(), "a page read again, and a page a normal read kept, ask the source for nothing")
+        assertEquals(listOf("normal"), Files.list(dir).use { s -> s.map { it.fileName.toString() }.toList() })
+        assertEquals(used, Files.getLastModifiedTime(dir.resolve("normal")), "an incognito read leaves no time of use")
+        assertEquals(100, cache.privateBytes)
+        cache.forget()
+        assertEquals(0, cache.privateBytes)
+        cache.unkept("private", fetch)
+        assertEquals(2, asked.get())
+    }
+
+    @Test
     fun theLeastRecentlyUsedPageGoesFirst() = runBlocking {
         val cache = PageCache(dir, cap = 250)
         for (k in listOf("a", "b")) { cache.page(k) { png(100) }; delay(5) }

@@ -527,6 +527,16 @@ test("the reader background is black, Mihon's gray, white, or the theme's backgr
   assert.ok(R.PANEL_KEYS.includes("readerTheme"), "the reader's settings panel offers it");
 });
 
+test("in incognito every page request says so, and nothing downloads ahead", () => {
+  const config = { url: "http://127.0.0.1:1" };
+  const reply = { state: "ok", data: { chapter: {}, pages: ["/api/page/12/0", "/api/page/12/1"] } };
+  const at = (incognito) => R.reduce(R.open(5, chapters, 12, "paged-ltr", incognito), { type: "pages", reply, config });
+  assert.deepEqual(at(true).pages, ["http://127.0.0.1:1/api/page/12/0/private", "http://127.0.0.1:1/api/page/12/1/private"]);
+  assert.deepEqual(R.nativeChapter(at(true), config), { chapter: 12, count: 2, incognito: true });
+  assert.deepEqual(R.nativeChapter(at(false), config), { chapter: 12, count: 2 });
+  assert.deepEqual(R.ahead(at(true), "10"), []);
+});
+
 test("in incognito the reader saves no read state, pushes no track and deletes nothing", () => {
   const open = R.open(5, chapters, 13, "paged-rtl", true);
   assert.equal(open.incognito, true);

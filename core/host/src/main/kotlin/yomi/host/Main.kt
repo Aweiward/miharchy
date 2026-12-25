@@ -51,6 +51,7 @@ import java.io.FileOutputStream
 import java.io.PrintStream
 import java.net.URLClassLoader
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.jar.JarFile
 
@@ -211,6 +212,11 @@ class Host {
                     if (page.imageUrl == null) page.imageUrl = src.getImageUrl(page)
                     src.hostImageRequest(page)
                 } ?: GET(str("url"), src.headers)
+                // Incognito: nothing of the page may reach the disk, so no temp file and no OkHttp cache entry.
+                if (req["memory"]?.jsonPrimitive?.boolean == true) {
+                    val unkept = src.client.newBuilder().cache(null).build()
+                    return JsonPrimitive(unkept.newCall(request).awaitSuccess().use { Base64.getEncoder().encodeToString(it.body.bytes()) })
+                }
                 val file = File.createTempFile("img", ".bin", downloadsDir())
                 try {
                     src.client.newCall(request).awaitSuccess().use { res ->

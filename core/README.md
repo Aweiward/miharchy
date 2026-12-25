@@ -118,6 +118,7 @@ miharchy-core is the only server since #373, and `stable` ships `core/` and `syn
 - The page list itself is in memory only (50 chapters). After core restarts, opening a chapter asks the source for its list again; a source that signs its image URLs anew then gets its pages fetched again too.
 - After each page the reader asks for, `PageFill` fetches the rest of that chapter into the cache, outward from that page: one page at a time, none while the reader waits for one. It stops at half the cache for one chapter, 30 s after the last page asked for, or on a failure. The window holds no more pages for it.
 - The downloader reads the page cache and never writes to it: a long queue would push out the chapters being read.
+- A reader in incognito mode asks for `GET /api/page/<chapter>/<index>/private`, and `ReaderView` gets no pages ahead. Core serves a page it already holds; one it has to fetch stays in memory only (at most `PRIVATE_PAGE_BYTES`, 32 MiB), and the host fetches it with no HTTP cache. `page.forget` drops those pages when the reader closes, and 10 minutes without a page drops them too.
 
 ## Settings and automatic backups (#375)
 

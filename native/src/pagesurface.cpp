@@ -367,9 +367,9 @@ void Fetcher::setCore(const QString &url, const QByteArray &secret) {
     m_nam->connectToHost(u.host(), quint16(u.port(80)));
 }
 
-void Fetcher::get(int chapter, int index, bool urgent, Done done) {
+void Fetcher::get(int chapter, int index, bool incognito, bool urgent, Done done) {
     if (!m_nam) { done(0, {}, {}); return; }
-    QNetworkRequest rq(QUrl(QStringLiteral("%1/api/page/%2/%3").arg(m_url).arg(chapter).arg(index)));
+    QNetworkRequest rq(QUrl(QStringLiteral("%1/api/page/%2/%3%4").arg(m_url).arg(chapter).arg(index).arg(incognito ? QStringLiteral("/private") : QString())));
     rq.setRawHeader("Authorization", "Bearer " + m_secret);
     rq.setPriority(urgent ? QNetworkRequest::HighPriority : QNetworkRequest::NormalPriority);
     QNetworkReply *r = m_nam->get(rq);
@@ -564,9 +564,10 @@ void PageSurface::preload(int chapter, int page) {
     QPointer<PageSurface> self(this);
     QThreadPool *pool = &m_pool;
     Fetcher *f = m_fetch;
+    const bool incognito = m_incognito;
     QMetaObject::invokeMethod(f, [=] {
         if (!*live) return;
-        f->get(chapter, page, false, [=](int st, QByteArray bytes, QSize nat) {
+        f->get(chapter, page, incognito, false, [=](int st, QByteArray bytes, QSize nat) {
             if (!*live || st != 200 || bytes.isEmpty()) return;   // the turn fetches it, and says if it fails
             pool->start([=] {
                 if (!*live) return;
@@ -857,6 +858,7 @@ void PageSurface::startSlot(int i, bool urgent) {
     auto live = s.live = std::make_shared<std::atomic<bool>>(true);
     QPointer<PageSurface> self(this);
     const int chapter = m_chapter;
+    const bool incognito = m_incognito;
     const Scanned scan0 = s.scan;
     QThreadPool *pool = &m_pool;
     const auto cancelled = m_decodesCancelled;
@@ -864,7 +866,7 @@ void PageSurface::startSlot(int i, bool urgent) {
     Fetcher *f = m_fetch;
     QMetaObject::invokeMethod(f, [=] {
         if (!*live) return;
-        f->get(chapter, i, urgent, [=](int st, QByteArray bytes, QSize nat) {
+        f->get(chapter, i, incognito, urgent, [=](int st, QByteArray bytes, QSize nat) {
             if (!*live) return;
             if (st != 200 || bytes.isEmpty()) {
                 const QString why = st ? QStringLiteral("HTTP %1").arg(st) : QStringLiteral("no reply from core");

@@ -204,6 +204,7 @@ Rectangle {
       nativeFailed = ({})
       if (n) {
         pageSurface.parent = inS ? strip : pager.contentItem
+        pageSurface.incognito = n.incognito === true
         pageSurface.open(n.chapter, n.count, inS, reader.page)
       } else if (was) pageSurface.close()
     }
@@ -235,8 +236,8 @@ Rectangle {
   }
   // The next chapter's first page (preloaded) decodes ahead in the surface too.
   onPreloadedChanged: {
-    var m = pageSurface && nativeChapter ? /\/api\/page\/(\d+)\/(\d+)$/.exec(preloaded.page) : null
-    if (m && preloaded.page === config.url + "/api/page/" + m[1] + "/" + m[2]) pageSurface.preload(Number(m[1]), Number(m[2]))
+    var m = pageSurface && nativeChapter ? /\/api\/page\/(\d+)\/(\d+)(\/private)?$/.exec(preloaded.page) : null
+    if (m && preloaded.page === config.url + "/api/page/" + m[1] + "/" + m[2] + (m[3] || "")) pageSurface.preload(Number(m[1]), Number(m[2]))
   }
 
   // The module records the Qt it was built against: it records QRhi calls,
@@ -280,7 +281,7 @@ Rectangle {
     })
     // The next chapter's page, ready before the turn: its size and scan go in now, so the turn lays it out at once.
     pageSurface.preloaded.connect(function(chapter, page, w, h, scan) {
-      var url = view.config ? view.config.url + "/api/page/" + chapter + "/" + page : ""
+      var url = view.config ? view.config.url + "/api/page/" + chapter + "/" + page + (pageSurface.incognito ? "/private" : "") : ""
       if (url !== view.preloaded.page) return
       view.sized(url, w, h)
       if (scan.width !== undefined) view.scanIn(url, scan)
@@ -684,6 +685,7 @@ Rectangle {
     autoSpeed = 0
     save()
     leave()
+    forgetPrivate()
     pagesSeq++
     var id = Reader.chapterId(reader)
     if (pageSurface) pageSurface.preload(-1, -1)
@@ -810,6 +812,13 @@ Rectangle {
     })
   }
 
+  // Core holds an incognito session's pages in memory; it lets them go here. The window waits for it as for a save.
+  function forgetPrivate() {
+    if (!reader || !reader.incognito) return
+    exitStep("write")
+    send({ route: "page.forget", body: {} }, function() { view.exitStep("wrote") })
+  }
+
   // Every way the window exits lands here: the open chapter saves and
   // leaves first, and the window quits once those replies are in.
   function quit() {
@@ -817,6 +826,7 @@ Rectangle {
     if (open) {
       save()
       leave()
+      forgetPrivate()
     }
     quitTimeout.start()
     exitStep("quit")
