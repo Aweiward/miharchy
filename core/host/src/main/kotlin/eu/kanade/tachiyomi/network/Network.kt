@@ -59,7 +59,8 @@ class NetworkHelper(context: Context) {
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(2, TimeUnit.MINUTES)
-        .cache(Cache(File(context.cacheDir, "network"), 5L * 1024 * 1024))
+        // Opened now: the first request would write the cache's journal, and that may be an incognito one.
+        .cache(Cache(File(context.cacheDir, "network"), 5L * 1024 * 1024).apply { initialize() })
         .addInterceptor(UncaughtExceptionInterceptor())
         .addInterceptor(UserAgentInterceptor())
         .addInterceptor(CloudflareInterceptor())

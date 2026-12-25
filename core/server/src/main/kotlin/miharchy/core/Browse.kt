@@ -410,6 +410,8 @@ class Browse(
     }
 
     private suspend fun chapterPages(id: Long, private: Boolean): JsonObject {
+        // A fill an earlier normal read started would go on writing pages while this chapter is read in incognito.
+        if (private) fill.stop()
         val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false, private = private).size
         return buildJsonObject {
             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
