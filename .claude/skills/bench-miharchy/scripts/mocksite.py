@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """mocksite.py <raw dir> <log file> <port file>: the site behind the bench's mock source (BenchSource.java).
 /list/<chapter> answers the page count, /page/<chapter>/<n> a real page, each after BENCH_SITE_MS (150) as a CDN would.
+/url/<chapter>/<n>, the page's image URL request, answers at once.
 One line per request in the log: start ms, end ms, path."""
 import http.server, os, sys, time
 
@@ -16,9 +17,12 @@ class Site(http.server.BaseHTTPRequestHandler):
 
     def do_GET(self):
         t = time.time()
-        time.sleep(wait)
         part = self.path.strip("/").split("/")
-        if part[0] == "list":
+        if part[0] != "url":
+            time.sleep(wait)
+        if part[0] == "url":
+            body = b"ok"
+        elif part[0] == "list":
             body = str(PAGES).encode()
         else:
             n = int(part[-1]) + (PAGES if part[1] == "b" else 0)

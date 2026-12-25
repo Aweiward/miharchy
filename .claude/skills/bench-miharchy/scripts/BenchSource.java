@@ -16,14 +16,22 @@ public class BenchSource extends eu.kanade.tachiyomi.source.online.HttpSource {
     public Object getLatestUpdates(int page, Continuation<? super MangasPage> c) { return new MangasPage(List.of(), false); }
     public Object getSearchManga(int page, String query, FilterList filters, Continuation<? super MangasPage> c) { return new MangasPage(List.of(), false); }
     public Object getMangaUpdate(SManga manga, List<? extends SChapter> chapters, boolean d, boolean ch, Continuation<? super SMangaUpdate> c) { throw new IllegalStateException("not in the bench"); }
-    // One GET for the list, as a real source makes: the site answers the page count.
+    // GETs through the source's own client, as a real source makes them (its HTTP cache included): one for the list,
+    // which answers the page count, and one for each page's image URL.
+    private String get(String path) {
+        try (var r = getClient().newCall(new okhttp3.Request.Builder().url(getBaseUrl() + path).build()).execute()) {
+            return r.body().string().trim();
+        } catch (java.io.IOException e) { throw new RuntimeException(e); }
+    }
+    public Object getImageUrl(Page page, Continuation<? super String> c) {
+        get(page.getUrl());
+        return getBaseUrl() + "/page" + page.getUrl().substring("/url".length());
+    }
     public Object getPageList(SChapter chapter, Continuation<? super List<Page>> c) {
-        try (var in = new java.net.URI(getBaseUrl() + "/list" + chapter.getUrl()).toURL().openStream()) {
-            int n = Integer.parseInt(new String(in.readAllBytes()).trim());
-            List<Page> out = new ArrayList<>();
-            for (int i = 0; i < n; i++) out.add(new Page(i, "", getBaseUrl() + "/page" + chapter.getUrl() + "/" + i, null));
-            return out;
-        } catch (Exception e) { throw new RuntimeException(e); }
+        int n = Integer.parseInt(get("/list" + chapter.getUrl()));
+        List<Page> out = new ArrayList<>();
+        for (int i = 0; i < n; i++) out.add(new Page(i, "/url" + chapter.getUrl() + "/" + i, null, null));
+        return out;
     }
     public String getMangaUrl(SManga manga) { return getBaseUrl() + manga.getUrl(); }
     public String getChapterUrl(SChapter chapter) { return getBaseUrl() + chapter.getUrl(); }
