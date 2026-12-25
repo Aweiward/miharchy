@@ -52,7 +52,8 @@
     var p = item.mapToItem(view, 0, 0)
     return p.x < view.width && p.x + item.width > 0 && p.y < view.height && p.y + item.height > 0 && item.width > 0 && item.height > 0
   }
-  B.pageOf = function(item) { var m = /\/api\/page\/(\d+)\/(\d+)$/.exec(String(item.url || "")); return m ? Number(m[2]) : -1 }
+  // An incognito read's page address ends in /private.
+  B.pageOf = function(item) { var m = /\/api\/page\/(\d+)\/(\d+)(\/private)?$/.exec(String(item.url || "")); return m ? Number(m[2]) : -1 }
   B.pageImages = function() { return B.all(reader, function(i) { return i.url !== undefined && i.status !== undefined && B.pageOf(i) >= 0 && B.inView(i, reader) }) }
   // The native page surface (ReaderView.pageSurface) while it draws: it answers for its pages, asked at the same
   // afterAnimating; else the page Images.
