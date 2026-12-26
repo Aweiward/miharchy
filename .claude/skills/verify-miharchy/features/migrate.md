@@ -1,6 +1,6 @@
 # Migrate
 
-`M` on a manga's detail (one manga), on Browse's sources (a whole source) or on the library check (the selection, `library-check.md`): search the other sources, pick the target, confirm. Enter migrates (the old manga leaves the library), `c` copies (it stays).
+`M` on a manga's detail (one manga), on Browse's sources (a list of the library's sources to move from, step `from`, whatever source is highlighted) or on the library check (the selection, `library-check.md`): search the other sources, pick the target, confirm. Enter migrates (the old manga leaves the library), `c` copies (it stays).
 
 ## Sub-features
 - Batch target order (Browse's `M` and the check's): per manga, a same-named source in its language, then the pinned sources (global meta `miharchy.pinnedSources`, a JSON list of source ids) in pin order, one search at a time, the first match wins; the row names the source it searched, except "No source to search" and "No source has more chapters." With nothing pinned and no same-named source, step `to` picks one source for all; a manga already on it says "No source to search". A stalled manga takes a match only with a higher chapter number, else "No source has more chapters."

@@ -56,7 +56,8 @@
   property Timer vTimer: Timer {
     interval: 100; running: true
     onTriggered: {
-      if (root.vStep > 0) root.vSteps[root.vStep - 1][1]()
+      // A step that throws must not end the run: log it and go on to the next.
+      if (root.vStep > 0) try { root.vSteps[root.vStep - 1][1]() } catch (e) { root.log("step-error", [root.vStep - 1, String(e)]) }
       if (root.vStep >= root.vSteps.length) return
       interval = root.vSteps[root.vStep][0]
       root.vStep++

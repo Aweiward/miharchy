@@ -3,7 +3,7 @@
 The Updates view (key `2`): chapters fetched after the manga joined the library and uploaded in the last 3 months (Mihon's rule), through the user's filters, and the library update check. The 3-month rule picks which chapters show; the release period (#440) picks which manga an update fetches.
 
 ## Sub-features
-- List grouped by fetch day; `Enter` opens the chapter in the reader. A read update shows dimmed.
+- List grouped by fetch day; `Enter` opens the manga page, `o` reads the chapter in the reader. A read update shows dimmed.
 - Downloaded only (see `library.md`) forces the Downloaded filter on (`Prefs.force`), over the stored choice, as in Mihon.
 - `F` opens the filters (Mihon's `UpdatesFilterDialog`, `Updates.PREFS` in global meta `miharchy.updates*`): Unread, Downloaded, Started, Bookmarked (each off, `[+]` include, `[-]` exclude), Hide excluded scanlators (each manga's `miharchy.excludedScanlators`), and with categories, Default (no category) and each category, off, include or exclude. Unread starts on include, so the list starts as the mark's; Mihon starts with every filter off. `j`/`k` move, `Enter`/`Space` change, `Esc`/`F` close; a click moves the cursor, a double click changes the row.
 - `u` starts a library update; progress comes live through core's `updates` topic while the view shows (see the SKILL's live updates section); the header names skip reasons from the Settings filters. It skips manga in a category excluded from updates (see `library.md`).
@@ -12,7 +12,7 @@ The Updates view (key `2`): chapters fetched after the manga joined the library 
 - `c` opens Upcoming (`upcoming.md`).
 - Row labels follow the chapter display mode (`manga.md`).
 - `C` stops a running update (`update.stop`, Mihon's cancel on the update notification); the hint shows `C stop` in place of `u check` while one runs. The progress line says `Stopped checking for new chapters at 6 / 23` until the next run starts; `update.status` then reads `stopped` true. To have time to stop one, turn the Settings skip filters off and have 20+ manga in the library (`source.popular` page 1, `manga.update` with `inLibrary` on 20 ids). Not yet timed on core.
-- The bar mark counts unread updates only (`Mark.load`, `Updates.count`), whatever the view's filters.
+- The bar mark counts unread updates only (`Mark.load` counts `Updates.rows`), whatever the view's filters.
 - Actions (Mihon's `UpdatesScreen` bottom bar): `Space` selects or deselects the update under the cursor, `A` selects all, `I` inverts, `Esc` clears the selection (with none, it quits). `R` read, `U` unread (not `u`: it checks here), `b` bookmark toggle, `d` download, `x` delete downloads; `x` asks first and the second `x` deletes (Mihon's `UpdatesDeleteConfirmationDialog`), any other key keeps them. Each acts on the selection, or on the cursor's update when nothing is selected, then ends the selection, as Mihon does.
 - With the default Unread filter, `R` takes rows out of the list and the mark's count, and `U` changes only an update with a page read (back to page 1).
 - A row shows `★` for a bookmark and the download marker (`queued`, `42%`, `downloaded`) from the queue, as the manga detail does.
@@ -32,7 +32,7 @@ Read back: count the unread updates with the window's own load, run from node ag
 ```sh
 node -e 'const U=require("./window/tests/load.js")("Updates.js"),x=require("child_process").execFileSync;U.load((p,cb)=>cb({state:"ok",data:JSON.parse(x(".claude/skills/verify-miharchy/scripts/core.sh",["api",p.route,JSON.stringify(p.body||{})]))}),Date.now(),r=>console.log("updates",U.count(r.data,Date.now())))'
 ```
-It prints `updates <n>`, the mark's count; with the default Unread filter it equals `updatesView.rows.length` in the drive log. For the mark's own load, load `plugin/Mark.js` the same way (`require("./window/tests/load.js")("../plugin/Mark.js")`) and print `U.count` of its reply's data.
+It prints `updates <n>`, the mark's count; with the default Unread filter it equals `updatesView.rows.length` in the drive log when the last run has no failed manga (failures are rows too). For the mark's own load, load `plugin/Mark.js` the same way (`require("./window/tests/load.js")("../plugin/Mark.js")`) and print `U.count` of its reply's data.
 
 The actions, after the seed recipe in Gotchas. Give the 20th row's chapter a page read first (`core.sh api chapter.update '{"ids":[<id>],"lastPageRead":3}'`, as in `manga.md`) so `U` has a reset to do. Rows 0-4 are one manga, 5-18 another, 19 on a third:
 ```js

@@ -3,7 +3,7 @@
 The History view (key `3`): one entry per manga, its last opened chapter, newest first, grouped by day (`History.js`).
 
 ## Sub-features
-- `Enter` resumes the entry's chapter in the reader; `r` reloads.
+- `Enter` opens the entry's manga page (`history.open`); Space resumes its chapter in the reader (`history.resume`, `key(" ")`); `r` reloads.
 - `x x` hides one entry (manga meta `miharchy.historyHiddenAt`), `X X` hides all (global meta `miharchy.historyClearedAt`). Read state stays: the hide writes only those metas, and core's `history.list` still lists the chapters. Up next reads the same cutoffs (`peek.md`): a hidden manga counts as not started.
 - `c` opens the reading card (`reading-card.md`).
 - `s` opens Statistics (`stats.md`).
