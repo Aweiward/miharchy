@@ -389,7 +389,10 @@ test("in the reader, s opens its settings panel; there j/k move, Enter or Space 
   assert.equal(C.dispatch(p, C.keyEvent(C.KEY.Space, " ", 0)), "reader.settingsChoose");
   for (const t of ["s", "q"]) assert.equal(C.dispatch(p, text(t)), "reader.settingsClose", t);
   assert.equal(C.dispatch(p, key(C.KEY.Escape)), "reader.settingsClose", "Esc closes the panel, not the window");
-  assert.equal(C.dispatch(p, text("l")), null, "the panel holds the page still");
+  assert.equal(C.dispatch(p, text("l")), "reader.settingsNextTab", "h and l step the tabs, not the page");
+  assert.equal(C.dispatch(p, text("h")), "reader.settingsPrevTab");
+  assert.equal(C.dispatch(p, key(C.KEY.Right)), "reader.settingsNextTab");
+  assert.equal(C.dispatch(p, key(C.KEY.Left)), "reader.settingsPrevTab");
 });
 
 test("f toggles fullscreen everywhere, but types in an edit field or the palette", () => {

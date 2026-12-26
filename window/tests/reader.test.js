@@ -512,10 +512,11 @@ test("the settings panel shows the manga's reading mode first, then the reader's
   const rows = R.panelRows(loaded(12, 4, {}, "paged-ltr"), values);
   assert.deepEqual([rows[0].key, rows[0].text, rows[0].manga, rows[0].value], ["readingMode", "left to right", true, "paged-ltr"]);
   assert.deepEqual(rows[0].options.map((o) => o.value), [""].concat(R.MODES), "Default first, then every mode");
-  assert.deepEqual(rows.slice(1).map((r) => r.key), R.PANEL_KEYS);
-  assert.ok(rows.slice(1).every((r) => !r.manga), "every other row applies to every manga");
-  assert.equal(rows.find((r) => r.key === "pageFit").text, "Fit width");
-  assert.equal(rows.find((r) => r.key === "skipRead").text, "on");
+  const all = R.PANEL_TABS.flatMap((t, i) => R.panelRows(loaded(12, 4, {}, "paged-ltr"), values, i));
+  assert.deepEqual(all.slice(1).map((r) => r.key), R.PANEL_KEYS);
+  assert.ok(all.slice(1).every((r) => !r.manga), "every other row applies to every manga");
+  assert.equal(all.find((r) => r.key === "pageFit").text, "Fit width");
+  assert.equal(all.find((r) => r.key === "skipRead").text, "on");
   assert.ok(R.PANEL_KEYS.every((k) => S.ROWS.some((r) => r.key === k)), "each key is a Settings row");
 });
 
@@ -1285,7 +1286,7 @@ test("reader settings panelRows carries direct 1-click options for all four tap-
   assert.equal(byKey.tapZonesWebtoon.value, "edge");
   assert.deepEqual(byKey.tapInvertWebtoon.options.map((o) => o.value), ["none", "horizontal", "vertical", "both"]);
   assert.equal(byKey.tapInvertWebtoon.value, "vertical");
-  assert.equal(byKey.pageFit.options, undefined, "non-tap-zone rows keep plain display");
+  assert.equal(byKey.autoScrollSpeed.options, undefined, "non-tap-zone rows keep plain display");
 });
 
 
@@ -1399,4 +1400,25 @@ test("a vertical drag shows the neighbor page stacked past the content's edge, t
   assert.equal(above.items[1].y, -above.items[1].height, "above it");
   assert.equal(below.height, at(0).height, "the content does not grow: the neighbor shows only mid-drag");
   assert.equal(R.spread(Object.assign({}, r, { mode: "paged-ltr" }), Object.assign({ peek: 1 }, layout), "screen", square, 1).items.length, 1, "vertical only");
+});
+
+test("the preload toggle is on by default, and off asks for no chapter ahead", () => {
+  const S = require("./load")("Settings.js");
+  assert.equal(S.initial().values.preloadNextChapter, true);
+  const r = Object.assign(loaded(12, 10, {}, "paged-ltr"), { page: 9 });
+  assert.equal(R.preload(r, true), 13);
+  assert.equal(R.preload(r, false), null);
+});
+
+test("the settings panel's tabs: the manga's reading mode heads the first, every key sits in one, and h l stop at the ends", () => {
+  const S = require("./load")("Settings.js");
+  const r = loaded(12, 5, {}, "paged-rtl");
+  const values = S.initial().values;
+  assert.deepEqual(R.PANEL_TABS.map((t) => t.label), ["Reading", "Display", "Filters"]);
+  assert.equal(R.panelRows(r, values)[0].key, "readingMode");
+  R.PANEL_TABS.forEach((t, i) => assert.deepEqual(R.panelRows(r, values, i).map((x) => x.key), (i ? [] : ["readingMode"]).concat(t.keys)));
+  assert.equal(new Set(R.PANEL_KEYS).size, R.PANEL_KEYS.length);
+  assert.equal(R.panelTab(0, -1), 0);
+  assert.equal(R.panelTab(0, 1), 1);
+  assert.equal(R.panelTab(2, 1), 2);
 });

@@ -194,6 +194,8 @@ var UNSORTED = [
   // Off, the transition page between chapters shows only past either end,
   // on a gap in the chapter numbers, or when the chapter cannot load.
   { key: "alwaysShowChapterTransition", label: "Always show chapter transition", type: "bool", default: true, store: "meta" },
+  // Off, the reader asks for the next chapter only at the turn into it.
+  { key: "preloadNextChapter", label: "Preload next chapter", type: "bool", default: true, store: "meta" },
   // Mihon's reader skips, applied as a chapter opens; the chapter opened
   // always stays.
   { key: "skipRead", label: "Skip read chapters", type: "bool", default: false, store: "meta" },
@@ -355,7 +357,7 @@ var UNSORTED = [
 var SECTIONS = [
   { title: "General", keys: ["downloadedOnly", "incognito", "coverAccent"] },
   { title: "Sources", keys: ["showNsfw", "flareSolverrEnabled", "flareSolverrUrl"] },
-  { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "dualPageInvert", "rotateWide", "rotateWideInvert", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "dualPageSplitWebtoon", "dualPageInvertWebtoon", "rotateWideWebtoon", "rotateWideInvertWebtoon", "showPageNumber", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
+  { title: "Reader", keys: ["defaultReadingMode", "pageFit", "dualPageView", "dualPageSplit", "dualPageInvert", "rotateWide", "rotateWideInvert", "splitTallImages", "cropBordersPaged", "cropBordersWebtoon", "webtoonWidth", "dualPageSplitWebtoon", "dualPageInvertWebtoon", "rotateWideWebtoon", "rotateWideInvertWebtoon", "showPageNumber", "autoScrollSpeed", "keepScreenOn", "alwaysShowChapterTransition", "preloadNextChapter", "skipRead", "skipFiltered", "skipDupe", "catchUp"] },
   { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintMode", "tintAlpha", "tintRed", "tintGreen", "tintBlue", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
   { title: "Library & updates", keys: ["defaultCategory", "libraryCheck", "globalUpdateInterval", "excludeUnreadChapters", "excludeNotStarted", "excludeCompleted", "excludeOutsideReleasePeriod", "updateMangas", "refreshTracksOnUpdate"] },
   { title: "Notifications", keys: ["notifyNewChapters", "notifyExtensionUpdates", "notifyBackupFailed", "notifyUpdateFailures", "hideNotificationContent"] },

@@ -410,9 +410,9 @@ test("every row sits in exactly one section, with none dropped or repeated", () 
 
 test("the sections come in order and hold the rows named for them", () => {
   assert.deepEqual(S.SECTIONS.map((s) => s.title), TITLES);
-  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [3, 3, 23, 18, 9, 5, 10, 12]);
+  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [3, 3, 24, 18, 9, 5, 10, 12]);
   assert.deepEqual(S.TRACKER_SECTION.keys, ["trackAfterReading", "trackOnMarkRead"]);
-  assert.equal(S.ROWS.length, 85);
+  assert.equal(S.ROWS.length, 86);
   assert.equal(row("autoLevels").section, "Reader display");
   assert.equal(row("syncHealth").section, "Sync & backups");
   assert.equal(row("libraryCheck").section, "Library & updates");
@@ -469,7 +469,7 @@ test("the backup command finds its row in the new order", () => {
 const BEFORE = ["alwaysShowChapterTransition","autoBackupIncludeCategories","autoBackupIncludeChapters","autoBackupIncludeHistory","autoBackupIncludeTracking","autoDownloadIgnoreReUploads","autoDownloadNewChapters","autoLevels","autoScrollSpeed","autoSync","backupInterval","backupPath","backupTTL","backupTime","catchUp","coverAccent","createBackup","cropBordersPaged","cropBordersWebtoon","defaultCategory","defaultReadingMode","deleteAfterMarkRead","deleteAfterRead","deleteBookmarked","downloadAhead","downloadedOnly","downloadsPath","dualPageSplit","dualPageView","excludeCompleted","excludeEntryWithUnreadChapters","excludeNotStarted","excludeOutsideReleasePeriod","excludeUnreadChapters","flareSolverrEnabled","flareSolverrUrl","globalUpdateInterval","grayscale","hideNotificationContent","incognito","invertColors","keepScreenOn","libraryCheck","localSourcePath","notifyBackupFailed","notifyExtensionUpdates","notifyNewChapters","notifyUpdateFailures","pageFit","pageFolder","readerDim","readerTheme","refreshTracksOnUpdate","sharpen","showNsfw","skipDupe","skipFiltered","skipRead","smartBackground","splitTallImages","syncFolder","syncHealth","tapInvertPaged","tapInvertWebtoon","tapZonesPaged","tapZonesWebtoon","tintAlpha","tintColor","trackAfterReading","trackOnMarkRead","updateMangas","vibrance","webtoonWidth"];
 
 // Added after them: the reader's wide pages, page number and color filter rows.
-const ADDED = ["dualPageInvert","rotateWide","rotateWideInvert","dualPageSplitWebtoon","dualPageInvertWebtoon","rotateWideWebtoon","rotateWideInvertWebtoon","showPageNumber","tintMode","tintRed","tintGreen","tintBlue"];
+const ADDED = ["dualPageInvert","rotateWide","rotateWideInvert","dualPageSplitWebtoon","dualPageInvertWebtoon","rotateWideWebtoon","rotateWideInvertWebtoon","showPageNumber","tintMode","tintRed","tintGreen","tintBlue","preloadNextChapter"];
 
 test("the rows are those that existed before the sections, plus the named new ones", () => {
   assert.deepEqual(S.ROWS.map((r) => r.key).sort(), BEFORE.concat(ADDED).sort());

@@ -226,9 +226,9 @@ function chapterName(r) {
 // The chapter to load ahead, by id, or null: the next one, once the
 // reader is in the last five pages, on the transition to it, or at once
 // after a downloaded chapter loads, as Mihon's viewers and its
-// preloadNextChapterAfter ask for it.
-function preload(r) {
-  var next = r.state === "ok" ? r.chapters[r.index + 1] : null
+// preloadNextChapterAfter ask for it. on: the preloadNextChapter setting.
+function preload(r, on) {
+  var next = on !== false && r.state === "ok" ? r.chapters[r.index + 1] : null
   if (!next) return null
   var near = r.transition ? r.transition.dir === "next" : r.page >= r.pages.length - 5 || r.chapters[r.index].downloaded === true
   return near ? next.id : null
@@ -893,10 +893,20 @@ function step(options, value, dir) {
   return values[Math.max(0, Math.min(values.length - 1, values.indexOf(value) + dir))]
 }
 
-// The settings panel (s), Mihon's reader settings sheet: the manga's own
-// reading mode, then the Settings rows the reader reads, which apply to
-// every manga. A later reader setting is one more key here.
-var PANEL_KEYS = ["pageFit", "dualPageView", "dualPageSplit", "dualPageInvert", "rotateWide", "rotateWideInvert", "splitTallImages", "cropBordersPaged", "webtoonWidth", "dualPageSplitWebtoon", "dualPageInvertWebtoon", "rotateWideWebtoon", "rotateWideInvertWebtoon", "cropBordersWebtoon", "autoLevels", "autoScrollSpeed", "showPageNumber", "readerTheme", "readerDim", "tintColor", "tintMode", "tintAlpha", "tintRed", "tintGreen", "tintBlue", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "skipRead", "skipFiltered", "skipDupe"]
+// The settings panel (s), Mihon's reader settings sheet, in tabs: the manga's
+// own reading mode heads the first, then the Settings rows the reader reads,
+// which apply to every manga. A later reader setting is one more key here.
+var PANEL_TABS = [
+  { label: "Reading", keys: ["autoScrollSpeed", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon", "keepScreenOn", "alwaysShowChapterTransition", "preloadNextChapter", "skipRead", "skipFiltered", "skipDupe"] },
+  { label: "Display", keys: ["pageFit", "dualPageView", "dualPageSplit", "dualPageInvert", "rotateWide", "rotateWideInvert", "splitTallImages", "cropBordersPaged", "webtoonWidth", "dualPageSplitWebtoon", "dualPageInvertWebtoon", "rotateWideWebtoon", "rotateWideInvertWebtoon", "cropBordersWebtoon", "showPageNumber", "readerTheme", "smartBackground"] },
+  { label: "Filters", keys: ["autoLevels", "readerDim", "tintColor", "tintMode", "tintAlpha", "tintRed", "tintGreen", "tintBlue", "grayscale", "invertColors", "vibrance", "sharpen"] }
+]
+var PANEL_KEYS = [].concat.apply([], PANEL_TABS.map(function(t) { return t.keys }))
+
+// The tab dir steps to from tab, stopping at either end.
+function panelTab(tab, dir) {
+  return Math.max(0, Math.min(PANEL_TABS.length - 1, tab + dir))
+}
 
 // The readerTheme setting -> the reader's background; themeColor for
 // "theme". Gray is Mihon's ReaderGrayBackgroundColor. picked: the page's
@@ -969,13 +979,14 @@ function settingRow(key) {
 // Rows the panel offers as one-click chips, not only Enter's cycle.
 var CHIP_KEYS = { readerDim: true, tintColor: true, tintMode: true, tintAlpha: true, tintRed: true, tintGreen: true, tintBlue: true, tapZonesPaged: true, tapInvertPaged: true, tapZonesWebtoon: true, tapInvertWebtoon: true }
 
-// values: the Settings values. -> [{ key, label, text, manga, options?, value? }],
+// values: the Settings values; tab: an index of PANEL_TABS, the first when
+// left out. -> [{ key, label, text, manga, options?, value? }],
 // manga true for the row stored in the manga's meta; options/value set on
 // the rows the panel renders as 1-click choices.
-function panelRows(r, values) {
+function panelRows(r, values, tab) {
   var modes = [{ value: "", label: "Default" }].concat(MODES.map(function(m) { return { value: m, label: MODE_LABELS[m] } }))
   var reading = { key: "readingMode", label: "Reading mode", text: r.own ? MODE_LABELS[r.mode] : "Default (" + MODE_LABELS[r.mode] + ")", manga: true, options: modes, value: r.own }
-  return [reading].concat(PANEL_KEYS.map(function(key) {
+  return (tab ? [] : [reading]).concat(PANEL_TABS[tab || 0].keys.map(function(key) {
     var row = settingRow(key)
     var entry = { key: key, label: row.label, text: Settings.display(row, values[key]), manga: false }
     if (CHIP_KEYS[key]) {
@@ -1052,6 +1063,8 @@ if (typeof module !== "undefined") {
     MODES: MODES,
     strip: strip,
     preload: preload,
+    PANEL_TABS: PANEL_TABS,
+    panelTab: panelTab,
     preloadedPage: preloadedPage,
     stripGap: stripGap,
     mode: mode,

@@ -47,7 +47,8 @@ Rectangle {
   // The settings panel (s) and its cursor.
   property bool panelOpen: false
   property int panelCursor: 0
-  readonly property var panelRows: reader && panelOpen ? Reader.panelRows(reader, values) : []
+  property int panelTab: 0
+  readonly property var panelRows: reader && panelOpen ? Reader.panelRows(reader, values, panelTab) : []
   readonly property var tapLegend: reader && panelOpen ? Reader.tapZoneGrid(reader.mode, values) : null
   // The in-reader chapter list (t) and its cursor.
   property bool chaptersOpen: false
@@ -724,8 +725,15 @@ Rectangle {
   // and scan aheadPage holds: the turn shows it without a request. The
   // page is fixed when the list arrives, not bound to the reader.
   property var preloaded: ({ id: -1, reply: null, config: null, page: "" })
-  onReaderChanged: {
-    var id = reader ? Reader.preload(reader) : null
+  readonly property bool preloadOn: values.preloadNextChapter
+  onPreloadOnChanged: {
+    if (preloadOn) return preloadNext()
+    preloaded = { id: -1, reply: null, config: null, page: "" }
+    if (pageSurface) pageSurface.preload(-1, -1)
+  }
+  onReaderChanged: preloadNext()
+  function preloadNext() {
+    var id = reader ? Reader.preload(reader, preloadOn) : null
     if (id === null || id === preloaded.id) return
     var cfg = config
     preloaded = { id: id, reply: null, config: null, page: "" }
@@ -1037,6 +1045,13 @@ Rectangle {
     showHud()
   }
 
+  function setPanelTab(tab) {
+    if (tab === panelTab) return
+    panelCursor = 0
+    panelTab = tab
+    panelFlick.contentY = 0
+  }
+
   function chooseValue(key, value) {
     if (key === "readingMode") {
       setMode(value)
@@ -1093,6 +1108,10 @@ Rectangle {
       case "reader.settingsUp":
       case "reader.settingsDown":
         panelCursor = Math.max(0, Math.min(panelRows.length - 1, panelCursor + (id === "reader.settingsUp" ? -1 : 1)))
+        return
+      case "reader.settingsPrevTab":
+      case "reader.settingsNextTab":
+        setPanelTab(Reader.panelTab(panelTab, id === "reader.settingsPrevTab" ? -1 : 1))
         return
       case "reader.settingsChoose":
         choose()
@@ -2290,7 +2309,7 @@ Rectangle {
     anchors.topMargin: view.hudShown ? view.topBarHeight + view.theme.fontSize : view.theme.fontSize * 2
     width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
     readonly property real maxHeight: Math.max(view.theme.fontSize * 6, parent.height - anchors.topMargin - view.bottomBarHeight - view.theme.fontSize * 2)
-    height: Math.min(maxHeight, panel.implicitHeight + panelHint.implicitHeight + view.theme.fontSize * 2.8)
+    height: Math.min(maxHeight, panelTabs.implicitHeight + panel.implicitHeight + panelHint.implicitHeight + view.theme.fontSize * 3.4)
     visible: view.panelOpen
     clip: true
     color: Qt.alpha(view.theme.panel, 1)
@@ -2304,9 +2323,39 @@ Rectangle {
       onWheel: function(wheel) { wheel.accepted = true }
     }
 
+    Row {
+      id: panelTabs
+      anchors.top: parent.top
+      anchors.left: parent.left
+      anchors.margins: view.theme.fontSize
+      spacing: view.theme.fontSize * 1.2
+
+      Repeater {
+        model: Reader.PANEL_TABS
+
+        Text {
+          required property var modelData
+          required property int index
+          objectName: "panelTab_" + modelData.label
+          textFormat: Text.PlainText
+          text: modelData.label
+          color: index === view.panelTab ? view.theme.accent : view.theme.muted
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSize
+          font.underline: index === view.panelTab
+
+          MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: view.setPanelTab(parent.index)
+          }
+        }
+      }
+    }
+
     Flickable {
       id: panelFlick
-      anchors.top: parent.top
+      anchors.top: panelTabs.bottom
       anchors.left: parent.left
       anchors.right: parent.right
       anchors.bottom: panelHint.top
@@ -2350,7 +2399,7 @@ Rectangle {
 
             Text {
               textFormat: Text.PlainText
-              visible: panelRow.index < 2
+              visible: panelRow.index === 0 || (panelRow.index === 1 && view.panelRows[0].manga)
               topPadding: panelRow.index === 0 ? 0 : view.theme.fontSize * 0.8
               text: panelRow.modelData.manga ? "This manga" : "Every manga"
               color: view.theme.muted
@@ -2515,7 +2564,7 @@ Rectangle {
       anchors.margins: view.theme.fontSize
       theme: view.theme
       scope: "reader-settings"
-      text: "j k move   enter change   esc close"
+      text: "j k move   h l tab   enter change   esc close"
       onKey: function(event) { view.key(event) }
     }
   }

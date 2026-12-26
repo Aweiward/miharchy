@@ -356,6 +356,8 @@ var commands = [
   { id: "reader.catchUpNext", title: "Next manga in Up next", keys: ["n"], view: "reader", hidden: true },
   { id: "reader.settingsUp", title: "Previous setting", keys: ["k", "Up"], view: "reader-settings", hidden: true },
   { id: "reader.settingsDown", title: "Next setting", keys: ["j", "Down"], view: "reader-settings", hidden: true },
+  { id: "reader.settingsPrevTab", title: "Previous settings tab", keys: ["h", "Left"], view: "reader-settings", hidden: true },
+  { id: "reader.settingsNextTab", title: "Next settings tab", keys: ["l", "Right"], view: "reader-settings", hidden: true },
   { id: "reader.settingsChoose", title: "Change setting", keys: ["Enter", "Space"], view: "reader-settings", hidden: true },
   { id: "reader.chaptersUp", title: "Previous chapter", keys: ["k", "Up"], view: "reader-chapters", hidden: true },
   { id: "reader.chaptersDown", title: "Next chapter", keys: ["j", "Down"], view: "reader-chapters", hidden: true },
