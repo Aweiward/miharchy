@@ -185,7 +185,7 @@ The small list that opens at the pointer on a right click, or from the keyboard 
 _Avoid_: popup, dropdown, long-press menu
 
 **Toolbar**:
-The Library's second row: the category tabs and the summary on the left, and on the right the search, Filter and Sort controls, each a click on the key it names (`/`, `F`). While manga are selected the **selection bar** takes the controls' place. Under 700 px the controls show their keys only.
+The Library's second row: the category tabs and the summary on the left, and on the right the search, Filter, Random and Sort controls, each a click on the key it names (`/`, `F`, `z`). While manga are selected the **selection bar** takes the controls' place. Under 700 px the controls show their keys only.
 _Avoid_: header, action bar
 
 **Selection bar**:

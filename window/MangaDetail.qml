@@ -210,6 +210,9 @@ Rectangle {
   signal editEnded()
   // The cover changed, so the library grid lists it again.
   signal coverSet()
+  // Core has a new description, notes or update estimate, which the
+  // Library's search reads.
+  signal textsEdited()
 
   visible: open
   color: theme.background
@@ -311,6 +314,8 @@ Rectangle {
     var seq = detailSeq
     var cfg = config
     send(payload, function(reply) {
+      // Before the guard: core applied it, whatever the detail shows now.
+      if (payload.route === "manga.refresh" && reply.state === "ok") view.textsEdited()
       if (seq !== view.detailSeq) return
       view.detail = Browse.reduceDetail(view.detail, { type: "reply", reply: reply, config: cfg, now: Date.now() })
       view.advance()
@@ -397,6 +402,7 @@ Rectangle {
     var cfg = config
     notesNote = "Saving"
     send(Prefs.savePayload("notes", text, mangaId), function(reply) {
+      if (reply.state === "ok") view.textsEdited()
       if (!view.detail || view.detail.mangaId !== mangaId || view.config !== cfg) return
       if (reply.state !== "ok") {
         view.notesNote = reply.message || reply.state
@@ -447,6 +453,7 @@ Rectangle {
     var cfg = config
     intervalNote = "Saving"
     send(made.payload, function(reply) {
+      if (reply.state === "ok") view.textsEdited()
       if (!view.detail || view.detail.mangaId !== mangaId || view.config !== cfg) return
       if (reply.state !== "ok") {
         view.intervalNote = reply.message || reply.state

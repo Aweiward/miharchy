@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.sql.Connection
+import miharchy.sync.NOTES_KEY
 
 private val INCLUDE = setOf("UNSET", "INCLUDE", "EXCLUDE")
 private val SCOPES = setOf("global", "manga", "category")
@@ -32,6 +33,7 @@ class Library(
 ) {
     val routes: Map<String, Route> = mapOf(
         "library.list" to { _ -> list() },
+        "library.texts" to { _ -> db.read(::texts) },
         "manga.update" to { input -> updateMangas(input) },
         "chapter.update" to { input -> updateChapters(input) },
         "category.list" to { _ -> buildJsonObject { put("categories", JsonArray(db.run(::categories))) } },
@@ -101,6 +103,24 @@ class Library(
         }
         val total = c.query("SELECT count(*) FROM manga WHERE user_favorite_at IS NOT NULL") { it.getInt(1) }.single()
         return buildJsonObject { put("mangas", JsonArray(rows)); put("leftOutCount", total - rows.size) }
+    }
+
+    /**
+     * What only the window's library search reads, fetched when a search opens so that start-up never carries it:
+     * `{ mangas: [{ id, description, notes, nextUpdate, fetchInterval }] }` over library manga. `nextUpdate` is in ms,
+     * null when unknown.
+     */
+    private fun texts(c: Connection): JsonObject = buildJsonObject {
+        put("mangas", JsonArray(c.query(
+            """SELECT m.id, m.remote_description, n.value, m.state_chapter_next_update, m.state_chapter_fetch_interval
+               FROM manga m LEFT JOIN metas n ON n.scope = 'manga' AND n.owner = m.id AND n.key = ?
+               WHERE m.user_favorite_at IS NOT NULL""", NOTES_KEY,
+        ) { r ->
+            buildJsonObject {
+                put("id", r.getLong(1)); put("description", r.getString(2)); put("notes", r.getString(3))
+                put("nextUpdate", r.getLong(4).takeIf { it > 0 }); put("fetchInterval", r.getInt(5))
+            }
+        }))
     }
 
     // The last list, the change count it was built at, and its sources: SQLite counts every row a statement changes on

@@ -47,6 +47,25 @@ class LibraryTest {
     }
 
     @Test
+    fun theSearchTextsCarryDescriptionNotesAndTheUpdateEstimateOfLibraryManga() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db)
+            val r = library(db)
+            r.call("manga.update", obj("ids" to listOf(a), "inLibrary" to true))
+            db.run { c ->
+                c.update("UPDATE manga SET remote_description = 'A dark tale.', state_chapter_next_update = 5000, state_chapter_fetch_interval = -7 WHERE id = ?", a)
+                c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('manga', ?, ?, 'mine')", a, miharchy.sync.NOTES_KEY)
+            }
+            val texts = r.call("library.texts")["mangas"]!!.jsonArray.map { it.o() }
+            assertEquals(listOf(a), texts.map { it.l("id") }, "$b is not in the library")
+            assertEquals(JsonPrimitive("A dark tale."), texts[0]["description"])
+            assertEquals(JsonPrimitive("mine"), texts[0]["notes"])
+            assertEquals(JsonPrimitive(5000L), texts[0]["nextUpdate"])
+            assertEquals(JsonPrimitive(-7), texts[0]["fetchInterval"])
+        }
+    }
+
+    @Test
     fun aGridCoverOnDiskIsListedByItsPath() = runBlocking {
         Database(file).use { db ->
             val (a, b) = seed(db)

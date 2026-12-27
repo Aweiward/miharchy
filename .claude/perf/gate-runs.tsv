@@ -67,3 +67,5 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-25T13:18:05Z	g0-final-b	f141009	b8eb96e7b5a1	70fdacef57f5	pass	0 failed
 2026-12-25T17:27:24Z	g2-final	168b8d0	9e27481ea037	70fdacef57f5	pass	0 failed
 2026-12-25T18:30:57Z	g2-final-b	168b8d0	9e27481ea037	70fdacef57f5	pass	0 failed
+2026-12-27T03:06:06Z	lib-base	64542e7	1b9eaaea8b85	0897ad69c108	pass	0 failed
+2026-12-27T05:16:50Z	lib-final	ed39dfc	34e7c22dd038	5c08b3405d5f	pass	0 failed

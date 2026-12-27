@@ -51,7 +51,7 @@ Flickable {
           textFormat: Text.PlainText
           visible: option.index === 0 || !panel.rows[option.index - 1] || option.modelData.kind !== panel.rows[option.index - 1].kind
           topPadding: option.index === 0 ? 0 : panel.theme.fontSize * 0.8
-          text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
+          text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", columns: "Columns", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
           color: panel.theme.muted
           font.family: panel.theme.fontFamily
           font.pixelSize: panel.theme.fontSmall

@@ -4,6 +4,7 @@
 .import "Commands.js" as Commands
 .import "Model.js" as Model
 .import "Updates.js" as Updates
+.import "Search.js" as Search
 
 // The Library view's state (initial, reduce, scope, hint), and its search,
 // filters and sort, after Mihon's library sheet and toolbar search. Pure, so
@@ -180,7 +181,7 @@ function hint(l, ctx) {
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
   return (l.error ? l.error + "   " : "") + (l.selected.length
     ? l.selected.length + " selected   v select   V range   A all   I invert   R read   U unread   d download   X delete downloads   C categories   M migrate   x remove   esc clear   "
-    : "enter open   space read   v select   V range   M migrate   x remove   " + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   " + (ctx.pane === "docked" ? "i pane   " : ctx.pane === "drawer" ? "p pane   " : ""))
+    : (ctx.noHits ? "enter search every source   " : "enter open   space read   v select   V range   M migrate   x remove   ") + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   " + (ctx.pane === "docked" ? "i pane   " : ctx.pane === "drawer" ? "p pane   " : ""))
 }
 
 // A manga is the shape Model.fromResponse() builds.
@@ -380,14 +381,23 @@ function coverSize(prefs) {
   return COVER_SIZES.filter(function(s) { return s.id === prefs.libraryCoverSize })[0] || COVER_SIZES[1]
 }
 
-// A grid cell's width and height in pixels. The cover is the cell less one
-// font size, at 2:3; comfortable adds two title lines under it.
-function cellWidth(prefs, fontSize) {
-  return coverSize(prefs).width * fontSize
+// Mihon's columns setting: 1 to 10, 0 for as many as the cover size fits.
+var MAX_COLUMNS = 10
+
+function fixedColumns(prefs) {
+  return Number(prefs.libraryColumns) || 0
 }
 
-function cellHeight(prefs, fontSize) {
-  var cover = (cellWidth(prefs, fontSize) - fontSize) * 1.5
+// A grid cell's width and height in pixels. The cover is the cell less one
+// font size, at 2:3; comfortable adds two title lines under it. A fixed count
+// of columns shares the width; before the width is known the cover size stands.
+function cellWidth(prefs, fontSize, width) {
+  var n = fixedColumns(prefs)
+  return n && width > 0 ? Math.floor(width / n) : coverSize(prefs).width * fontSize
+}
+
+function cellHeight(prefs, fontSize, width) {
+  var cover = Math.max(0, cellWidth(prefs, fontSize, width) - fontSize) * 1.5
   return cover + (prefs.libraryGridStyle === "comfortable" ? fontSize * 4.5 : fontSize)
 }
 
@@ -395,6 +405,7 @@ function cellHeight(prefs, fontSize) {
 // for a view not yet sized too.
 function columns(prefs, width, fontSize) {
   if (prefs.libraryDisplay === "list") return 1
+  if (fixedColumns(prefs)) return fixedColumns(prefs)
   var cell = cellWidth(prefs, fontSize)
   return cell > 0 ? Math.max(1, Math.floor(width / cell) || 0) : 1
 }
@@ -404,14 +415,26 @@ function step(id, columns) {
   return ({ "library.left": -1, "library.right": 1, "library.up": -columns, "library.down": columns })[id] || 0
 }
 
-// Mihon's overlay badges and tab item count, each on or off; all start
-// off, as in Mihon. The unread badge always shows.
+// Mihon's overlay badges and tab settings, each on or off, with Mihon's
+// defaults.
 var TOGGLES = [
-  { kind: "badge", key: "libraryBadgeDownloads", label: "Downloaded chapters" },
-  { kind: "badge", key: "libraryBadgeLanguage", label: "Language" },
-  { kind: "tabs", key: "libraryTabCounts", label: "Number of items" },
-  { kind: "tabs", key: "libraryPerCategorySort", label: "Sort per category" }
+  { kind: "badge", key: "libraryBadgeUnread", label: "Unread chapters", default: "on" },
+  { kind: "badge", key: "libraryBadgeDownloads", label: "Downloaded chapters", default: "off" },
+  { kind: "badge", key: "libraryBadgeLocal", label: "Local source", default: "on" },
+  { kind: "badge", key: "libraryBadgeLanguage", label: "Language", default: "off" },
+  { kind: "tabs", key: "libraryTabs", label: "Category tabs", default: "on" },
+  { kind: "tabs", key: "libraryTabCounts", label: "Number of items", default: "off" },
+  { kind: "tabs", key: "libraryPerCategorySort", label: "Sort per category", default: "off" }
 ]
+
+// The category last shown, kept in global meta so a new window opens on it.
+var LAST_CATEGORY = "libraryCategory"
+
+// Whether the category tabs show: hidden by the setting, a search shows
+// them anyway, as in Mihon.
+function tabsShown(prefs, query) {
+  return prefs.libraryTabs !== "off" || words(query).length > 0
+}
 
 var SORT_IDS = SORTS.map(function(s) { return s.id })
 var DIRECTIONS = ["asc", "desc"]
@@ -430,9 +453,11 @@ var PREFS = [
   { key: RANDOM_SEED, default: "0" },
   { key: TRACKER_FILTERS, default: "{}" },
   { key: HIDDEN_CATEGORIES, default: "[]" },
-  { key: GROUP, default: "categories", options: GROUPS.map(function(g) { return g.id }) }
+  { key: GROUP, default: "categories", options: GROUPS.map(function(g) { return g.id }) },
+  { key: "libraryColumns", default: "0", options: Array.from({ length: MAX_COLUMNS + 1 }, function(_, i) { return String(i) }) },
+  { key: LAST_CATEGORY, default: "-1" }
 ].concat(FILTERS.map(function(f) { return { key: filterKey(f), default: "off", options: STATES } }))
-  .concat(TOGGLES.map(function(t) { return { key: t.key, default: "off", options: ["off", "on"] } }))
+  .concat(TOGGLES.map(function(t) { return { key: t.key, default: t.default, options: ["off", "on"] } }))
 
 // The ids stored as hidden; a value that is no list reads as none.
 function hiddenIds(prefs) {
@@ -483,63 +508,13 @@ function words(query) {
   return String(query || "").toLowerCase().split(/\s+/).filter(function(w) { return w })
 }
 
-var SEARCH_FIELDS = ["title", "author", "artist", "genre"]
-
-// The search box's query -> terms { field, text, not }, text lower case; all
-// must hold. A word matches a part of any field; field (title, author,
-// artist, genre) limits it to that field, and genre: matches a whole tag.
-// -term excludes, "a phrase" matches as written, after a prefix too. A
-// quote left open or a phrase that is empty or followed by more text makes
-// the whole query plain words; an unknown prefix or a bare - or title: makes
-// that word plain text.
-function parseSearch(query) {
-  var q = String(query || "")
-  var plain = function() { return words(q).map(function(w) { return { field: "", text: w, not: false } }) }
-  var space = /\s/
-  var terms = []
-  var i = 0
-  while (i < q.length) {
-    if (space.test(q[i])) { i++; continue }
-    var start = i
-    var not = false
-    var field = ""
-    if (q[i] === "-" && i + 1 < q.length && !space.test(q[i + 1])) { not = true; i++ }
-    var prefix = /^([A-Za-z]+):/.exec(q.slice(i))
-    if (prefix && SEARCH_FIELDS.indexOf(prefix[1].toLowerCase()) !== -1) { field = prefix[1].toLowerCase(); i += prefix[0].length }
-    var text
-    if (q[i] === '"') {
-      var end = q.indexOf('"', i + 1)
-      if (end === -1) return plain()
-      text = q.slice(i + 1, end)
-      i = end + 1
-      if (!text.trim() || (i < q.length && !space.test(q[i]))) return plain()
-    } else {
-      var stop = i
-      while (stop < q.length && !space.test(q[stop])) stop++
-      text = q.slice(i, stop)
-      i = stop
-      if (!text) { text = q.slice(start, stop); not = false; field = "" }
-    }
-    terms.push({ field: field, text: text.toLowerCase(), not: not })
-  }
-  return terms
-}
-
-// Whether a manga holds every term of parseSearch().
-function searchTest(terms) {
-  // No search: no per-manga work (the fields below lowercase every name of every manga).
-  if (!terms.length) return function() { return true }
-  return function(m) {
-    var low = function(s) { return s == null ? "" : String(s).toLowerCase() }
-    var fields = { title: [low(m.title)], author: [low(m.author)], artist: [low(m.artist)], genre: [].concat(m.genre == null ? [] : m.genre).map(low) }
-    return terms.every(function(t) {
-      var names = t.field ? [t.field] : SEARCH_FIELDS
-      var found = names.some(function(n) {
-        return fields[n].some(function(v) { return n === "genre" && t.field ? v.trim() === t.text.trim() : v.indexOf(t.text) !== -1 })
-      })
-      return found !== t.not
-    })
-  }
+// The manga of list the query finds (Search.js, Mihon's grammar), in list's
+// order; the list itself with no query. index: Search.build() over a
+// library that holds list's manga, built here when not given.
+function searched(list, query, index) {
+  if (!String(query || "").trim()) return list
+  var built = index || Search.build(list, {})
+  return Search.matching(built, Search.find(built, query), list)
 }
 
 // Each title is lowercased once, kept on the manga: a sort compares a title about a dozen times. Not enumerable, so
@@ -573,16 +548,15 @@ function comparator(prefs) {
   return function(a, b) { return primary(a, b) || byTitle(a, b) || a.id - b.id }
 }
 
-// The manga that match the search and every active filter, sorted.
+// The manga that pass every active filter and match the search, sorted.
 function apply(manga, prefs, query) {
-  var matches = searchTest(parseSearch(query))
   var tracked = trackerTest(prefs)
-  return manga.filter(function(m) {
-    return matches(m) && tracked(m) && FILTERS.every(function(f) {
-      var state = prefs[filterKey(f)]
-      return state === "off" || f.test(m) === (state === "include")
-    })
-  }).sort(comparator(prefs))
+  var active = FILTERS.filter(function(f) { return prefs[filterKey(f)] !== "off" }).map(function(f) {
+    return { test: f.test, include: prefs[filterKey(f)] === "include" }
+  })
+  return searched(manga.filter(function(m) {
+    return tracked(m) && active.every(function(f) { return f.test(m) === f.include })
+  }).sort(comparator(prefs)), query)
 }
 
 // The manga, sorted as prefs says.
@@ -613,16 +587,20 @@ function tabPrefs(prefs, id, meta) {
 // new sort meta and the meta.set that keeps it. A tab saves its sort whole.
 function save(prefs, row, id) {
   var change = choose(prefs, row)
-  if (row.kind !== "sort" || change.key === RANDOM_SEED || prefs.libraryPerCategorySort !== "on") return { prefs: [change] }
+  // Random shuffles afresh each time it is picked, as in Mihon.
+  var seed = row.kind === "sort" && row.id === "random" && !row.state ? [newSeed()] : []
+  if (row.kind !== "sort" || change.key === RANDOM_SEED || prefs.libraryPerCategorySort !== "on") return { prefs: seed.concat([change]) }
   var sort = { librarySort: prefs.librarySort, librarySortDirection: prefs.librarySortDirection }
   sort[change.key] = change.value
-  if (id === Model.ALL) return { prefs: [{ key: "libraryAllSort", value: sort.librarySort }, { key: "libraryAllSortDirection", value: sort.librarySortDirection }] }
+  if (id === Model.ALL) return { prefs: seed.concat([{ key: "libraryAllSort", value: sort.librarySort }, { key: "libraryAllSortDirection", value: sort.librarySortDirection }]) }
   var meta = {}
   var metas = ["librarySort", "librarySortDirection"].map(function(k) {
     meta[Prefs.PREFIX + k] = sort[k]
     return { scope: "category", owner: id, key: Prefs.PREFIX + k, value: sort[k] }
   })
-  return { meta: meta, payload: { route: "meta.set", body: { metas: metas } } }
+  var saved = { meta: meta, payload: { route: "meta.set", body: { metas: metas } } }
+  if (seed.length) saved.prefs = seed
+  return saved
 }
 
 // The category sorts saved this session that a library load has not yet
@@ -657,6 +635,7 @@ function rows(prefs) {
   })).concat(picks("display", DISPLAYS, prefs.libraryDisplay))
     .concat(picks("style", GRID_STYLES, prefs.libraryGridStyle))
     .concat(picks("size", COVER_SIZES, coverSize(prefs).id))
+    .concat([{ kind: "columns", id: "columns", label: "‹ " + (fixedColumns(prefs) || "Auto") + " ›", state: "" }])
     .concat(TOGGLES.map(function(t) {
     return { kind: t.kind, id: t.key, label: t.label, state: prefs[t.key] }
   }))
@@ -668,8 +647,21 @@ function toggleDisplay(prefs) {
   return { key: "libraryDisplay", value: prefs.libraryDisplay === "list" ? "grid" : "list" }
 }
 
+function newSeed() {
+  return { key: RANDOM_SEED, value: String(Math.floor(Math.random() * 2147483647) + 1) }
+}
+
+// The column count one step (by) on, Auto after 10 going up and held at the
+// ends going down, or null for another row.
+function stepColumns(row, prefs, by) {
+  if (row.kind !== "columns") return null
+  var n = Math.max(0, Math.min(MAX_COLUMNS, fixedColumns(prefs) + by))
+  return { key: "libraryColumns", value: String(n) }
+}
+
 // What Enter on a panel row changes, as { key, value } for Prefs.
 function choose(prefs, row) {
+  if (row.kind === "columns") return { key: "libraryColumns", value: String((fixedColumns(prefs) + 1) % (MAX_COLUMNS + 1)) }
   if (row.kind === "filter") return { key: filterKey(row), value: STATES[(STATES.indexOf(row.state) + 1) % STATES.length] }
   if (row.kind === "display") return { key: "libraryDisplay", value: row.id }
   if (row.kind === "style") return { key: "libraryGridStyle", value: row.id }
@@ -684,19 +676,19 @@ function choose(prefs, row) {
     return { key: TRACKER_FILTERS, value: JSON.stringify(states) }
   }
   // Random chosen again shuffles again, as in Mihon.
-  if (row.id === "random" && row.state) return { key: RANDOM_SEED, value: String(Math.floor(Math.random() * 2147483647) + 1) }
+  if (row.id === "random" && row.state) return newSeed()
   if (row.kind === "badge" || row.kind === "tabs") return { key: row.id, value: row.state === "on" ? "off" : "on" }
   if (row.state) return { key: "librarySortDirection", value: row.state === "asc" ? "desc" : "asc" }
   return { key: "librarySort", value: row.id }
 }
 
-// What a manga's cover shows: unread always, downloads and the source's
-// language when their badge is on; 0 and "" show nothing.
+// What a manga's cover shows, each badge on or off; 0 and "" show nothing.
+// A local manga's language badge says so.
 function badges(m, prefs) {
   return {
-    unread: m.unread,
+    unread: prefs.libraryBadgeUnread === "on" ? m.unread : 0,
     downloads: prefs.libraryBadgeDownloads === "on" ? m.downloads : 0,
-    lang: prefs.libraryBadgeLanguage === "on" ? m.lang.toUpperCase() : ""
+    lang: m.sourceId === "0" && prefs.libraryBadgeLocal === "on" ? "local" : prefs.libraryBadgeLanguage === "on" ? m.lang.toUpperCase() : ""
   }
 }
 
@@ -728,6 +720,19 @@ function continueChapter(chapters, chapterPrefs) {
 // chapter actions read.
 function chaptersPayload(mangaIds) {
   return { route: "chapter.list", body: { mangaIds: mangaIds } }
+}
+
+// What only the search reads of each manga: description, notes and the
+// update estimate (core's library.texts).
+function textsPayload() {
+  return { route: "library.texts" }
+}
+
+// The reply -> { id: { description, notes, nextUpdate, fetchInterval } }.
+function texts(data) {
+  var out = {}
+  ;((data && data.mangas) || []).forEach(function(m) { out[m.id] = m })
+  return out
 }
 
 // Takes the manga out of the library. Their chapters, read state and
@@ -834,7 +839,9 @@ if (typeof module !== "undefined") {
   module.exports = {
     chapterNodes: chapterNodes,
     PREFS: PREFS,
-    parseSearch: parseSearch,
+    searched: searched,
+    textsPayload: textsPayload,
+    texts: texts,
     GROUP: GROUP,
     GROUPS: GROUPS,
     cycleGroup: cycleGroup,
@@ -845,7 +852,9 @@ if (typeof module !== "undefined") {
     toggleHidden: toggleHidden,
     pruneHidden: pruneHidden,
     unhidden: unhidden,
-    searchTest: searchTest,
+    tabsShown: tabsShown,
+    LAST_CATEGORY: LAST_CATEGORY,
+    stepColumns: stepColumns,
     initial: initial,
     reduce: reduce,
     rangeSelect: rangeSelect,

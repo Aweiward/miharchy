@@ -21,10 +21,10 @@ const shelf = [
 test("the defaults sort by title ascending with every filter off", () => {
   assert.deepEqual(P.defaults(L.PREFS), {
     librarySort: "title", librarySortDirection: "asc", libraryDisplay: "grid",
-    libraryGridStyle: "comfortable", libraryCoverSize: "medium",
+    libraryGridStyle: "comfortable", libraryCoverSize: "medium", libraryColumns: "0", libraryCategory: "-1",
     libraryFilterDownloaded: "off", libraryFilterUnread: "off", libraryFilterStarted: "off",
     libraryFilterBookmarked: "off", libraryFilterCompleted: "off", libraryFilterTracked: "off",
-    libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off",
+    libraryBadgeUnread: "on", libraryBadgeDownloads: "off", libraryBadgeLocal: "on", libraryBadgeLanguage: "off", libraryTabs: "on", libraryTabCounts: "off",
     libraryPerCategorySort: "off", libraryAllSort: "", libraryAllSortDirection: "",
     libraryRandomSeed: "0", libraryFilterTrackers: "{}", libraryHiddenCategories: "[]", libraryGroup: "categories"
   });
@@ -86,8 +86,8 @@ test("the panel lists the filters, then the sorts, then the display modes, with 
   assert.deepEqual(rows.map((r) => r.label), ["Downloaded", "Unread", "Started", "Bookmarked", "Completed", "Tracked",
     "Title", "Total chapters", "Last read", "Last update", "Unread count", "Latest chapter", "Chapter fetch date", "Date added",
     "Tracker mean score", "Random", "Cover grid", "List",
-    "Comfortable", "Compact", "Cover only", "Small", "Medium", "Large",
-    "Downloaded chapters", "Language", "Number of items", "Sort per category"]);
+    "Comfortable", "Compact", "Cover only", "Small", "Medium", "Large", "‹ Auto ›",
+    "Unread chapters", "Downloaded chapters", "Local source", "Language", "Category tabs", "Number of items", "Sort per category"]);
   assert.deepEqual(rows.filter((r) => r.kind === "display").map((r) => r.state), ["picked", "unpicked"]);
   assert.deepEqual(rows.filter((r) => r.kind === "filter").map((r) => r.state), ["off", "exclude", "off", "off", "off", "off"]);
   assert.deepEqual(rows.filter((r) => r.kind === "sort").map((r) => r.state), ["", "", "", "", "", "", "", "desc", "", ""]);

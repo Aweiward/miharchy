@@ -64,9 +64,14 @@ Item {
       verify(field().activeFocus, "the note took focus from the field")
       keyClick(Qt.Key_V, Qt.ControlModifier)
       compare(field().text, url)
+      // The request fails on its own time, on a loaded machine even before
+      // keyClick returns: record the steps as they come.
+      var sent = []
+      var record = function() { var login = view.trackers.login; if (login && login.step === "sending") sent.push(login.callback) }
+      view.trackersChanged.connect(record)
       keyClick(Qt.Key_Return)
-      compare(view.trackers.login.step, "sending")
-      compare(view.trackers.login.callback, url)
+      view.trackersChanged.disconnect(record)
+      compare(sent, [url])
       tryVerify(function() { return view.trackers.login.step === "paste" }, 5000, "the failed request reopens the field")
     }
 

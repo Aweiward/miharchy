@@ -1065,6 +1065,10 @@ Scope {
           onRead: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloadMenu: function(set) { nextChapters.openFor(set) }
+          onSearchSources: function(query) {
+            root.run("view.browse")
+            browseView.searchEverywhere(query)
+          }
           onMigrate: function(list) { migrateView.startList(list) }
           onCheck: function(categories, done) { done(updatesView.check(categories)) }
           onQuit: root.run("window.quit")
@@ -1281,6 +1285,7 @@ Scope {
               categories: root.connection.categories
               onCategorized: if (config) root.fetchLibrary()
               onCoverSet: if (config) root.fetchLibrary()
+              onTextsEdited: libraryView.staleTexts()
               pageFolder: root.settingsState.values.pageFolder || ""
               onLibraryChanged: function(mangaId, inLibrary) {
                 browseView.markInLibrary(mangaId, inLibrary)
@@ -1387,6 +1392,7 @@ Scope {
           categories: root.connection.categories
           onCategorized: if (config) root.fetchLibrary()
           onCoverSet: if (config) root.fetchLibrary()
+          onTextsEdited: libraryView.staleTexts()
           pageFolder: root.settingsState.values.pageFolder || ""
           onLibraryChanged: function(mangaId, inLibrary) {
             browseView.markInLibrary(mangaId, inLibrary)

@@ -271,6 +271,36 @@ test("a list changes in place: one op per manga read, removed, added back or mov
   }
 });
 
+test("the ops turn any list into any other: narrowed, widened, reordered and changed", () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed % n; };
+  const all = manga(60);
+  const some = () => {
+    const keep = rnd(10);
+    const list = all.filter(() => rnd(10) <= keep).map((m) => rnd(8) ? m : { ...m, unread: rnd(5) });
+    for (let swaps = rnd(3) ? 0 : rnd(list.length + 1); swaps > 0; swaps--) {
+      const [a, b] = [rnd(list.length), rnd(list.length)];
+      [list[a], list[b]] = [list[b], list[a]];
+    }
+    return list;
+  };
+  for (let round = 0; round < 3000; round++) {
+    const before = some();
+    const items = some();
+    assert.deepEqual(applyOps(before, M.listChanges(before, items), items), items, `round ${round}`);
+  }
+});
+
+// A search narrows and widens a whole library on every keystroke.
+test("narrowing and widening 50,000 rows is quick", { timeout: 20000 }, () => {
+  const all = manga(50000);
+  const most = all.filter((m) => m.id % 7 !== 0);
+  const started = Date.now();
+  assert.equal(M.listChanges(all, most).reset, false);
+  assert.equal(M.listChanges(most, all).reset, false);
+  assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
+});
+
 test("rows that come after the rows shown are one insert", () => {
   const all = manga(30);
   assert.deepEqual(M.listChanges(all.slice(0, 2), all).ops, [["insert", 2, all.slice(2)]]);

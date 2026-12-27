@@ -4,6 +4,7 @@ import QtQuick
 import "Commands.js" as Commands
 import "Library.js" as Library
 import "Menus.js" as Menus
+import "Search.js" as Search
 import "Model.js" as Model
 import "Prefs.js" as Prefs
 import "Session.js" as Session
@@ -73,14 +74,22 @@ Item {
   readonly property var hiddenIds: Library.hiddenIds(prefs)
   readonly property var staleHidden: connection.state === "ok" ? Library.pruneHidden(prefs, connection.categories) : null
   onStaleHiddenChanged: if (staleHidden) store.set([staleHidden])
-  readonly property var switcher: Library.tabs(Library.unhidden(connection, prefs, showHidden), Library.apply(Library.unhidden(connection, prefs, showHidden).manga, prefs, query), prefs.libraryGroup)
+  readonly property var visibleLibrary: Library.unhidden(connection, prefs, showHidden)
+  // Filtered and sorted once; the search then only leaves manga out, so
+  // typing never sorts again.
+  readonly property var ordered: Library.apply(visibleLibrary.manga, prefs, "")
+  readonly property var found: query.trim() ? matches(query) : ordered
+  readonly property var switcher: Library.tabs(visibleLibrary, found, prefs.libraryGroup)
   readonly property int switcherIndex: Model.switcherIndex(switcher, category)
   readonly property var shown: switcher[switcherIndex]
   readonly property int shownId: shown ? shown.id : Model.ALL
   // A category's sort saved this session, by id, over connection's until
   // a library load brings it back (Library.pendingSorts()).
   property var sortSaves: ({})
-  onConnectionChanged: if (connection.state === "ok") sortSaves = Library.pendingSorts(sortSaves, connection.categoryMeta)
+  onConnectionChanged: if (connection.state === "ok") {
+    sortSaves = Library.pendingSorts(sortSaves, connection.categoryMeta)
+    if (searching) warm()
+  }
   // prefs with the shown tab's own sort while sorts are per category.
   // Only a category has a sort of its own: by source or status, the library's.
   readonly property var tabbed: shownId < Model.ALL ? prefs : Library.tabPrefs(prefs, shownId, sortSaves[shownId] || connection.categoryMeta[shownId])
@@ -95,6 +104,26 @@ Item {
   readonly property var pickRows: Library.categoryRows(connection.categories, connection.manga.filter(function(m) { return view.pickIds.indexOf(m.id) !== -1 }))
   // Model.notice(): null for the grid, otherwise { title, detail }.
   readonly property var notice: Model.notice(connection, configPath, shown, Library.narrowed(prefs, query))
+  // A search no manga of the library matches offers every source (Mihon's
+  // global search entry).
+  readonly property bool noHits: query.trim() !== "" && connection.state === "ok" && textsReady && found.length === 0
+  // What only the search reads (Library.textsPayload()), fetched when a
+  // search opens: textsFor is the library it was fetched for.
+  property var texts: ({})
+  property var textsFor: null
+  property bool textsBusy: false
+  // Edits of what texts holds (staleTexts()), and how many the last fetch saw.
+  property int textsEdits: 0
+  property int textsFetched: 0
+  readonly property bool textsReady: textsFor === connection.manga && textsFetched === textsEdits
+  // Search.build()'s index of connection.manga and texts, built at the first
+  // search and kept until either changes.
+  readonly property var indexed: ({ manga: null, texts: null, index: null })
+  readonly property bool searching: editing || query !== ""
+  // The category tabs show unless Settings hides them and no search runs.
+  readonly property bool tabbedShown: switcher.length > 1 && Library.tabsShown(prefs, query)
+  // The saved category is applied once, and never over the user's own pick.
+  property bool categoryRestored: false
   // Whether the search field is open.
   property bool editing: false
   readonly property string summary: Library.summary(tabbed, editing ? "" : query)
@@ -108,7 +137,7 @@ Item {
   readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
-  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode })
+  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode, noHits: noHits })
 
   // Pane.mode of the window: the pane's key shows in the hint.
   property string paneMode: "none"
@@ -147,6 +176,8 @@ Item {
   signal check(var categories, var done)
   // M: the batch migration opens on Library.migrationList().
   signal migrate(var list)
+  // Enter or a click on the offer under a search with no match.
+  signal searchSources(string query)
   // Esc with no selection and no search.
   signal quit()
 
@@ -172,6 +203,72 @@ Item {
     config: view.config
     table: Library.PREFS
     onFailed: function(reply) { view.report(reply) }
+    onLoaded: {
+      if (view.categoryRestored) return
+      view.categoryRestored = true
+      var id = Number(values.libraryCategory)
+      view.reduce({ type: "tab", id: Number.isFinite(id) ? id : Model.ALL })
+    }
+  }
+
+  // The ordered manga the query finds.
+  function matches(text) {
+    return Library.searched(ordered, text, searchIndex())
+  }
+
+  function searchIndex() {
+    var manga = connection.manga, extra = texts
+    if (indexed.manga !== manga || indexed.texts !== extra) {
+      indexed.manga = manga
+      indexed.texts = extra
+      indexed.index = Search.build(manga, extra)
+      Qt.callLater(filler.start)
+    }
+    return indexed.index
+  }
+
+  // The search index, a few ms of it at a time, between frames.
+  Timer {
+    id: filler
+    interval: 1
+    repeat: true
+    onTriggered: if (!view.indexed.index || Search.advance(view.indexed.index, 4)) stop()
+  }
+
+  function fetchTexts() {
+    if (!config || textsBusy || textsReady || connection.state !== "ok") return
+    var manga = connection.manga, edits = textsEdits
+    textsBusy = true
+    send(Library.textsPayload(), function(reply) {
+      view.textsBusy = false
+      // A refused fetch leaves the search without descriptions and notes.
+      if (reply.state === "ok") view.texts = Library.texts(reply.data)
+      else view.report(reply)
+      view.textsFetched = edits
+      view.textsFor = manga
+      if (view.searching) view.warm()
+    })
+  }
+
+  // The texts and the index before the first key of a search, one build:
+  // the index waits for the texts.
+  function warm() {
+    if (textsReady) searchIndex()
+    else fetchTexts()
+  }
+
+  // The detail changed a description, notes or an update estimate: an open
+  // search fetches them now, else the next one does.
+  function staleTexts() {
+    textsEdits++
+    if (searching) fetchTexts()
+  }
+
+  // A tab the user picked: shown, and kept for the next window.
+  function showCategory(event) {
+    reduce(event)
+    categoryRestored = true
+    store.remember(Library.LAST_CATEGORY, String(library.category))
   }
 
   RowModel {
@@ -258,7 +355,8 @@ Item {
   // Library.save()'s answer: a category's sort shows at once and goes to
   // its meta, the rest to the store.
   function saveOption(saved) {
-    if (saved.prefs) return store.set(saved.prefs)
+    if (saved.prefs) store.set(saved.prefs)
+    if (!saved.meta) return
     var id = shownId
     var next = Object.assign({}, sortSaves)
     next[id] = saved.meta
@@ -397,6 +495,7 @@ Item {
 
   function openSearch() {
     editing = true
+    warm()
     field.text = query
     field.forceActiveFocus()
   }
@@ -418,7 +517,7 @@ Item {
         break
       case "library.nextCategory":
       case "library.previousCategory":
-        reduce({ type: "switch", by: id === "library.nextCategory" ? 1 : -1, switcher: switcher })
+        showCategory({ type: "switch", by: id === "library.nextCategory" ? 1 : -1, switcher: switcher })
         break
       case "library.categories":
         reduce({ type: "screen", screen: "categories" })
@@ -431,6 +530,7 @@ Item {
         break
       case "library.commit":
         closeSearch()
+        if (noHits) searchSources(query.trim())
         break
       case "library.cancel":
         reduce({ type: "query", query: "" })
@@ -446,6 +546,7 @@ Item {
         break
       case "library.open":
         if (manga[cursor]) openManga(manga[cursor].id)
+        else if (noHits) searchSources(query.trim())
         break
       case "library.download":
         if (manga.length && config) downloadMenu(NextChapters.librarySet(shown, selected))
@@ -483,13 +584,18 @@ Item {
         break
       case "library.group":
         store.set([Library.cycleGroup(prefs)])
-        reduce({ type: "tab", id: Model.ALL })
+        showCategory({ type: "tab", id: Model.ALL })
         break
       // The rows change with the trackers, so the cursor may be past them.
       case "library.optionsChoose":
         if (optionRows[optionsCursor]) saveOption(Library.save(shownId < Model.ALL ? Object.assign({}, tabbed, { libraryPerCategorySort: "off" }) : tabbed, optionRows[optionsCursor], shownId))
         break
-      // From the palette: a manga of the shown tab, as searched and filtered.
+      case "library.optionsLess":
+      case "library.optionsMore":
+        const step = optionRows[optionsCursor] ? Library.stepColumns(optionRows[optionsCursor], prefs, id === "library.optionsMore" ? 1 : -1) : null
+        if (step) store.set([step])
+        break
+      // A manga of the shown tab, as searched and filtered.
       case "library.random":
         const lucky = Library.randomPick(manga, Math.random())
         if (lucky) openManga(lucky.id)
@@ -560,7 +666,10 @@ Item {
   // The keys as keys.json binds them now.
   readonly property string searchKey: Commands.hintText("/", visible ? "library" : "")
   readonly property string filterKey: Commands.hintText("F", visible ? "library" : "")
-  readonly property var labels: names.visible ? (switcher.length > 1 ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([summary]) : []
+  readonly property string randomKey: Commands.hintText("z", visible ? "library" : "")
+  // With the tabs hidden, the summary names the shown category first.
+  readonly property string header: (switcher.length > 1 && !tabbedShown && shown ? shown.name + "   " : "") + summary
+  readonly property var labels: names.visible ? (tabbedShown ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([header]) : []
   readonly property var fits: names.visible ? Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5) : []
 
   FontMetrics {
@@ -597,7 +706,7 @@ Item {
     Repeater {
       // The count, not the tabs: each tab holds its manga, and a view converts its whole model (about 100 ms of
       // the start-up at 5000 manga).
-      model: view.switcher.length > 1 ? view.switcher.length : 0
+      model: view.tabbedShown ? view.switcher.length : 0
 
       Text {
         id: tabName
@@ -616,7 +725,7 @@ Item {
 
         MouseArea {
           anchors.fill: parent
-          onClicked: view.reduce({ type: "tab", id: view.switcher[tabName.index].id })
+          onClicked: view.showCategory({ type: "tab", id: view.switcher[tabName.index].id })
         }
       }
     }
@@ -627,7 +736,7 @@ Item {
       width: view.fits[view.fits.length - 1] || 0
       visible: width > 0
       elide: Text.ElideRight
-      text: view.summary
+      text: view.header
       color: view.theme.accent
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSmall
@@ -698,6 +807,13 @@ Item {
       onActivated: view.openOptions("filter")
     }
 
+    // Not while the search field is open: it needs the room, and the key types.
+    Control {
+      visible: view.selected.length === 0 && !view.editing
+      text: view.compact ? view.randomKey : "Random  " + view.randomKey
+      onActivated: view.clicked("library.random")
+    }
+
     Control {
       visible: view.selected.length === 0 && !view.compact
       text: "Sort: " + Library.sortLabel(view.tabbed) + "  " + view.filterKey
@@ -753,8 +869,8 @@ Item {
     visible: view.notice === null && !view.listed
     clip: true
     model: view.listed ? [] : rows
-    cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize)
-    cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize)
+    cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize, width)
+    cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize, width)
     onMovingChanged: if (moving) view.clearHover()
     onContentYChanged: if (view.hoveredCell) view.clearHover()
 
@@ -1017,6 +1133,28 @@ Item {
       color: view.theme.muted
       font.family: view.theme.fontFamily
       font.pixelSize: view.theme.fontSize
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      width: parent.width
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
+      visible: view.noHits
+      text: "Search every source for “" + view.query.trim() + "”  ›  enter"
+      color: view.theme.accent
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.fontSize
+
+      MouseArea {
+        anchors.fill: parent
+        cursorShape: Qt.PointingHandCursor
+        onClicked: {
+          view.poked()
+          view.closeSearch()
+          view.searchSources(view.query.trim())
+        }
+      }
     }
   }
 

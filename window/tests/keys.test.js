@@ -34,9 +34,9 @@ test("a named key and a list of keys bind", () => {
 
 test("a palette-only action gets a key everywhere", () => {
   const C = load();
-  assert.deepEqual(C.bind('{ "library.random": "@" }'), []);
-  assert.equal(C.dispatch(at("updates"), text(C, "@")), "library.random");
-  assert.ok(C.paletteRows("random")[0].keys.includes("@"), "the palette shows the new key");
+  assert.deepEqual(C.bind('{ "backup.create": "@" }'), []);
+  assert.equal(C.dispatch(at("updates"), text(C, "@")), "backup.create");
+  assert.ok(C.paletteRows("create a backup")[0].keys.includes("@"), "the palette shows the new key");
 });
 
 test("a keyed action's key goes on its keyed rows, not its palette row", () => {

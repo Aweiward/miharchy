@@ -97,7 +97,8 @@ var EDITORS = [
   { on: function(s) { return s.restoreView.editing }, name: "restore", hint: "" },
   { on: function(s) { return s.reader.editing }, name: "reader", hint: "" },
   { on: function(s) { return s.settingsEditing }, name: "settings", hint: SAVE },
-  { on: function(s) { return s.libraryView.editing }, name: "library", hint: KEEP },
+  // With no match, Enter leaves the search for every source.
+  { on: function(s) { return s.libraryView.editing }, name: "library", hint: function(s) { return (s.libraryView.noHits ? "enter search every source   esc clear" : KEEP) + "   -not   a || b   title:   genre:   unread>0" } },
   { on: function(s) { return s.historyView.editing }, name: "history", hint: KEEP },
   { on: function(s) { return s.settingsView.loginEditing }, name: "login", hint: SAVE },
   { on: function(s) { return s.trackPanel.editing }, name: "track", hint: SAVE },
@@ -117,7 +118,7 @@ function editor(s) {
 
 function editHint(s, e) {
   if (e && e.name === "manga" && (s.mangaDetail.writing || !!s.pane && s.pane.writing)) return "enter save   shift+enter new line   esc cancel"
-  if (e && e.hint) return e.hint
+  if (e && e.hint) return typeof e.hint === "function" ? e.hint(s) : e.hint
   return s.setupView.confirming ? "y run   n cancel" : ""
 }
 

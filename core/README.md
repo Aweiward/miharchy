@@ -56,6 +56,7 @@ miharchy-core is the only server since #373, and `stable` ships `core/` and `syn
 - A `lastPageRead` write stamps History (`history.read_at`). A plain mark-read does not, and neither does mark-unread's reset to page 0.
 - Category 0 is Default: it is never renamed, moved or deleted, and a manga in no category is in it. Category ids are never reused.
 - Id lists go to SQLite as one JSON parameter (`json_each`), so a whole library fits in one call.
+- `library.texts` gives what only the window's library search reads: each library manga's `description`, `notes`, `nextUpdate` (ms, null when unknown) and `fetchInterval`. The window asks when a search opens, so `library.list`, which start-up waits for, stays as it was.
 - `meta.get` takes one query `{ scope, owners?, keys? }` or several as `{ queries: [...] }`, answered in order. The window loads a manga's own choices with the global ones this way (#378).
 
 ## Downloads (#367)

@@ -408,6 +408,9 @@ var commands = [
   // e opens the Feed (Feed.js): one strip per source and saved search.
   { id: "feed.open", title: "Feed", keys: ["e"], view: "library", hidden: true },
   { id: "library.display", title: "Switch between the cover grid and the list", keys: ["L"], view: "library", hidden: true },
+  { id: "library.random", title: "Open a random manga", keys: ["z"], view: "library", hidden: true },
+  { id: "library.optionsLess", title: "One column fewer", keys: ["h", "Left"], view: "library-options", hidden: true },
+  { id: "library.optionsMore", title: "One column more", keys: ["l", "Right"], view: "library-options", hidden: true },
   { id: "library.optionsUp", title: "Previous row", keys: ["k", "Up"], view: "library-options", hidden: true },
   { id: "library.optionsDown", title: "Next row", keys: ["j", "Down"], view: "library-options", hidden: true },
   { id: "library.optionsChoose", title: "Change filter or sort", keys: ["Enter", "Space"], view: "library-options", hidden: true },
