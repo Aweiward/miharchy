@@ -34,7 +34,7 @@ Build the library on core: `core.sh seed`, then `extension.install '{"pkgName":"
 Read back: `core.sh api meta.get '{"scope":"manga","owners":[<the Weeb Central Eleceed>],"keys":["miharchy.checkDismissed"]}'` holds `{"missing":<ms>}`; after `X` then `x` on it, `{}`.
 
 ### Merge
-Keep both extensions installed. Search both for "Eleceed" and `manga.refresh` both (take the ids from the search replies), `category.create` "Alpha" and "Beta", put both in the library. Give the MangaDex copy Alpha (`manga.update` with `addToCategories`) and chapter 5 read (`chapter.update`); give it `miharchy.readingMode` `pager` (`meta.set`, scope `manga`). Give the Weeb Central copy Alpha and Beta, chapters 1 to 3 read, 2 bookmarked, and `miharchy.readingMode` `webtoon`. For the missing-source case, uninstall Weeb Central first, Enter on `duplicate:<id>`: `checkView.merge.cursor` is 1 (MangaDex) and stays there on `k`; reinstall it (`extension.install`) before the merge.
+Keep both extensions installed. Search both for "Eleceed" and `manga.refresh` both (take the ids from the search replies), `category.create` "Alpha" and "Beta", put both in the library. Give the MangaDex copy Alpha (`manga.update` with `addToCategories`) and chapter 5 read (`chapter.update`); give it `miharchy.readingMode` `pager` (`meta.set`, scope `manga`). Give the Weeb Central copy Alpha and Beta, chapters 1 to 3 read, 2 bookmarked, and `miharchy.readingMode` `webtoon`. For the missing-source case, uninstall Weeb Central first and Enter on `duplicate:<the Weeb Central id>`: `checkView.merge.cursor` is 1 (the MangaDex copy, listed second) and stays there on `k`. On the MangaDex row it is 0. Reinstall (`extension.install`) before the merge.
 ```js
 [
   [5000, function() { root.run("view.check") }],
@@ -70,5 +70,5 @@ Read back: `core.sh api library.list '{}' | jq -c '[.mangas[] | {id, sourceId, c
 
 ## Gotchas
 - A scratch core never ran a library update (`lastUpdateTimestamp` 0), so Update failed shows only after the database edit above; `window/tests/librarycheck.test.js` pins it. Stalled needs an ongoing manga with no upload for 6 months: the database edit above, or what the sources list today.
-- Extension update needs a store of your own with a higher `versionCode` (`extensions.md`, Gotchas).
+- Extension update cannot be seeded (`extensions.md`, Gotchas).
 - `grab()` runs after the step: a key later in the same step shows in the capture. Grab in a step of its own.
