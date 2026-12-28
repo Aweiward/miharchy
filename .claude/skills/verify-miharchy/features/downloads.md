@@ -30,8 +30,9 @@ Read back `core.sh api download.queue '{}' | jq -c '[.queue[].chapter.id]'`, `co
 ## Keys
 
 - `j`/`k` move the cursor. `x` takes the download out of the queue. `Space` starts or pauses the downloader. `Esc`/`D` close.
-- `K`/`J` move the download up or down, `t` to the top, `b` to the bottom (Mihon's move actions). The cursor follows the download.
-- `n` sorts by chapter number, `u` by upload date: ascending, or descending when the queue already runs ascending (Mihon's sort menu offers both directions). The whole queue sorts; Mihon sorts within each source group.
+- The rows are grouped by source, a heading with the source's name and count over each group. `K`/`J` move the download up or down, `t` to the top, `b` to the bottom of its source's group (Mihon's move actions). `T`/`B` move every download of the manga to the top or bottom of the group. The cursor follows the download.
+- `s` starts the download now, on a paused queue too (`download.startNow`). `C` takes every download of the manga out of the queue.
+- `n` sorts by chapter number, `u` by upload date: ascending, or descending when the queue already runs ascending (Mihon's sort menu offers both directions). Each source's group sorts on its own, as in Mihon.
 - `r` retries: on the run's summary line every failed chapter of the run, on a failed row that chapter (one `download.enqueue`; core puts a failed chapter back to `QUEUED` where it is, and it keeps its tries).
 - `X` asks first and the second `X` cancels every download (Mihon's cancel all): `download.clear`, which also stops the downloader. Any other key keeps the queue (`Main.qml` disarms on every other key, as for Updates' `x`). With the queue empty, `X` does nothing.
 - Every reorder is one `download.reorder` with the whole new order (`Downloads.orderPayload`); nothing is sent when nothing moves.

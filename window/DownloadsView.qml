@@ -43,7 +43,7 @@ Rectangle {
   // The first X arms "cancel all"; Main.qml disarms it on any other key.
   property bool armed: false
   readonly property string hint: armed ? "X again to cancel every download, any other key keeps them"
-    : "j k move   J K reorder   t top   b bottom   n sort by number   u sort by upload date   x take out   r retry   X cancel all   space " + (queue.running ? "pause" : "start") + "   esc close"
+    : "j k move   J K reorder   t top   b bottom   T B its manga   s start now   n sort by number   u by upload date   x take out   C its manga   r retry   X cancel all   space " + (queue.running ? "pause" : "start") + "   esc close"
 
   // Items gone from the queue since the last reply: finished or taken out.
   signal leftQueue(var items)
@@ -143,12 +143,13 @@ Rectangle {
     })
   }
 
-  // The cursor stays on its download wherever the new order puts it.
+  // The cursor stays on its download wherever the new order puts it; on the
+  // summary line it is on none.
   function reorder(order) {
     var item = queue.items[cursor]
     var payload = Downloads.orderPayload(queue, order)
     if (!payload) return
-    cursor = order.indexOf(item.chapterId)
+    if (item) cursor = order.indexOf(item.chapterId)
     send(payload)
   }
 
@@ -174,6 +175,16 @@ Rectangle {
       case "downloads.bottom":
         if (item) reorder(Downloads.moved(queue, cursor, { "downloads.moveUp": cursor - 1, "downloads.moveDown": cursor + 1, "downloads.top": 0, "downloads.bottom": queue.items.length }[id]))
         break
+      case "downloads.mangaTop":
+      case "downloads.mangaBottom":
+        if (item) reorder(Downloads.movedManga(queue, cursor, id === "downloads.mangaTop"))
+        break
+      case "downloads.startNow":
+        if (!item) break
+        // Core puts it first, and the cursor goes with it.
+        cursor = 0
+        send(Downloads.startNowPayload(item.chapterId))
+        break
       case "downloads.sortNumber":
       case "downloads.sortDate":
         reorder(Downloads.sorted(queue, id === "downloads.sortNumber" ? "chapterNumber" : "uploadDate"))
@@ -184,6 +195,9 @@ Rectangle {
         break
       case "downloads.dequeue":
         if (item) send(Downloads.dequeuePayload(item.chapterId))
+        break
+      case "downloads.dequeueManga":
+        if (item) send(Downloads.dequeueMangaPayload(queue, cursor))
         break
       case "downloads.toggle":
         send(Downloads.togglePayload(queue))
@@ -291,54 +305,76 @@ Rectangle {
     model: view.queue.items
     currentIndex: view.cursor
 
-    delegate: Rectangle {
-      id: row
+    delegate: Column {
+      id: entry
       required property var modelData
       required property int index
-      readonly property bool current: index === view.cursor
-      width: list.width
-      height: view.theme.fontSize * 2.4
-      color: current ? view.theme.selected : "transparent"
+      readonly property string heading: Downloads.heading(view.queue.items, index)
 
-      // The queue has no Enter, so a double click only moves the cursor.
-      MouseArea {
-        anchors.fill: parent
-        onClicked: view.cursor = row.index
-      }
-
+      // The source's name, over its first download.
       Text {
         textFormat: Text.PlainText
-        anchors.left: parent.left
-        anchors.leftMargin: view.theme.fontSize * 0.5
-        anchors.right: progressLabel.left
-        anchors.rightMargin: view.theme.fontSize
-        anchors.verticalCenter: parent.verticalCenter
+        width: list.width
+        height: view.theme.fontSize * 2.4
+        leftPadding: view.theme.fontSize * 0.5
+        verticalAlignment: Text.AlignVCenter
         elide: Text.ElideRight
-        text: row.modelData.manga + "   " + row.modelData.chapter
-        color: row.current ? view.theme.selectedText : view.theme.foreground
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-      }
-
-      Text {
-        id: progressLabel
-        textFormat: Text.PlainText
-        anchors.right: parent.right
-        anchors.rightMargin: view.theme.fontSize * 0.5
-        anchors.verticalCenter: parent.verticalCenter
-        text: Downloads.statusText(row.modelData, view.reasons[row.modelData.chapterId], view.flareOn)
-        color: row.modelData.state === "ERROR" ? view.theme.urgent : row.current ? view.theme.selectedText : view.theme.muted
+        visible: entry.heading !== ""
+        text: entry.heading
+        color: view.theme.accent
         font.family: view.theme.fontFamily
         font.pixelSize: view.theme.fontSmall
       }
 
       Rectangle {
-        anchors.left: parent.left
-        anchors.bottom: parent.bottom
-        width: parent.width * row.modelData.progress
-        height: 2
-        visible: row.modelData.state === "DOWNLOADING"
-        color: view.theme.accent
+        id: row
+        readonly property var modelData: entry.modelData
+        readonly property int index: entry.index
+        readonly property bool current: index === view.cursor
+        width: list.width
+        height: view.theme.fontSize * 2.4
+        color: current ? view.theme.selected : "transparent"
+
+        // The queue has no Enter, so a double click only moves the cursor.
+        MouseArea {
+          anchors.fill: parent
+          onClicked: view.cursor = row.index
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.left: parent.left
+          anchors.leftMargin: view.theme.fontSize * 0.5
+          anchors.right: progressLabel.left
+          anchors.rightMargin: view.theme.fontSize
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          text: row.modelData.manga + "   " + row.modelData.chapter
+          color: row.current ? view.theme.selectedText : view.theme.foreground
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSize
+        }
+
+        Text {
+          id: progressLabel
+          textFormat: Text.PlainText
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.fontSize * 0.5
+          anchors.verticalCenter: parent.verticalCenter
+          text: Downloads.statusText(row.modelData, view.reasons[row.modelData.chapterId], view.flareOn)
+          color: row.modelData.state === "ERROR" ? view.theme.urgent : row.current ? view.theme.selectedText : view.theme.muted
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.fontSmall
+        }
+
+        Rectangle {
+          anchors.left: parent.left
+          anchors.bottom: parent.bottom
+          width: parent.width * row.modelData.progress
+          height: 2
+          visible: row.modelData.state === "DOWNLOADING"
+          color: view.theme.accent
+        }
       }
     }
   }
@@ -363,6 +399,7 @@ Rectangle {
     anchors.margins: view.theme.fontSize * 2
     theme: view.theme
     text: view.hint
+    maxWidth: parent.width - view.theme.fontSize * 4
     scope: "downloads"
     onKey: function(event) { view.key(event) }
   }

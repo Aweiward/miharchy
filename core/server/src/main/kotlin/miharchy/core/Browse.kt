@@ -105,7 +105,14 @@ class Browse(
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val fill = PageFill(background)
 
-    init { ownerOnlyDir(covers) }
+    // The cached pages on their way to a download, see [pageFile].
+    private val pageFiles = ownerOnlyDir(covers.resolveSibling("page-files"))
+
+    init {
+        ownerOnlyDir(covers)
+        // Left by a run that crashed before the downloader deleted them.
+        Files.list(pageFiles).use { s -> s.toList() }.forEach(Files::deleteIfExists)
+    }
 
     val routes: Map<String, Route> = mapOf(
         "source.list" to { _ -> buildJsonObject { put("sources", JsonArray(extensions.sources())) } },
@@ -482,7 +489,7 @@ class Browse(
             fill.stop()
             return fetchPage(chapter, index, private = true)
         }
-        val image = fill.first { fetchPage(chapter, index, keep = true) }
+        val image = fill.first { fetchPage(chapter, index) }
         // Not on the reader's time: the reply goes out first.
         background.launch {
             runCatching {
@@ -490,7 +497,7 @@ class Browse(
                 if (source == LOCAL_SOURCE) return@launch
                 // A fresh list, when it replaced an expired one, is the cached one by now.
                 val list = pageList(chapter, fresh = false, awaitCount = false)
-                fill.from(PageFill.Chapter(chapter, list.size, { !pageCache.has(pageKey(source, list[it])) }) { fetchPage(chapter, it, keep = true).bytes.size }, index)
+                fill.from(PageFill.Chapter(chapter, list.size, { !pageCache.has(pageKey(source, list[it])) }) { fetchPage(chapter, it).bytes.size }, index)
             }
         }
         return image
@@ -503,36 +510,47 @@ class Browse(
     /** A page's name in the cache: its source and its entry in the page list, so new image URLs are new pages. */
     private fun pageKey(source: String, page: JsonObject) = sha1("$source $page")
 
+    /** A page from the source, kept in the page cache; a [private] one stays in memory only. */
+    private suspend fun fetchPage(chapter: Long, index: Int, private: Boolean = false): Image = listed(chapter, index, private) { source, page ->
+        if (source == LOCAL_SOURCE) {
+            val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
+            return@listed Image(bytes, sniff(bytes))
+        }
+        val key = pageKey(source, page)
+        val fetch: suspend () -> ByteArray = { download(pageRequest(source, page, private)).bytes }
+        (if (private) pageCache.unkept(key, fetch) else pageCache.page(key, fetch)).let { Image(it, sniff(it)) }
+    }
+
     /**
-     * A page from the source, which the downloader writes to the .cbz. The page cache answers first; [keep] puts the page
-     * in it, which a download leaves out: a long queue would push out the chapters being read. A page that fails on the cached list asks the
-     * source for the list once more: its image URLs may have expired since.
+     * A page for the downloader, in a temporary file the caller deletes: several chapters hold several pages each, and core's heap
+     * is small. The page cache answers first and never gets the page: a long queue would push out the chapters being read.
      */
-    internal suspend fun fetchPage(chapter: Long, index: Int, keep: Boolean = false, private: Boolean = false): Image {
+    internal suspend fun pageFile(chapter: Long, index: Int): File = listed(chapter, index) { source, page ->
+        // Written with no suspension after it, so a cancel cannot lose the file on its way to the caller.
+        withContext(Dispatchers.IO) { pageCache.get(pageKey(source, page)) }?.let { bytes ->
+            val file = File.createTempFile("img", ".bin", pageFiles.toFile())
+            try { file.apply { writeBytes(bytes) } } catch (e: Throwable) { file.delete(); throw e }
+        }
+            ?: File(host.call(pageRequest(source, page)).jsonPrimitive.content)
+    }
+
+    private fun pageRequest(source: String, page: JsonObject, private: Boolean = false) =
+        buildJsonObject { put("op", "download"); put("source", source); put("page", page); if (private) put("memory", true) }
+
+    /** [fetch] on the page's entry in the cached list, and once more on a fresh list when it fails: the image URLs may have expired since. */
+    private suspend fun <T> listed(chapter: Long, index: Int, private: Boolean = false, fetch: suspend (String, JsonObject) -> T): T {
+        suspend fun from(list: List<JsonObject>) =
+            fetch(sourceOf(chapter), list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index."))
         val list = pageList(chapter, fresh = false, awaitCount = false, private = private)
         return try {
-            fetchPage(chapter, index, list, keep, private)
+            from(list)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             val fresh = pageList(chapter, awaitCount = false, private = private)
             if (fresh == list) throw e
-            fetchPage(chapter, index, fresh, keep, private)
+            from(fresh)
         }
-    }
-
-    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>, keep: Boolean, private: Boolean): Image {
-        val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
-        val source = sourceOf(chapter)
-        if (source == LOCAL_SOURCE) {
-            val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
-            return Image(bytes, sniff(bytes))
-        }
-        val key = pageKey(source, page)
-        val fetch: suspend () -> Image = { download(buildJsonObject { put("op", "download"); put("source", source); put("page", page); if (private) put("memory", true) }) }
-        if (private) return pageCache.unkept(key) { fetch().bytes }.let { Image(it, sniff(it)) }
-        if (!keep) return withContext(Dispatchers.IO) { pageCache.get(key) }?.let { Image(it, sniff(it)) } ?: fetch()
-        return pageCache.page(key) { fetch().bytes }.let { Image(it, sniff(it)) }
     }
 
     /** A cover, cached in the data folder under its URL's hash, so a new cover URL fetches again. */

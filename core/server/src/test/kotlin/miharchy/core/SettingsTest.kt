@@ -62,7 +62,7 @@ class SettingsTest {
         Database(work.resolve("core.db")).use { db ->
             val reply = Settings(db, work.resolve("covers")).routes.call("settings.get")
             val s = reply.getValue("settings").jsonObject
-            assertEquals(23, s.size)
+            assertEquals(25, s.size)
             assertEquals(listOf("12", "true", "00:00", "14", ""), listOf("globalUpdateInterval", "excludeUnreadChapters", "backupTime", "backupTTL", "backupPath").map { s.getValue(it).jsonPrimitive.content })
             assertTrue(s.getValue("backupTime").jsonPrimitive.isString)
             assertFalse(s.getValue("backupTTL").jsonPrimitive.isString)
@@ -84,6 +84,13 @@ class SettingsTest {
             routes.expect(Kind.invalid, "settings.set", settings("backupTime" to "25:00"))
             routes.expect(Kind.invalid, "settings.set", settings("flareSolverrUrl" to "localhost:8191"))
             routes.expect(Kind.invalid, "settings.set", settings("downloadsPath" to "relative/folder"))
+            for ((key, most) in listOf("parallelSourceLimit" to 10, "parallelPageLimit" to 15)) {
+                assertEquals("5", routes.call("settings.get").getValue("settings").jsonObject.getValue(key).jsonPrimitive.content)
+                for (bad in listOf(0, -1, most + 1, "5")) routes.expect(Kind.invalid, "settings.set", settings(key to bad))
+                for (good in listOf(1, most)) assertEquals(good, routes.call("settings.set", settings(key to good)).getValue("settings").jsonObject.getValue(key).jsonPrimitive.int)
+                setMeta(db, "miharchy.$key", "${most + 1}")
+                assertEquals("5", routes.call("settings.get").getValue("settings").jsonObject.getValue(key).jsonPrimitive.content, "out of range reads as the default")
+            }
             assertNull(meta(db, "miharchy.backupTTL"), "a refused save stores none of its keys")
 
             // meta.set writes anything under these keys; a value no rule takes reads as the default.

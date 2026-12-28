@@ -50,6 +50,8 @@ private fun path(key: String, applied: Boolean) =
     Setting(key, JsonPrimitive(""), applied, "an absolute path, or \"\" for core's own folder") { PATH.matches(it.content) }
 private fun choice(key: String, default: Int, options: List<Int>, applied: Boolean) =
     Setting(key, JsonPrimitive(default), applied, "one of ${options.joinToString(", ")}") { it.intOrNull in options }
+private fun range(key: String, default: Int, range: IntRange) =
+    Setting(key, JsonPrimitive(default), true, "a whole number from ${range.first} to ${range.last}") { it.intOrNull in range }
 
 /** In `window/Settings.js`'s order, with its defaults. */
 val SETTINGS: List<Setting> = listOf(
@@ -75,6 +77,9 @@ val SETTINGS: List<Setting> = listOf(
     path("downloadsPath", applied = true),
     // Local.kt reads it on each call; blank is <core data>/local.
     path("localSourcePath", applied = true),
+    // Downloads.kt reads these as it starts a chapter. Mihon's ranges and defaults (SettingsDownloadScreen.kt:46-56 at v0.21.3).
+    range("parallelSourceLimit", 5, 1..10),
+    range("parallelPageLimit", 5, 1..15),
     // AutoDownload.kt reads these on each refresh.
     bool("autoDownloadNewChapters", false, applied = true),
     bool("excludeEntryWithUnreadChapters", true, applied = true),

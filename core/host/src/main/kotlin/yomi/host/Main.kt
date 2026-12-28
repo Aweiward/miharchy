@@ -23,6 +23,8 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -231,6 +233,8 @@ class Host {
                     src.client.newCall(request).awaitSuccess().use { res ->
                         file.sink().buffer().use { it.writeAll(res.body.source()) }
                     }
+                    // Cancelled while it wrote: nobody gets the path, so nobody would delete the file.
+                    currentCoroutineContext().ensureActive()
                 } catch (e: Throwable) {
                     file.delete()
                     throw e

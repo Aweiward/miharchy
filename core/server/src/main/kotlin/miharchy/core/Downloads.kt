@@ -2,11 +2,16 @@ package miharchy.core
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
@@ -23,6 +28,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.io.File
 import java.nio.ByteBuffer
 import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
@@ -31,6 +37,9 @@ import java.nio.file.InvalidPathException
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
+import java.sql.Connection
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -43,22 +52,31 @@ import kotlin.io.path.name
  *
  * A change of the `downloadsPath` setting moves the downloads ([moveTo]); the status then carries `move`.
  *
- * ponytail: one chapter at a time. A crash in the middle of a move leaves the copies made so far in the new folder and
+ * Several sources download at once, one chapter of each at a time ([fill]).
+ *
+ * ponytail: a crash in the middle of a move leaves the copies made so far in the new folder and
  * the old setting, so the next attempt at that folder is refused as not empty: the user empties it, or picks another.
  */
 class Downloads(private val db: Database, private val browse: Browse, private val extensions: Extensions, private val folder: DownloadsFolder) {
     private val root get() = folder.path
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    // Route changes one at a time; the worker reads and writes the queue on the database's own thread.
+    // Route changes and the picks of the next chapters, one at a time; the downloads read and write the queue on the database's own thread.
     private val ops = Mutex()
     @Volatile private var running = false
-    @Volatile private var worker: Job? = null
-    @Volatile private var current: Long? = null
-    @Volatile private var progress = 0.0
-    // A move holds the worker back (the queue only fills) and says where it stands in the status.
+    // The chapters downloading now, by id. Only code that holds [ops] adds or removes one.
+    private val active = ConcurrentHashMap<Long, Running>()
+    // A move holds the downloads back (the queue only fills) and says where it stands in the status.
     @Volatile private var moving = false
     @Volatile private var move: JsonObject? = null
     @Volatile private var moveStarted = 0L
+
+    private class Running(val id: Long, val source: Long) {
+        lateinit var job: Job
+        @Volatile var progress = 0.0
+        /** The path it writes, once known, so another chapter of the same name takes another one. */
+        @Volatile var rel: String? = null
+    }
+
     private val state = MutableStateFlow<JsonElement>(JsonNull)
     // One status at a time, so an older one never lands after a newer one. Before init, which publishes.
     private val publishing = Mutex()
@@ -87,30 +105,62 @@ class Downloads(private val db: Database, private val browse: Browse, private va
                 change { reorder(id, to) }
             }
         },
+        "download.startNow" to { input -> val id = input.long("chapterId"); change { enqueue(listOf(id)); reorder(id, 0); running = true; makeRoom(id) } },
         "download.start" to { _ -> change { running = true } },
         "download.stop" to { _ -> change(stop = true) { running = false } },
         "download.clear" to { _ -> change(stop = true) { running = false; db.run { c -> c.update("DELETE FROM download_queue") } } },
         "download.delete" to { input ->
             val ids = input.longs("ids")
             // The status too, as every route here: the queue lost these chapters.
-            val status = change(ids) { dequeue(ids); delete(ids) }
+            val status = change(ids) { delete(ids) }
             JsonObject(status + ("chapters" to JsonArray(db.run { c -> chapterRows(c, among("ch.id"), idList(ids)) }.map { buildJsonObject { put("id", it["id"]!!); put("isDownloaded", it["isDownloaded"]!!) } })))
         },
     )
 
     /**
-     * One change: the worker stops first when [stop] is set or it downloads one of [cancel], so no file is
-     * half written when its rows go. It starts again after, when the queue runs.
+     * One change: every download stops first when [stop] is set, and else those of [cancel], so no file is
+     * half written when its rows go. The free places fill again after, when the queue runs, also when [block] fails.
      */
     private suspend fun change(cancel: List<Long> = emptyList(), stop: Boolean = false, block: suspend () -> Unit): JsonObject {
-        ops.withLock {
-            if (stop || current in cancel) worker?.cancelAndJoin()
-            block()
-            if (running && !moving && worker?.isActive != true) worker = scope.launch { loop() }
+        try {
+            ops.withLock {
+                try {
+                    cancel(active.values.filter { stop || it.id in cancel })
+                    block()
+                } finally {
+                    // A cancelled caller too. fill() waits for no download, so holding [ops] here cannot deadlock.
+                    withContext(NonCancellable) { fill() }
+                }
+            }
+        } finally {
+            withContext(NonCancellable) { publish() }
         }
-        publish()
         return statusJson()
     }
+
+    /** Under [ops]. A cancelled chapter is still QUEUED, unless its row goes too. */
+    private suspend fun cancel(runs: List<Running>) {
+        runs.forEach { it.job.cancel() }
+        runs.forEach { it.job.join(); active.remove(it.id) }
+    }
+
+    /**
+     * Mihon's `DownloadManager.startDownloadNow` puts [id] first and starts the queue. A source downloads one chapter at a time, so
+     * the one its source is on goes back in line, and so does the last one of the queue when no place is free.
+     */
+    private suspend fun makeRoom(id: Long) {
+        if (active.containsKey(id) || moving) return
+        val (source, limit, order) = db.run { c ->
+            Triple(
+                c.query("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?", id) { it.getLong(1) }.single(),
+                sourceLimit(c), c.query("SELECT chapter_id FROM download_queue ORDER BY position") { it.getLong(1) },
+            )
+        }
+        cancel(active.values.filter { it.source == source })
+        cancel(order.mapNotNull { active[it] }.drop(limit - 1))
+    }
+
+    private fun sourceLimit(c: Connection) = setting(c, "parallelSourceLimit").content.toInt()
 
     /**
      * The `downloadsPath` setting names [text], a folder other than the current one (#429). It is refused ([Kind.invalid]) unless it
@@ -131,7 +181,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
             moving = true
             val wasRunning = running
             running = false
-            worker?.cancelAndJoin()
+            cancel(active.values.toList())
             moveStarted = System.currentTimeMillis()
             move = moveStatus("moving", 0, 0, from, to)
             scope.launch { moveFiles(from, to, text, wasRunning) }
@@ -200,7 +250,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
                 ops.withLock {
                     moving = false
                     if (wasRunning || running) running = true
-                    if (running && worker?.isActive != true) worker = scope.launch { loop() }
+                    fill()
                 }
                 publish()
             }
@@ -251,11 +301,13 @@ class Downloads(private val db: Database, private val browse: Browse, private va
         }
     }
 
+    /** Takes [ids] out of the queue and off the disk; a refusal changes neither. */
     private suspend fun delete(ids: List<Long>) {
         // A copy already made in the new folder would stay behind.
         if (moving) throw ApiError(Kind.invalid, "The downloads are moving. Delete them when it ends.")
         val files = db.run { c ->
             c.transaction {
+                c.update("DELETE FROM download_queue WHERE ${among("chapter_id")}", idList(ids))
                 val rels = c.query("SELECT download_path FROM chapter WHERE ${among("id")} AND download_path IS NOT NULL", idList(ids)) { it.getString(1) }
                 c.update("UPDATE chapter SET download_path = NULL WHERE ${among("id")}", idList(ids))
                 rels
@@ -265,38 +317,54 @@ class Downloads(private val db: Database, private val browse: Browse, private va
     }
 
     /**
-     * Downloads the first QUEUED chapter until none is left; then the downloader stops. The pick and the stop
-     * happen under [ops], so an enqueue either lands before the pick or finds no worker and starts one.
+     * Under [ops]: starts the first QUEUED chapter of each source that has none downloading, in queue order, while fewer than
+     * `parallelSourceLimit` download. Mihon's `Downloader.launchDownloaderJob` picks its sources so (Downloader.kt:229-239 at
+     * v0.21.3); it also starts a source's next chapter while the last pages of the one before are on their way, which core does not.
+     * With nothing left to start and nothing downloading the queue stops.
      */
-    private suspend fun loop() {
-        while (true) {
-            val next = ops.withLock {
-                val id = if (!running) null else db.run { c ->
-                    c.query("SELECT chapter_id FROM download_queue WHERE state = 'QUEUED' ORDER BY position LIMIT 1") { it.getLong(1) }.firstOrNull()
-                }
-                current = id
-                progress = 0.0
-                if (id == null) {
-                    running = false
-                    worker = null
-                }
-                id
-            } ?: break
-            publish()
-            try {
-                download(next)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val error = e as? ApiError ?: ApiError(Kind.source, e.message ?: e.javaClass.simpleName)
-                db.run { c ->
-                    c.update("UPDATE download_queue SET state = 'ERROR', tries = tries + 1, error_kind = ?, error_message = ? WHERE chapter_id = ?", error.kind.name, error.message, next)
-                }
-            } finally {
-                current = null
-            }
+    private suspend fun fill() {
+        active.values.removeIf { it.job.isCompleted }
+        if (!running || moving) return
+        val (limit, queued) = db.run { c ->
+            sourceLimit(c) to c.query(
+                """SELECT q.chapter_id, m.source_id FROM download_queue q JOIN chapter ch ON ch.id = q.chapter_id JOIN manga m ON m.id = ch.manga_id
+                   WHERE q.state = 'QUEUED' ORDER BY q.position""",
+            ) { Running(it.getLong(1), it.getLong(2)) }
         }
-        publish()
+        for (next in queued) {
+            if (active.size >= limit) break
+            if (active.values.none { it.source == next.source }) start(next)
+        }
+        if (active.isEmpty()) running = false
+    }
+
+    private fun start(run: Running) {
+        run.job = scope.launch(start = CoroutineStart.LAZY) {
+            var saved = true
+            try {
+                download(run)
+            } catch (e: Throwable) {
+                // Only a cancel of this download leaves the chapter QUEUED; a source may throw a CancellationException, or an Error, of its own.
+                currentCoroutineContext().ensureActive()
+                val error = e as? ApiError ?: ApiError(Kind.source, e.message ?: e.javaClass.simpleName)
+                try {
+                    db.run { c ->
+                        c.update("UPDATE download_queue SET state = 'ERROR', tries = tries + 1, error_kind = ?, error_message = ? WHERE chapter_id = ?", error.kind.name, error.message, run.id)
+                    }
+                } catch (refused: CancellationException) {
+                    throw refused
+                } catch (refused: Throwable) {
+                    System.err.println("miharchy-core: cannot save why chapter ${run.id} failed (${error.message}): ${refused.message}")
+                    saved = false
+                }
+            }
+            // Not NonCancellable: [cancel] holds [ops] while it waits for this job. A chapter whose failure is not saved is still QUEUED, so
+            // the queue stops rather than try it again at once.
+            ops.withLock { active.remove(run.id); if (saved) fill() else running = false }
+            publish()
+        }
+        active[run.id] = run
+        run.job.start()
     }
 
     /** The folder to write in; a folder the user set must be there already. */
@@ -306,28 +374,43 @@ class Downloads(private val db: Database, private val browse: Browse, private va
         return dir
     }
 
-    private suspend fun download(id: Long) {
+    private suspend fun download(run: Running) {
+        val id = run.id
         val (source, rel) = target(id)
         val file = inside(writable(), rel)
         val part = file.resolveSibling(file.name + ".part")
         val list = browse.pageList(id)
         if (list.isEmpty()) throw ApiError(Kind.source, "Chapter does not have any pages to download")
+        val limit = db.run { c -> setting(c, "parallelPageLimit").content.toInt() }
+        // Pages fetched and not written yet.
+        val waiting = ConcurrentLinkedQueue<File>()
         try {
             withContext(Dispatchers.IO) { Files.createDirectories(file.parent) }
             ZipOutputStream(Files.newOutputStream(part)).use { zip ->
                 // Images are compressed already.
                 zip.setLevel(0)
-                for (i in list.indices) {
-                    val image = browse.fetchPage(id, i)
-                    // An error page is not a page, as for covers.
-                    if (!image.contentType.startsWith("image/")) throw ApiError(Kind.source, "Page ${i + 1} of $source is not an image.")
-                    withContext(Dispatchers.IO) {
-                        zip.putNextEntry(ZipEntry("%03d.%s".format(i + 1, image.contentType.removePrefix("image/").replace("jpeg", "jpg"))))
-                        zip.write(image.bytes)
-                        zip.closeEntry()
+                coroutineScope {
+                    // The next [limit] pages, on their way or waiting for the ones before them: they are written in page order.
+                    val ahead = ArrayDeque<Deferred<File>>()
+                    for (i in list.indices) {
+                        while (ahead.size < limit && i + ahead.size < list.size) {
+                            val index = i + ahead.size
+                            ahead.add(async { browse.pageFile(id, index).also(waiting::add) })
+                        }
+                        val page = ahead.removeFirst().await()
+                        withContext(Dispatchers.IO) {
+                            val type = page.inputStream().use { sniff(it.readNBytes(12)) }
+                            // An error page is not a page, as for covers.
+                            if (!type.startsWith("image/")) throw ApiError(Kind.source, "Page ${i + 1} of $source is not an image.")
+                            zip.putNextEntry(ZipEntry("%03d.%s".format(i + 1, type.removePrefix("image/").replace("jpeg", "jpg"))))
+                            Files.copy(page.toPath(), zip)
+                            zip.closeEntry()
+                            page.delete()
+                        }
+                        waiting.remove(page)
+                        run.progress = (i + 1).toDouble() / list.size
+                        publish()
                     }
-                    progress = (i + 1).toDouble() / list.size
-                    publish()
                 }
             }
             // The move and its row go together: a cancel here would leave a file no row points to.
@@ -346,6 +429,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
         } finally {
             // Blocking on purpose: a withContext in a cancelled coroutine throws before it runs.
             Files.deleteIfExists(part)
+            waiting.forEach { it.delete() }
         }
     }
 
@@ -383,8 +467,12 @@ class Downloads(private val db: Database, private val browse: Browse, private va
             val source = sources[sourceId] ?: throw ApiError(Kind.notFound, "Source not installed")
             val chapter = chapterDirName(name!!, scanlator)
             val dir = "${validName(source)}/${validName(title!!)}"
-            val taken = c.query("SELECT 1 FROM chapter WHERE download_path = ? AND id != ?", "$dir/$chapter.cbz", id) { 1 }.isNotEmpty()
-            source to "$dir/${if (taken) chapter + "_" + md5(url!!).take(6) else chapter}.cbz"
+            // Taken by a file, or by a chapter downloading now: two sources can share a name.
+            val taken = c.query("SELECT 1 FROM chapter WHERE download_path = ? AND id != ?", "$dir/$chapter.cbz", id) { 1 }.isNotEmpty() ||
+                active.values.any { it.id != id && it.rel == "$dir/$chapter.cbz" }
+            val rel = "$dir/${if (taken) chapter + "_" + md5(url!!).take(6) else chapter}.cbz"
+            active[id]?.rel = rel
+            source to rel
         }
     }
 
@@ -393,8 +481,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
     }
 
     private suspend fun statusJson(): JsonObject {
-        val sources = extensions.sources().map { it["id"]!!.jsonPrimitive.content }.toSet()
-        val now = current
+        val sources = extensions.sources().associate { it["id"]!!.jsonPrimitive.content to it["displayName"]!! }
         val queue = db.run { c ->
             c.query(
                 """SELECT q.chapter_id, q.state, q.tries, q.error_kind, q.error_message, ch.remote_name, ch.manga_id, ch.remote_chapter_number,
@@ -402,9 +489,10 @@ class Downloads(private val db: Database, private val browse: Browse, private va
                    FROM download_queue q JOIN chapter ch ON ch.id = q.chapter_id JOIN manga m ON m.id = ch.manga_id ORDER BY q.position""",
             ) { r ->
                 val id = r.getLong(1)
+                val now = active[id]
                 buildJsonObject {
-                    put("state", if (id == now) "DOWNLOADING" else r.getString(2))
-                    put("progress", if (id == now) progress else 0.0)
+                    put("state", if (now != null) "DOWNLOADING" else r.getString(2))
+                    put("progress", now?.progress ?: 0.0)
                     put("tries", r.getInt(3))
                     put("error", r.getString(4)?.let { kind -> buildJsonObject { put("kind", kind); put("message", r.getString(5)) } } ?: JsonNull)
                     put("chapter", buildJsonObject {
@@ -413,7 +501,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
                     val source = r.getLong(11).toString()
                     put("manga", buildJsonObject {
                         put("id", r.getLong(7)); put("title", r.getString(10))
-                        put("source", if (source in sources) buildJsonObject { put("id", source) } else JsonNull)
+                        put("source", sources[source]?.let { name -> buildJsonObject { put("id", source); put("name", name) } } ?: JsonNull)
                     })
                 }
             }

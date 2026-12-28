@@ -611,6 +611,7 @@ test("the download queue opens from the palette or D on the Library and a manga;
   assert.equal(C.dispatch(q, text("j")), "downloads.down");
   assert.equal(C.dispatch(q, text("k")), "downloads.up");
   assert.equal(C.dispatch(q, text("x")), "downloads.dequeue");
+  assert.deepEqual(["T", "B", "C", "s"].map((t) => C.dispatch(q, text(t))), ["downloads.mangaTop", "downloads.mangaBottom", "downloads.dequeueManga", "downloads.startNow"]);
   assert.equal(C.dispatch(q, C.keyEvent(C.KEY.Space, " ", 0)), "downloads.toggle");
   assert.equal(C.dispatch(q, key(C.KEY.Escape)), "downloads.close");
   assert.equal(C.dispatch(q, text("D")), "downloads.close");

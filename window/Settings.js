@@ -44,6 +44,13 @@ function channelSteps() {
   return ["0", "32", "64", "96", "128", "160", "192", "224", "255"].map(function(v) { return { value: v, label: v } })
 }
 
+// 1 to most.
+function counts(most) {
+  var out = []
+  for (var i = 1; i <= most; i++) out.push({ value: i, label: String(i) })
+  return out
+}
+
 var UNSORTED = [
   // Mihon's More screen toggles, also in the palette. The status bar and
   // the reader show them while on (modes()).
@@ -260,6 +267,9 @@ var UNSORTED = [
   // a folder of images or a .cbz per chapter. The server refuses a folder
   // that does not exist; empty means its root's local.
   { key: "localSourcePath", label: "Local manga folder", type: "text", default: "", store: "server", pattern: /^(\/.*)?$/, hint: "Enter an absolute path, or nothing for the server's own folder.", blank: "server default" },
+  // Mihon's parallel downloads: a source downloads one chapter at a time.
+  { key: "parallelSourceLimit", label: "Sources downloading at once", type: "choice", default: 5, store: "server", options: counts(10) },
+  { key: "parallelPageLimit", label: "Pages downloading at once per chapter", type: "choice", default: 5, store: "server", options: counts(15) },
   // Mihon's auto-download group, all server settings: a library update or
   // a manga's refresh queues the new chapters (core's AutoDownload.kt). d in Categories includes or excludes a
   // category. Mihon's "Skip downloading duplicate read chapters" is closest
@@ -361,7 +371,7 @@ var SECTIONS = [
   { title: "Reader display", keys: ["readerTheme", "readerDim", "tintColor", "tintMode", "tintAlpha", "tintRed", "tintGreen", "tintBlue", "grayscale", "invertColors", "vibrance", "sharpen", "smartBackground", "autoLevels", "tapZonesPaged", "tapInvertPaged", "tapZonesWebtoon", "tapInvertWebtoon"] },
   { title: "Library & updates", keys: ["defaultCategory", "libraryCheck", "globalUpdateInterval", "excludeUnreadChapters", "excludeNotStarted", "excludeCompleted", "excludeOutsideReleasePeriod", "updateMangas", "refreshTracksOnUpdate"] },
   { title: "Notifications", keys: ["notifyNewChapters", "notifyExtensionUpdates", "notifyBackupFailed", "notifyUpdateFailures", "hideNotificationContent"] },
-  { title: "Downloads & folders", keys: ["downloadsPath", "localSourcePath", "pageFolder", "autoDownloadNewChapters", "excludeEntryWithUnreadChapters", "autoDownloadIgnoreReUploads", "downloadAhead", "deleteAfterMarkRead", "deleteAfterRead", "deleteBookmarked"] },
+  { title: "Downloads & folders", keys: ["downloadsPath", "localSourcePath", "pageFolder", "parallelSourceLimit", "parallelPageLimit", "autoDownloadNewChapters", "excludeEntryWithUnreadChapters", "autoDownloadIgnoreReUploads", "downloadAhead", "deleteAfterMarkRead", "deleteAfterRead", "deleteBookmarked"] },
   { title: "Sync & backups", keys: ["syncFolder", "autoSync", "syncHealth", "backupPath", "backupInterval", "backupTime", "backupTTL", "autoBackupIncludeCategories", "autoBackupIncludeChapters", "autoBackupIncludeTracking", "autoBackupIncludeHistory", "createBackup"] }
 ]
 // Shown after the Storage and Data blocks (SettingsView.qml), above the

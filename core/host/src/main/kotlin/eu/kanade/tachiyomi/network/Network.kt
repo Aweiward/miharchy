@@ -56,6 +56,8 @@ class NetworkHelper(context: Context) {
 
     // keiyoushi's shared code looks for these three interceptors by name and adds its own gzip and brotli handling.
     val client: OkHttpClient = OkHttpClient.Builder()
+        // OkHttp's 5 would cap the parallelPageLimit setting, which goes to 15, on a source with one image host.
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 15 })
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(2, TimeUnit.MINUTES)
