@@ -70,3 +70,4 @@ ts	label	rev	code	bench	verdict	failures
 2026-12-27T03:06:06Z	lib-base	64542e7	1b9eaaea8b85	0897ad69c108	pass	0 failed
 2026-12-27T05:16:50Z	lib-final	ed39dfc	34e7c22dd038	5c08b3405d5f	pass	0 failed
 2026-12-28T03:53:13Z	night-shift-downloads	b6105c6	da8c8626aeb9	5c08b3405d5f	pass	0 failed; reran paged-ltr-2000w
+2026-12-29T03:45:09Z	night-shift-read-duration	e55c7ca	e4a90e3b74bb	5c08b3405d5f	pass	0 failed

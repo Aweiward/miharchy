@@ -14,6 +14,8 @@ Rectangle {
   property var config: null
   property string configPath: ""
   property bool open: false
+  // Calls back once what the stats count is stored (ReaderView.settled).
+  property var settle: function(done) { done() }
 
   // "loading" | "ok" | a failed connection state.
   property string phase: "loading"
@@ -60,16 +62,20 @@ Rectangle {
       return
     }
     phase = "loading"
-    Session.send(config, Stats.PAYLOAD, function(reply) {
+    var cfg = config
+    settle(function() {
       if (s !== view.seq) return
-      if (reply.state !== "ok") {
-        view.message = reply.message || ""
-        view.phase = reply.state
-        return
-      }
-      view.rows = Stats.rows(reply.data)
-      view.line = Stats.line(reply.data)
-      view.phase = "ok"
+      Session.send(cfg, Stats.PAYLOAD, function(reply) {
+        if (s !== view.seq) return
+        if (reply.state !== "ok") {
+          view.message = reply.message || ""
+          view.phase = reply.state
+          return
+        }
+        view.rows = Stats.rows(reply.data)
+        view.line = Stats.line(reply.data)
+        view.phase = "ok"
+      })
     })
   }
 

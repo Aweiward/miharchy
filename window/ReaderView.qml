@@ -453,6 +453,7 @@ Rectangle {
     hudEvent({ type: "close" })
     autoSpeed = 0
     saveTimer.stop()
+    readTimer = Reader.TIMER
     pagesSeq++
     reader = null
     layoutStrip()
@@ -612,6 +613,8 @@ Rectangle {
   // default chapter choices; the manga's own sort and filters follow.
   // peek: a peek opened it, so Catch-up counts.
   function start(manga, chapters, chapterId, setting, peek) {
+    // A late reply can open a chapter over the one open: that one saves first.
+    if (open) stopReading()
     var table = Chapters.PREFS.concat(Chapters.SCANLATOR_PREFS)
     var defaults = Prefs.defaults(table)
     source = { chapters: chapters, prefs: defaults }
@@ -638,6 +641,7 @@ Rectangle {
     upNext = undefined
     var own = Reader.MODES.indexOf(manga.readingMode) !== -1 ? manga.readingMode : ""
     reader = Reader.open(manga.id, Chapters.readingOrder(chapters, defaults, chapterId, skip), chapterId, Reader.mode(manga, setting), values.incognito, manga.title, peek, own, Reader.mode({ longStrip: manga.longStrip }, setting))
+    timeReading()
     pageSizes = {}
     scans = {}
     aheadFor = -1
@@ -684,7 +688,7 @@ Rectangle {
     note = ""
     hudEvent({ type: "close" })
     autoSpeed = 0
-    save()
+    stopReading()
     leave()
     forgetPrivate()
     pagesSeq++
@@ -717,6 +721,7 @@ Rectangle {
     reader = Reader.reduce(reader, { type: "pages", reply: reply, config: cfg, now: Date.now() })
     layoutStrip()
     save()
+    timeReading()
     downloadAhead()
   }
 
@@ -784,16 +789,58 @@ Rectangle {
     if (payload) send(payload, function() {})
   }
 
+  // The reading time (Reader.timer). Mihon's timer runs from onResume to
+  // onPause; here a window that loses the focus pauses, the one sign of a
+  // hidden peek or a locked screen a window gets. So does an overlay over
+  // the reader (covered), and a chapter counts only once its pages are in,
+  // unlike Mihon, whose timer covers the load. readClock leaves out the
+  // time the computer sleeps.
+  property var readTimer: Reader.TIMER
+  property bool covered: false
+  readonly property bool watched: Window.active && !covered
+  onWatchedChanged: {
+    if (!open || exit.quitting) return
+    if (watched) timeReading()
+    else stopReading()
+  }
+  ElapsedTimer { id: readClock }
+
+  // Counts from now, for the chapter open. Incognito counts nothing.
+  function timeReading() {
+    readTimer = Reader.timer(readTimer, watched && reader.state === "ok" && !reader.incognito ? { type: "run", now: readClock.elapsedMs() } : { type: "stop" })
+  }
+
+  // done() once no save is on its way, so Statistics counts what was just
+  // read: core takes requests in no set order.
+  property int saves: 0
+  property var afterSaves: []
+  function settled(done) {
+    if (saves === 0) done()
+    else afterSaves.push(done)
+  }
+
+  function stopReading() {
+    save()
+    readTimer = Reader.timer(readTimer, { type: "stop" })
+  }
+
   function save() {
     saveTimer.stop()
-    var payload = Reader.savePayload(reader)
+    var now = readClock.elapsedMs()
+    var payload = Reader.savePayload(reader, readTimer, now)
     if (!payload) return
     var id = Reader.chapterId(reader)
+    var ms = payload.body.readDurationDelta || 0
+    var cfg = config
     var push = values.trackAfterReading ? Reader.trackPayload(reader) : null
+    readTimer = Reader.timer(readTimer, { type: "sent", chapterId: id, now: now })
     reader = Reader.reduce(reader, { type: "saving" })
     exitStep("write")
+    saves++
     send(payload, function(reply) {
-      if (reply.state !== "ok" && view.reader) view.reader = Reader.reduce(view.reader, { type: "save-failed", chapterId: id })
+      if (--view.saves === 0) view.afterSaves.splice(0).forEach(function(done) { done() })
+      if (reply.kind && cfg === view.config) view.readTimer = Reader.timer(view.readTimer, { type: "refused", chapterId: id, ms: ms })
+      if (reply.state !== "ok" && view.reader) view.reader = Reader.reduce(view.reader, { type: "save-failed", chapterId: id, body: payload.body })
       // The push waits for the save: the server reads the chapters it marked.
       if (reply.state === "ok" && push) {
         view.exitStep("write")
@@ -832,7 +879,7 @@ Rectangle {
   function quit() {
     if (exit.quitting) return
     if (open) {
-      save()
+      stopReading()
       leave()
       forgetPrivate()
     }
@@ -880,6 +927,7 @@ Rectangle {
     save()
     leave()
     reader = next
+    timeReading()
     layoutStrip()
     loadPages()
   }

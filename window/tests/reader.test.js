@@ -41,6 +41,7 @@ test("opening a chapter asks for its pages, which load from the server", () => {
   assert.equal(R.chapterName(r), "Ch. 2");
   assert.equal(r.chapters[r.index].url, "https://example.org/c/2", "o and y in the reader act on this link");
   assert.deepEqual(R.pagesPayload(r).body, { id: 12 });
+  assert.equal(R.savePayload(r, R.timer(R.TIMER, { type: "run", now: 0 }), 5000), null, "nor the time of a chapter that never showed");
   assert.equal(R.savePayload(r), null, "nothing saves before the pages are fetched: the server clamps to pageCount");
   const l = loaded(12, 3);
   assert.equal(l.state, "ok");
@@ -88,6 +89,75 @@ test("a failed save goes out again; a stale failure from another chapter does no
   const r = R.reduce(loaded(12, 3), { type: "saving" });
   assert.notEqual(R.savePayload(R.reduce(r, { type: "save-failed", chapterId: 12 })), null);
   assert.equal(R.savePayload(R.reduce(r, { type: "save-failed", chapterId: 11 })), null);
+});
+
+// ReaderView's save(): the payload goes out, and the timer marks it sent.
+function send(t, r, now) {
+  const payload = R.savePayload(r, t, now);
+  return { ms: payload ? payload.body.readDurationDelta : 0, body: payload && payload.body, t: payload ? R.timer(t, { type: "sent", chapterId: R.chapterId(r), now }) : t };
+}
+
+test("the reading time goes out with the save, each slice once", () => {
+  let t = R.timer(R.TIMER, { type: "run", now: 1000 });
+  let r = loaded(12, 5);
+  let s = send(t, r, 4000);
+  assert.deepEqual(s.body, { ids: [12], lastPageRead: 0, readDurationDelta: 3000 });
+  r = R.reduce(r, { type: "saving" });
+  assert.equal(send(s.t, r, 4000).body, null, "nothing new to send");
+  s = send(s.t, r, 6500);
+  assert.deepEqual(s.body, { ids: [12], readDurationDelta: 2500 }, "the page did not change, so read_at stays");
+  s = send(s.t, turn(r, 1), 7000);
+  assert.deepEqual(s.body, { ids: [12], lastPageRead: 1, readDurationDelta: 500 });
+});
+
+test("a stopped timer adds nothing, and running again counts from then on", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  let t = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 2000).t;
+  t = R.timer(t, { type: "stop" });
+  assert.equal(send(t, r, 90000).body, null);
+  t = R.timer(t, { type: "run", now: 90000 });
+  assert.equal(send(t, r, 91000).ms, 1000);
+  assert.equal(R.readMs(t, 12, 80000), 0, "never negative");
+});
+
+test("a chapter change flushes the chapter left, and the next one starts at 0", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  let s = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 5000);
+  assert.deepEqual(s.body, { ids: [12], readDurationDelta: 5000 });
+  const next = R.reduce(R.reduce(r, { type: "chapter", delta: 1 }), { type: "pages", reply: pages(13, 3), config });
+  const t = R.timer(s.t, { type: "run", now: 5000 });
+  assert.deepEqual(send(t, next, 5200).body, { ids: [13], lastPageRead: 0, readDurationDelta: 200 });
+});
+
+test("a refused save that held no time owes none", () => {
+  // A page-only save: sent, then refused.
+  const sent = R.timer(R.TIMER, { type: "sent", chapterId: 12, now: 0 });
+  assert.deepEqual(sent.owed, {});
+  assert.deepEqual(R.timer(sent, { type: "refused", chapterId: 12, ms: 0 }).owed, {});
+});
+
+test("a time-only save that fails does not save the page again, which would move read_at", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  const s = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 5000);
+  const after = R.reduce(r, { type: "save-failed", chapterId: 12, body: s.body });
+  assert.equal(R.savePayload(after), null);
+  assert.notEqual(R.savePayload(R.reduce(r, { type: "save-failed", chapterId: 12, body: { ids: [12], lastPageRead: 0 } })), null);
+});
+
+test("a reader whose chapter list is empty saves nothing and does not throw", () => {
+  const r = R.open(5, [], 12, "paged-rtl");
+  assert.equal(R.savePayload(r, R.timer(R.TIMER, { type: "run", now: 0 }), 5000), null);
+});
+
+test("a refused save keeps its time for that chapter's next save only", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  const s = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 5000);
+  let t = R.timer(s.t, { type: "refused", chapterId: 12, ms: s.ms });
+  assert.equal(R.readMs(t, 13, 5000), 0);
+  assert.equal(R.readMs(R.timer(t, { type: "stop" }), 12, 9000), 5000, "it outlives the reader");
+  const again = send(t, r, 6000);
+  assert.equal(again.body.readDurationDelta, 6000);
+  assert.equal(R.readMs(again.t, 12, 6000), 0, "and goes out once");
 });
 
 test("past the last page the next chapter opens where it was left", () => {
@@ -547,6 +617,7 @@ test("in incognito the reader saves no read state, pushes no track and deletes n
   const read = turn(turn(R.reduce(open, { type: "pages", reply: pages(13, 3), config }), 1), 1);
   assert.equal(read.read, true, "the chapter still reads to its end");
   assert.equal(R.savePayload(read), null, "no lastPageRead or isRead, so no history entry");
+  assert.equal(R.savePayload(read, R.timer(R.TIMER, { type: "run", now: 0 }), 5000), null, "and no reading time");
   assert.equal(R.trackPayload(read), null);
   assert.equal(R.deleteTarget(read, 0), null);
   assert.equal(R.reduce(read, { type: "chapter", delta: -1 }).incognito, true, "the mode holds for the reader's whole session");

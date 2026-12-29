@@ -561,7 +561,7 @@ function spread(r, layout, fitMode, view, zoom) {
 //   "goto"         { page } in the chapter, clamped; NaN goes nowhere
 //   "mode"         the next reading mode; { own } picks one, "" for Default
 //   "saving"       savePayload() went out
-//   "save-failed"  { chapterId }
+//   "save-failed"  { chapterId, body } the payload's body
 //   "bookmarked"   { chapterId, bookmarked } the server stored it
 //   "retry"        fetch the pages again after a failure
 //   "chapters"     { chapters } newest first: the list again, once the
@@ -624,6 +624,8 @@ function reduce(r, event) {
     case "saving":
       return copy(r, { saved: { page: r.page, read: r.read } })
     case "save-failed":
+      // A save of only the reading time leaves the page saved.
+      if (event.body && event.body.lastPageRead === undefined) return r
       return event.chapterId === chapterId(r) ? copy(r, { saved: null }) : r
     case "chapters":
       var l = relist(event.chapters, chapterId(r))
@@ -652,15 +654,57 @@ function restoreTap(r, snap) {
 
 // The read state to save, or null before the pages load (the server clamps
 // lastPageRead to a page count it only knows then) or when nothing changed.
-// isRead only ever turns on.
-function savePayload(r) {
+// isRead only ever turns on. t, now: the reading timer; its time not sent
+// yet goes out too, alone when nothing else changed.
+function savePayload(r, t, now) {
   if (r.state !== "ok" || r.incognito) return null
-  if (r.saved && r.saved.page === r.page && r.saved.read === r.read) return null
-  var patch = { lastPageRead: r.page }
-  if (r.read) patch.isRead = true
+  var patch = {}
   // Setting lastPageRead also stamps lastReadAt, which is what puts the
   // chapter in the history; isRead alone does not.
+  if (!r.saved || r.saved.page !== r.page || r.saved.read !== r.read) {
+    patch.lastPageRead = r.page
+    if (r.read) patch.isRead = true
+  }
+  var ms = t ? readMs(t, chapterId(r), now) : 0
+  if (ms > 0) patch.readDurationDelta = ms
+  if (!Object.keys(patch).length) return null
   return { route: "chapter.update", body: copy(patch, { ids: [chapterId(r)] }) }
+}
+
+// How long the chapter open has been read (#457), Mihon's
+// chapterReadStartTime (ReaderViewModel.restartReadTimer, updateHistory).
+// since: when the time not sent yet began, null while stopped. owed: ms by
+// chapter id that core refused, for that chapter's next save. now: ms from
+// any one clock.
+//   "run"      { now } counting starts here; save what ran before first
+//   "stop"     what was not sent is dropped
+//   "sent"     { chapterId, now } readMs() went out
+//   "refused"  { chapterId, ms } core answered with an error: nothing was
+//              stored. A save with no answer may have been, so its time is
+//              dropped, never sent twice.
+var TIMER = { since: null, owed: {} }
+
+function timer(t, event) {
+  var owed = {}
+  switch (event.type) {
+    case "run":
+      return copy(t, { since: event.now })
+    case "stop":
+      return copy(t, { since: null })
+    case "sent":
+      owed = copy(t.owed, {})
+      delete owed[event.chapterId]
+      return { since: t.since === null ? null : event.now, owed: owed }
+    case "refused":
+      if (!event.ms) return t
+      owed[event.chapterId] = (t.owed[event.chapterId] || 0) + event.ms
+      return copy(t, { owed: copy(t.owed, owed) })
+  }
+  return t
+}
+
+function readMs(t, chapterId, now) {
+  return (t.since === null ? 0 : Math.max(0, now - t.since)) + (t.owed[chapterId] || 0)
 }
 
 // The tracker push due after savePayload()'s reply: only for the save that
@@ -1085,6 +1129,9 @@ if (typeof module !== "undefined") {
     reduce: reduce,
     restoreTap: restoreTap,
     savePayload: savePayload,
+    TIMER: TIMER,
+    timer: timer,
+    readMs: readMs,
     trackPayload: trackPayload,
     ahead: ahead,
     deleteTarget: deleteTarget,

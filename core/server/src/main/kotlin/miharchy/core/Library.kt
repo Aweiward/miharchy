@@ -240,12 +240,17 @@ class Library(
         }.also { if (fresh.isNotEmpty()) added(fresh.toList()) }
     }
 
-    /** `isRead`, `isBookmarked` and `lastPageRead` for many chapters. Saving a page stamps History, as on Suwayomi. */
+    /**
+     * `isRead`, `isBookmarked` and `lastPageRead` for many chapters. Saving a page stamps History, as on Suwayomi.
+     * `readDurationDelta` (ms, #457) adds to each chapter's reading time; `read_at` stays, unless the chapter had no History yet.
+     */
     private suspend fun updateChapters(input: JsonObject): JsonObject {
         val ids = input.longs("ids")
         val read = input["isRead"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "isRead is true or false.") }
         val bookmark = input["isBookmarked"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "isBookmarked is true or false.") }
         val page = input["lastPageRead"]?.let { (it as? JsonPrimitive)?.intOrNull?.takeIf { n -> n >= 0 } ?: throw ApiError(Kind.invalid, "lastPageRead is a page index.") }
+        val duration = input["readDurationDelta"]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.longOrNull?.takeIf { ms -> ms >= 0 }
+            ?: throw ApiError(Kind.invalid, "readDurationDelta is whole milliseconds, 0 or more.") }
         return db.run { c ->
             c.transaction {
                 val found = c.query("SELECT id FROM chapter WHERE ${among("id")}", idList(ids)) { it.getLong(1) }.toSet()
@@ -258,6 +263,12 @@ class Library(
                     """INSERT INTO history (manga_id, chapter_id, read_at) SELECT manga_id, id, ? FROM chapter WHERE id = ?
                        ON CONFLICT (chapter_id) DO UPDATE SET read_at = excluded.read_at""",
                     ids.map { listOf(now, it) },
+                )
+                // Mihon's history.sq `upsert`: a chapter with no row gets one read now, and a row adds the time up.
+                if (duration != null && duration > 0) c.batch(
+                    """INSERT INTO history (manga_id, chapter_id, read_at, read_duration) SELECT manga_id, id, ?, ? FROM chapter WHERE id = ?
+                       ON CONFLICT (chapter_id) DO UPDATE SET read_duration = read_duration + excluded.read_duration""",
+                    found.map { listOf(now, duration, it) },
                 )
                 buildJsonObject { put("chapters", JsonArray(chapterRows(c, among("ch.id"), idList(ids)))) }
             }

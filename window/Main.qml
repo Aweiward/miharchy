@@ -1527,6 +1527,7 @@ Scope {
         onDeleted: root.reloadDetails()
         onCaughtUpOn: function(mangaId) { root.lookUpNext(mangaId) }
         onNextManga: root.peek(true)
+        covered: syncView.open || restoreView.open || downloadsView.open || readingCard.open || stats.open
       }
 
       // Over the views, the hint bar, and the reader (for page right-click).
@@ -1604,6 +1605,7 @@ Scope {
         config: root.config
         configPath: root.configPath
         onKey: function(event) { root.handleKey(event) }
+        settle: reader.settled
       }
 
       ReadingCard {
