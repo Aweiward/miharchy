@@ -87,6 +87,79 @@ function fontSize(values, key, fallback) {
   return isFinite(n) && n > 0 ? n : fallback
 }
 
+// colors.toml text -> { color2, color3 }, only the slots the theme sets.
+function parseAnsi(raw) {
+  var out = {}
+  var lines = String(raw || "").split("\n")
+  for (var i = 0; i < lines.length; i++) {
+    var m = lines[i].match(/^\s*(color[23])\s*=\s*["']?(#[0-9A-Fa-f]{6})/)
+    if (m) out[m[1]] = m[2]
+  }
+  return out
+}
+
+// WCAG contrast of two "#rrggbb" colors, 1 to 21.
+function contrast(a, b) {
+  function luminance(hex) {
+    var c = [1, 3, 5].map(function(i) {
+      var v = parseInt(hex.substr(i, 2), 16) / 255
+      return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+    })
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+  }
+  var x = luminance(a), y = luminance(b)
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
+}
+
+// Moves `color` toward `foreground` until it has `ratio` against `on`, all
+// "#rrggbb". A foreground that falls short of the ratio is the answer.
+function lift(color, on, ratio, foreground) {
+  for (var step = 0; step < 100; step++) {
+    var mixed = "#"
+    for (var i = 1; i < 7; i += 2) {
+      var from = parseInt(color.substr(i, 2), 16)
+      var to = parseInt(foreground.substr(i, 2), 16)
+      var v = Math.round(from + (to - from) * step / 100).toString(16)
+      mixed += v.length < 2 ? "0" + v : v
+    }
+    if (contrast(mixed, on) >= ratio) return mixed
+  }
+  return foreground
+}
+
+// Every color role, from source = { palette, shell }. Each takes the color the
+// window shows today; a role nothing draws yet takes the nearest one.
+function roles(source) {
+  var p = source.palette
+  function menu(key, fallbackRole, alpha) {
+    return surface(source.shell, p, "menu." + key, "menu." + key + "-alpha", fallbackRole, alpha)
+  }
+  var border = menu("border", "foreground", 0.2)
+  return {
+    canvas: p.background,
+    rail: p.background,
+    surface: p.background,
+    elevated: menu("background", "background", 1),
+    activeFill: menu("selected-background", "foreground", 0.08),
+    scrim: menu("scrim", "background", 0.5),
+    borderSubtle: border,
+    borderStrong: border,
+    textPrimary: p.foreground,
+    textSecondary: p.muted,
+    textMuted: p.muted,
+    accent: p.accent,
+    accentFill: p.accent,
+    accentFillHover: p.accent,
+    accentFillPressed: p.accent,
+    accentWash: surface({}, p, "", null, "accent", 0.16),
+    accentText: p.accent,
+    accentOn: p.background,
+    download: p.foreground,
+    bookmark: p.accent,
+    urgent: p.urgent
+  }
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     DEFAULT_PALETTE: DEFAULT_PALETTE,
@@ -95,6 +168,9 @@ if (typeof module !== "undefined") {
     mergeShell: mergeShell,
     flatColor: flatColor,
     surface: surface,
-    fontSize: fontSize
+    fontSize: fontSize,
+    parseAnsi: parseAnsi,
+    lift: lift,
+    roles: roles
   }
 }

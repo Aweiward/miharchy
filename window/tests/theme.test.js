@@ -65,3 +65,28 @@ test("fontSize reads [font] keys with a fallback", () => {
   assert.equal(T.fontSize(v, "base-size", 12), 14);
   assert.equal(T.fontSize(v, "display", 24), 24);
 });
+
+test("roles gives every role the color the window shows today", () => {
+  const roles = T.roles({ palette: T.parseColors(COLORS), shell: T.parseShell(SHELL) });
+  const [bg, fg, accent, muted, border] = ["#302270", "#86f3f5", "#898efa", "#aa8acf", "#3386f3f5"];
+  assert.deepEqual(roles, {
+    canvas: bg, rail: bg, surface: bg, elevated: "#d624196a", activeFill: "#1475c4f4", scrim: "#80302270",
+    borderSubtle: border, borderStrong: border,
+    textPrimary: fg, textSecondary: muted, textMuted: muted,
+    accent, accentFill: accent, accentFillHover: accent, accentFillPressed: accent, accentWash: "#29898efa",
+    accentText: accent, accentOn: bg,
+    download: fg, bookmark: accent, urgent: "#ff50cf"
+  });
+});
+
+test("lift moves a color toward foreground until it reaches the ratio", () => {
+  assert.equal(T.lift("#ffffff", "#000000", 4.5, "#ff0000"), "#ffffff", "already enough");
+  const lifted = T.lift("#333333", "#000000", 4.5, "#ffffff");
+  assert.equal(lifted, "#767676");
+  assert.equal(T.lift("#333333", "#000000", 4.5, "#444444"), "#444444", "out of reach stops at foreground");
+});
+
+test("parseAnsi reads color2 and color3", () => {
+  assert.deepEqual(T.parseAnsi(`color2 = "#2fb380"\ncolor3 = '#F0B44C'\ncolor4 = "#444444"`), { color2: "#2fb380", color3: "#F0B44C" });
+  assert.deepEqual(T.parseAnsi(COLORS), {});
+});
