@@ -38,6 +38,8 @@ Clickable {
     Text {
       textFormat: Text.PlainText
       anchors.verticalCenter: parent.verticalCenter
+      width: Math.min(implicitWidth, chip.theme.px(140))
+      elide: Text.ElideRight
       text: chip.text
       color: chip.ink
       font.family: chip.theme.fontFamily

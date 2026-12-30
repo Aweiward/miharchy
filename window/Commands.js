@@ -680,6 +680,11 @@ function enter() {
   return { key: KEY.Return, text: "\r", modifiers: 0 }
 }
 
+// The Esc key, for a Cancel button beside a text field.
+function escape() {
+  return { key: KEY.Escape, text: "\u001b", modifiers: 0 }
+}
+
 var HINT_KEYS = { enter: [KEY.Return, "\r"], esc: [KEY.Escape, "\u001b"], space: [KEY.Space, " "], tab: [KEY.Tab, "\t"] }
 
 // A hint line split into its parts ("x remove", "enter open"), each with
@@ -741,6 +746,7 @@ if (typeof module !== "undefined") {
     keyEvent: keyEvent,
     dispatch: dispatch,
     enter: enter,
+    escape: escape,
     press: press,
     hintParts: hintParts,
     hintText: hintText,

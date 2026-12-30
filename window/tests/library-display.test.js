@@ -87,3 +87,13 @@ test("ten columns on a very narrow window never give a negative cell height", ()
   const prefs = { libraryColumns: 10, libraryGridStyle: "compact" };
   assert.equal(L.cellHeight(prefs, 14, 50), 14);
 });
+
+test("the category chips that fit show, the current one among them, and More holds the rest", () => {
+  const w = [40, 60, 60, 80];
+  assert.deepEqual(L.foldTabs(w, 0, 258, 6, 50), { shown: [true, true, true, true], more: false });
+  assert.deepEqual(L.foldTabs(w, 0, 257, 6, 50), { shown: [true, true, true, false], more: true });
+  // The last tab is current: it takes the room of those before it.
+  assert.deepEqual(L.foldTabs(w, 3, 257, 6, 50), { shown: [true, true, false, true], more: true });
+  assert.deepEqual(L.foldTabs(w, 3, 100, 6, 50), { shown: [false, false, false, false], more: true });
+  assert.deepEqual(L.foldTabs([], 0, 100, 6, 50), { shown: [], more: false });
+});

@@ -185,11 +185,11 @@ The small list that opens at the pointer on a right click, or from the keyboard 
 _Avoid_: popup, dropdown, long-press menu
 
 **Toolbar**:
-The Library's second row: the category tabs and the summary on the left, and on the right the search, Filter, Random and Sort controls, each a click on the key it names (`/`, `F`, `z`). While manga are selected the **selection bar** takes the controls' place. Under 700 px the controls show their keys only.
+The Library's top row: the category chips on the left, and on the right the search, Filter, Sort, Random, Reload, display and pane controls and a "…" menu. Each control runs the command its tooltip names, as its key does. Chips that do not fit are under "More". While manga are selected the **selection bar** takes its place.
 _Avoid_: header, action bar
 
 **Selection bar**:
-The part of the **toolbar** that replaces its controls while manga are selected. It shows how many are selected and the bulk commands, each labeled with its key; a click runs the key.
+The row that takes the **toolbar**'s place while manga are selected. It shows how many are selected and the bulk commands; a click runs the command's key. While a remove or a downloads delete waits for its confirm, it asks for that instead.
 _Avoid_: action bar
 
 **Docked panel**:

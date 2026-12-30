@@ -6,72 +6,128 @@ import "Library.js" as Library
 // The sort, filter and display panel's rows (Library.rows()), scrolling so
 // the cursor's row shows whole. LibraryView shows one as a popup over the
 // grid, Main.qml one docked in the pane's column; the view owns the rows
-// and the cursor, the host owns the frame around it.
-Flickable {
+// and the cursor.
+Panel {
   id: panel
 
-  required property Theme theme
   property var rows: []
   property int cursor: 0
+  // Tall enough for every row.
+  readonly property real fullHeight: column.implicitHeight + theme.px(48 + 16)
 
-  // A click on a row, and a double click on it (Enter then).
+  // The cursor goes to a row, and a click on it chooses it (Enter).
   signal pointed(int index)
   signal chosen(int index)
 
-  contentHeight: column.implicitHeight
-  clip: true
-  boundsBehavior: Flickable.StopAtBounds
+  title: "Sort and filter"
+  closeCommand: "library.optionsClose"
+  scope: "library-options"
 
   onCursorChanged: Qt.callLater(show)
-  onVisibleChanged: if (visible) Qt.callLater(show)
 
   function show() {
-    var item = items.itemAt(cursor)
-    if (item) contentY = Library.scrollTo(contentY, height, item.y, item.height, column.implicitHeight)
+    const item = items.itemAt(cursor)
+    if (item) scroll.contentY = Library.scrollTo(scroll.contentY, scroll.height, item.y, item.height, column.implicitHeight)
   }
 
-  Column {
-    id: column
-    width: panel.width
+  Flickable {
+    id: scroll
+    anchors.fill: parent
+    anchors.leftMargin: -panel.theme.px(8)
+    anchors.rightMargin: -panel.theme.px(8)
+    contentHeight: column.implicitHeight
+    // The rows have their places only once the column is laid out.
+    onContentHeightChanged: Qt.callLater(panel.show)
+    onHeightChanged: Qt.callLater(panel.show)
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
 
-    Repeater {
-      id: items
-      model: panel.rows
+    Column {
+      id: column
+      width: scroll.width
 
-      Column {
-        id: option
-        required property var modelData
-        required property int index
-        readonly property bool current: index === panel.cursor
-        readonly property bool on: ["", "off", "unpicked"].indexOf(modelData.state) === -1
-        width: column.width
+      Repeater {
+        id: items
+        // The count: a new array of rows would make every row again, under the pointer.
+        model: panel.rows.length
 
-        // A heading before the first row of each kind.
-        Text {
-          textFormat: Text.PlainText
-          visible: option.index === 0 || !panel.rows[option.index - 1] || option.modelData.kind !== panel.rows[option.index - 1].kind
-          topPadding: option.index === 0 ? 0 : panel.theme.fontSize * 0.8
-          text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", columns: "Columns", badge: "Badges", tabs: "Tabs" })[option.modelData.kind]
-          color: panel.theme.muted
-          font.family: panel.theme.fontFamily
-          font.pixelSize: panel.theme.fontSmall
-        }
+        Column {
+          id: option
+          required property int index
+          readonly property var row: panel.rows[index] || { kind: "", label: "", state: "" }
+          readonly property var before: panel.rows[index - 1] || null
+          readonly property bool stepper: row.kind === "columns"
+          width: column.width
 
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
-          text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", picked: "(•) ", unpicked: "( ) ", on: "[x] " })[option.modelData.state] + option.modelData.label
-          color: option.current ? panel.theme.accent : option.on ? panel.theme.foreground : panel.theme.muted
-          font.family: panel.theme.fontFamily
-          font.pixelSize: panel.theme.fontSize
+          // A heading before the first row of each kind; the columns row names itself.
+          Text {
+            textFormat: Text.PlainText
+            visible: !option.stepper && (option.before === null || option.row.kind !== option.before.kind)
+            x: panel.theme.px(8)
+            topPadding: option.index === 0 ? 0 : panel.theme.px(14)
+            bottomPadding: panel.theme.px(4)
+            text: ({ filter: "Filter", tracker: "Trackers", sort: "Sort", display: "Display", style: "Grid style", size: "Cover size", badge: "Badges", tabs: "Tabs" })[option.row.kind] || ""
+            color: panel.theme.textMuted
+            font.family: panel.theme.fontFamily
+            font.pixelSize: panel.theme.px(11)
+            font.weight: Font.DemiBold
+          }
 
-          MouseArea {
-            anchors.fill: parent
-            onClicked: panel.pointed(option.index)
-            onDoubleClicked: panel.chosen(option.index)
+          OptionRow {
+            theme: panel.theme
+            width: parent.width
+            current: option.index === panel.cursor
+            mark: option.stepper ? "" : ["sort", "display", "style", "size"].indexOf(option.row.kind) !== -1 ? "radio" : "check"
+            value: ({ include: "on", exclude: "exclude", asc: "on", desc: "on", picked: "on", on: "on" })[option.row.state] || "off"
+            text: option.stepper ? "Columns" : option.row.label
+            detail: ({ asc: "↑", desc: "↓", exclude: "Not" })[option.row.state] || ""
+            // Only the steps change the columns; a click beside them moves the cursor.
+            onClicked: option.stepper ? panel.pointed(option.index) : panel.chosen(option.index)
+
+            Loader {
+              anchors.right: parent.right
+              anchors.rightMargin: panel.theme.px(4)
+              anchors.verticalCenter: parent.verticalCenter
+              // Over the row's own click.
+              z: 2
+              active: option.stepper
+              sourceComponent: Row {
+                spacing: panel.theme.px(2)
+
+                Step { icon: "minus"; tip: "One column fewer"; command: "library.optionsLess"; onClicked: panel.pointed(option.index) }
+
+                Text {
+                  textFormat: Text.PlainText
+                  width: panel.theme.px(34)
+                  anchors.verticalCenter: parent.verticalCenter
+                  horizontalAlignment: Text.AlignHCenter
+                  // Library.rows() writes the count as "‹ 4 ›".
+                  text: option.row.label.replace(/[‹› ]/g, "")
+                  color: panel.theme.textPrimary
+                  font.family: panel.theme.fontFamily
+                  font.pixelSize: panel.theme.px(13)
+                }
+
+                Step { icon: "plus"; tip: "One column more"; command: "library.optionsMore"; onClicked: panel.pointed(option.index) }
+              }
+            }
           }
         }
       }
     }
+  }
+
+  component Step: IconButton {
+    theme: panel.theme
+    width: panel.theme.px(26)
+    height: width
+    radius: panel.theme.px(6)
+    iconSize: panel.theme.px(14)
+    restBorder: panel.theme.borderStrong
+    hoverFill: panel.theme.canvas
+    scope: panel.scope
+    tipLayer: panel.tipLayer
+    onKey: function(event) { panel.key(event) }
+    onRun: function(id) { panel.run(id) }
   }
 }

@@ -1043,6 +1043,15 @@ Scope {
           anchors.rightMargin: root.paneMargin
           visible: root.view === "library" && screen === "grid"
           paneMode: Pane.mode(root.contentWidth)
+          paneShown: root.paneShown
+          paneFocused: root.paneFocused
+          paneManga: root.paneDetail !== null && root.paneDetail.open && root.paneDetail.next ? root.paneDetail.detail.mangaId : -1
+          paneChapter: paneManga !== -1 ? root.paneDetail.next.number : -1
+          uncovered: !root.paletteOpen && !mangaDetail.open && !trackPanel.open && /^(library|manga|menu|track-ask)/.test(root.overlay.scope)
+          keyScope: root.overlay.scope
+          tipLayer: keyRoot
+          onCommand: function(id) { root.runFromPointer(id) }
+          onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
           optionsDocked: root.optionsDocked
           hoverTracked: root.paneShown && root.followsHover
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
@@ -1364,8 +1373,11 @@ Scope {
 
             LibraryOptions {
               anchors.fill: parent
-              anchors.margins: libraryView.theme.fontSize
+              anchors.margins: libraryView.theme.px(8)
               theme: libraryView.theme
+              tipLayer: keyRoot
+              onKey: function(event) { root.handleKey(event) }
+              onRun: function(id) { root.runFromPointer(id) }
               rows: libraryView.optionRows
               cursor: libraryView.optionsCursor
               onPointed: function(index) { libraryView.pointOption(index, false) }

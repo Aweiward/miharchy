@@ -18,13 +18,23 @@ var PATHS = {
   reload: "M4 12a8 8 0 1 0 2.6-5.9M6 2v5h5",
   list: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
   pane: "M4 4h16v16H4zM15 4v16",
-  more: "M5 12h.5M12 12h.5M18.5 12h.5",
+  more: "M4.5 12a.75.75 0 1 0 1.5 0 .75.75 0 1 0-1.5 0M11.25 12a.75.75 0 1 0 1.5 0 .75.75 0 1 0-1.5 0M18 12a.75.75 0 1 0 1.5 0 .75.75 0 1 0-1.5 0",
   close: "M6 6l12 12M18 6L6 18",
   back: "M11 5l-7 7l7 7M4 12h16",
   play: "M7 5l12 7l-12 7z",
   check: "M5 12.5l4.5 4.5L19 7",
   search: "M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13zM15.5 15.5L20 20",
-  filter: "M4 6h16M7 12h10M10 18h4"
+  filter: "M4 6h16M7 12h10M10 18h4",
+  sort: "M8 5v14M4 15l4 4l4-4M16 19V5M12 9l4-4l4 4",
+  grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+  minus: "M6 12h12",
+  plus: "M6 12h12M12 6v12",
+  unread: "M12 5a7 7 0 1 1 0 14a7 7 0 0 1 0-14z",
+  tag: "M4 4h8l8 8l-8 8l-8-8zM8 8h.5",
+  migrate: "M4 12h15M13 6l6 6l-6 6",
+  trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
+  selectAll: "M4 4h16v16H4zM8 12l3 3l5-6",
+  invert: "M4 4h10v10H4zM18 10h2v10H10v-2"
 }
 
 // The logo (icons/miharchy-symbolic.svg) in a 48 x 48 box: the slash, and the M.

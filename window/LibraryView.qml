@@ -14,10 +14,10 @@ import "Updates.js" as Updates
 import "NextChapters.js" as NextChapters
 import "Trackers.js" as Trackers
 
-// The Library view: the category switcher with the search field and a note
-// of the search, filters and sort in use, then the shown category as a cover
-// grid in its style and size or a list (Library.PREFS) with its cursor, or a notice
-// in its place, and the sort, filter and display panel or the change
+// The Library view: the toolbar (GLOSSARY.md) or the selection bar, a line
+// for the search, filters and sort in use, then the shown category as a cover
+// grid in its style and size or a list (Library.PREFS) with its cursor, or a
+// notice in its place, and the sort, filter and display panel or the change
 // categories panel over it. The view owns its state (Library.initial()),
 // its prefs and its lists, and sends its own changes to the server.
 // Main.qml passes the library in, forwards the "library." commands and
@@ -126,6 +126,7 @@ Item {
   property bool categoryRestored: false
   // Whether the search field is open.
   property bool editing: false
+  onQueryChanged: if (field.text !== query) field.text = query
   readonly property string summary: Library.summary(tabbed, editing ? "" : query)
   readonly property var optionRows: optionsOpen ? Library.rows(tabbed) : []
   readonly property alias searchField: field
@@ -133,14 +134,29 @@ Item {
   readonly property bool listed: prefs.libraryDisplay === "list"
   // How far j and k move the cursor: GridView's own column count.
   readonly property int columns: Library.columns(prefs, grid.width, theme.fontSize)
+  // The cover size sets the count, and the cells then share the whole width.
+  readonly property var cellPrefs: Object.assign({}, prefs, { libraryColumns: String(columns) })
   // The grid style (Library.GRID_STYLES): where the title shows.
   readonly property string gridStyle: prefs.libraryGridStyle
 
   readonly property string scope: Library.scope(library)
+  // The scope a key runs in now: the window's, which the tracker question or
+  // the pane can hold. A click's command goes by it (Commands.press).
+  property string keyScope: scope
   readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode, noHits: noHits })
 
   // Pane.mode of the window: the pane's key shows in the hint.
   property string paneMode: "none"
+  property bool paneShown: false
+  // The pane has the keys: the cursor's ring goes quiet.
+  property bool paneFocused: false
+  // The manga the pane shows, and its next chapter's number; -1 for none.
+  property int paneManga: -1
+  property real paneChapter: -1
+  // Whether nothing covers the view, so the pointer may act on what it is over.
+  property bool uncovered: true
+  // The item that holds the tooltips, so the view does not clip them.
+  property Item tipLayer: null
   // Main.qml asks for hover while the pane follows the pointer (the
   // paneFollowsHover experiment). hovered: the manga under the pointer;
   // hoverId: the one it rested on for 250 ms, or -1.
@@ -153,6 +169,10 @@ Item {
   // coordinates). Main.qml sets menuOpen while it shows.
   signal menuRequested(real x, real y)
   property bool menuOpen: false
+  // A click on a "…" or on "More": the menu kind (Menus.js) opens at x, y.
+  signal toolMenuRequested(string kind, var context, real x, real y)
+  // A click on a control whose command has no key here (runFromPointer).
+  signal command(string id)
   // Main.qml shows the sort and filter panel in the pane's column while the
   // pane is there (Pane.panelMode); this view then shows no popup.
   property bool optionsDocked: false
@@ -191,10 +211,11 @@ Item {
   // turn as the rows change, in either order.
   onCursorChanged: {
     hoverId = -1
+    cursorBanner.cursorMoved()
     Qt.callLater(show)
   }
   onHoverTrackedChanged: if (!hoverTracked) hoverGone()
-  onListedChanged: { show(); clearHover() }
+  onListedChanged: { show(); hoverCell = null }
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
 
@@ -398,19 +419,12 @@ Item {
     if (twice) key(Commands.enter())
   }
 
-  // A toolbar click: the command as its key would run it, the pane's keys
-  // back on the grid first, as a click on a cover does.
-  function clicked(id) {
+  // Before a click on a control runs its command: the search closes and keeps
+  // its query, and the keys come back from the pane, so the command's key
+  // means what it means here.
+  function ready() {
+    if (editing) closeSearch()
     poked()
-    keyed(id)
-    run(id)
-  }
-
-  // The Filter and Sort controls: F opens the panel, the cursor on the
-  // first row of that kind.
-  function openOptions(kind) {
-    clicked("library.options")
-    reduce({ type: "optionsPoint", index: Library.firstRow(tabbed, kind) })
   }
 
   // Mihon's continue reading: the reader opens on the manga's next unread
@@ -493,6 +507,33 @@ Item {
     hoverId = -1
   }
 
+  // The cell or the row under the pointer, and the cursor's cell. One hover
+  // handler and one set of controls serve them all: whatever a delegate holds
+  // counts once per manga.
+  property var hoverCell: null
+  property var cursorCell: null
+  readonly property bool pointable: uncovered && notice === null && !optionsOpen && !picking
+  onPointableChanged: if (!pointable) hoverCell = null
+  onVisibleChanged: if (!visible) hoverCell = null
+
+  function pointerAt(x, y) {
+    const items = listed ? list : grid
+    const at = items.mapFromItem(view, x, y)
+    const over = at.x >= 0 && at.y >= 0 && at.x < items.width && at.y < items.height
+    hoverCell = pointable && over ? items.itemAt(at.x + items.contentX, at.y + items.contentY) : null
+    if (hoverCell) hover(hoverCell.modelData.id)
+  }
+
+  HoverHandler {
+    enabled: view.uncovered
+    onPointChanged: if (hovered) view.pointerAt(point.position.x, point.position.y)
+    // The pointer left the covers: the pane goes back to the cursor's manga.
+    onHoveredChanged: if (!hovered) {
+      view.hoverCell = null
+      view.hoverGone()
+    }
+  }
+
   function openSearch() {
     editing = true
     warm()
@@ -502,12 +543,18 @@ Item {
 
   function closeSearch() {
     editing = false
+    // The field can stay in view, and would keep the focus of its scope.
+    field.focus = false
     editEnded()
   }
 
-  // The "library." commands and categories.back; false for the rest,
+  // The "library." commands, a tab the "More" menu names, and categories.back; false for the rest,
   // library.reload among them, which Main.qml runs.
   function run(id) {
+    if (id.indexOf("library.tab:") === 0) {
+      showCategory({ type: "tab", id: Number(id.slice(12)) })
+      return true
+    }
     switch (id) {
       case "library.left":
       case "library.right":
@@ -656,369 +703,531 @@ Item {
     return true
   }
 
-  // The toolbar's row (GLOSSARY.md): the category tabs and the summary on
-  // the left, the search, Filter and Sort controls on the right, or the
-  // selection bar in their place. The tabs and the summary elide rather
-  // than reach the controls.
-  readonly property bool toolbarShown: connection.manga.length > 0
-  // Under 700 px the controls shrink to their keys.
-  readonly property bool compact: paneMode === "none"
-  // The keys as keys.json binds them now.
-  readonly property string searchKey: Commands.hintText("/", visible ? "library" : "")
-  readonly property string filterKey: Commands.hintText("F", visible ? "library" : "")
-  readonly property string randomKey: Commands.hintText("z", visible ? "library" : "")
-  // With the tabs hidden, the summary names the shown category first.
-  readonly property string header: (switcher.length > 1 && !tabbedShown && shown ? shown.name + "   " : "") + summary
-  readonly property var labels: names.visible ? (tabbedShown ? switcher.map(function(e) { return Library.tabLabel(e, prefs, query) }) : []).concat([header]) : []
-  readonly property var fits: names.visible ? Library.fitWidths(labels.map(function(t) { return Math.ceil(tabFont.advanceWidth(t)) + 1 }), theme.fontSize * 1.5, width - names.x - theme.fontSize * 2 - controls.width - theme.fontSize * 1.5) : []
+  readonly property int pad: theme.px(paneMode === "docked" ? 24 : 16)
+  // The toolbar (GLOSSARY.md): the category chips on the left, the controls on
+  // the right, or the selection bar in their place.
+  readonly property bool toolbarShown: connection.manga.length > 0 || connection.state === "ok"
+  // Too narrow for words: the search is an icon until it opens, and Filter has no label.
+  readonly property bool compact: paneMode !== "docked" || width < theme.px(850)
+  readonly property bool fieldShown: !compact || editing || query !== ""
+  readonly property bool barShown: selected.length > 0 || armed !== ""
+  // With the tabs hidden, the line under the toolbar names the shown category first.
+  readonly property string header: switcher.length > 1 && !tabbedShown && shown ? shown.name : ""
 
-  FontMetrics {
-    id: tabFont
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+  // A toolbar control: its command runs as its key does, back in the grid.
+  component Tool: IconButton {
+    theme: view.theme
+    scope: view.keyScope
+    tipLayer: view.tipLayer
+    restFill: theme.surface
+    restBorder: theme.borderSubtle
+    onClicked: view.ready()
+    onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
   }
 
-  component Control: Text {
-    id: control
-    signal activated()
-    textFormat: Text.PlainText
-    anchors.bottom: parent.bottom
-    color: pointer.containsMouse ? view.theme.foreground : view.theme.muted
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+  component LabeledTool: Button {
+    theme: view.theme
+    scope: view.keyScope
+    tipLayer: view.tipLayer
+    width: text === "" ? height : implicitWidth - theme.px(4)
+    onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
+  }
 
-    MouseArea {
-      id: pointer
-      anchors.fill: parent
-      hoverEnabled: true
-      cursorShape: Qt.PointingHandCursor
-      onClicked: control.activated()
+  Item {
+    id: toolbar
+    width: parent.width
+    height: view.toolbarShown ? view.theme.px(62) : view.pad - view.theme.fontSize / 2
+    visible: view.toolbarShown
+
+    Row {
+      id: chips
+      x: view.pad
+      y: view.theme.px(17)
+      spacing: view.theme.px(6)
+      visible: !view.barShown
+
+      property int made: 0
+      readonly property var widths: {
+        const all = []
+        for (let i = 0; made >= 0 && i < tabs.count; i++) all.push(tabs.itemAt(i) ? tabs.itemAt(i).implicitWidth : 0)
+        return all
+      }
+      readonly property var fold: Library.foldTabs(widths, view.switcherIndex, controls.x - x - view.theme.px(12), spacing, moreTabs.implicitWidth)
+
+      Repeater {
+        id: tabs
+        // The count, not the tabs: each tab holds its manga, and a view converts its whole model (about 100 ms of
+        // the start-up at 5000 manga).
+        model: view.tabbedShown ? view.switcher.length : 0
+        onItemAdded: chips.made++
+        onItemRemoved: chips.made++
+
+        Chip {
+          id: tabChip
+          required property int index
+          readonly property var tab: view.switcher[index] || null
+          theme: view.theme
+          kind: "category"
+          visible: chips.fold.shown[index] === true
+          text: tab ? tab.name : ""
+          // As Library.tabLabel(): with the setting on, or while a search runs.
+          count: tab && Library.tabLabel(tab, view.prefs, view.query) !== tab.name ? tab.manga.length : -1
+          selected: index === view.switcherIndex
+          onClicked: view.showCategory({ type: "tab", id: view.switcher[tabChip.index].id })
+        }
+      }
+
+      Chip {
+        id: moreTabs
+        theme: view.theme
+        kind: "category"
+        text: "More"
+        visible: chips.fold.more
+        // Too narrow for the shown category's chip: this one stands for it.
+        selected: chips.fold.more && !chips.fold.shown[view.switcherIndex]
+        onClicked: {
+          const hidden = view.switcher.filter(function(_, i) { return !chips.fold.shown[i] })
+          const at = mapToItem(null, 0, height + 4)
+          view.toolMenuRequested("tabs", { tabs: hidden.map(function(t) { return { id: t.id, label: Library.tabLabel(t, view.prefs, view.query) } }) }, at.x, at.y)
+        }
+      }
+    }
+
+    Row {
+      id: controls
+      anchors.right: parent.right
+      anchors.rightMargin: view.pad
+      y: view.theme.px(16)
+      spacing: view.theme.px(6)
+      visible: !view.barShown
+      // While it types, the search in a narrow toolbar takes the room of the other icons.
+      readonly property bool roomy: !view.compact || !view.editing
+
+      Tool {
+        visible: !view.fieldShown
+        icon: "search"
+        tip: "Search the library"
+        command: "library.search"
+      }
+
+      Field {
+        visible: view.fieldShown
+        width: view.theme.px(172)
+        theme: view.theme
+        input: field
+        icon: "search"
+        placeholder: "Search library"
+        clearCommand: "library.clearSearch"
+        scope: view.keyScope
+        tipLayer: view.tipLayer
+        onKey: function(event) { view.key(event) }
+        onRun: function(id) { view.command(id) }
+
+        TextInput {
+          id: field
+          anchors.fill: parent
+          verticalAlignment: TextInput.AlignVCenter
+          color: view.theme.textPrimary
+          selectionColor: view.theme.accentWash
+          selectedTextColor: view.theme.textPrimary
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(13)
+          onTextChanged: if (view.editing) view.reduce({ type: "query", query: text })
+          // A click in the field opens the search, as its key does.
+          onActiveFocusChanged: if (activeFocus && !view.editing) {
+            view.poked()
+            view.command("library.search")
+          }
+          Keys.onPressed: function(event) { view.key(event) }
+        }
+
+        Keycap {
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          theme: view.theme
+          text: !view.editing && view.query === "" && view.visible ? Menus.keyOf("library.search") : ""
+        }
+      }
+
+      LabeledTool {
+        icon: "filter"
+        text: [view.compact ? "" : "Filter", Library.filterCount(view.prefs) || ""].join(" ").trim()
+        tip: "Sort and filter"
+        selected: view.optionsOpen
+        command: view.optionsOpen ? "library.optionsClose" : "library.options"
+        onClicked: {
+          view.ready()
+          view.reduce({ type: "optionsPoint", index: Library.firstRow(view.tabbed, "filter") })
+        }
+      }
+
+      LabeledTool {
+        visible: !view.compact
+        text: Library.sortLabel(view.tabbed)
+        tip: "Sort"
+        command: "library.options"
+        onClicked: {
+          view.ready()
+          view.reduce({ type: "optionsPoint", index: Library.firstRow(view.tabbed, "sort") })
+        }
+      }
+
+      Tool { visible: controls.roomy; icon: "random"; tip: "Open a random manga"; command: "library.random" }
+      Tool { visible: controls.roomy; icon: "reload"; tip: "Reload the library"; command: "library.reload" }
+      Tool { visible: controls.roomy; icon: view.listed ? "grid" : "list"; tip: view.listed ? "Show the cover grid" : "Show the list"; command: "library.display" }
+
+      Tool {
+        icon: "more"
+        tip: "More"
+        onClicked: {
+          const at = mapToItem(null, 0, height + 4)
+          view.toolMenuRequested("library", { config: !!view.config, hidden: view.hiddenIds.length > 0, showHidden: view.showHidden }, at.x, at.y)
+        }
+      }
+
+      Tool {
+        visible: view.paneMode !== "none"
+        icon: "pane"
+        tip: view.paneShown ? "Hide the pane" : "Show the pane"
+        selected: view.paneShown
+        // p opens the drawer only; docked, i is the key.
+        command: view.paneMode === "drawer" ? "library.paneDrawer" : "library.paneToggle"
+      }
+    }
+
+    Loader {
+      active: view.barShown
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.leftMargin: view.pad
+      anchors.rightMargin: view.pad
+      y: view.theme.px(13)
+      height: view.theme.px(40)
+      sourceComponent: SelectionBar {
+        theme: view.theme
+        count: view.selected.length
+        armed: view.armed
+        targets: view.targets.length
+        scope: view.keyScope
+        tipLayer: view.tipLayer
+        onKey: function(event) {
+          view.poked()
+          view.key(event)
+        }
+        onRun: function(id) { view.command(id) }
+        onMore: function(x, y) { view.toolMenuRequested("selection", { config: !!view.config }, x, y) }
+      }
     }
   }
 
+  // The shown category when its chip is hidden, and what narrows it.
   Row {
-    id: names
-    x: view.theme.fontSize * 2.5
-    height: visible ? view.theme.fontSize * 2.5 : 0
-    spacing: view.theme.fontSize * 1.5
-    visible: view.switcher.length > 1 || view.editing || view.summary !== "" || view.toolbarShown
+    id: headerRow
+    anchors.top: toolbar.bottom
+    x: view.pad
+    height: visible ? view.theme.px(28) : 0
+    spacing: view.theme.px(10)
+    visible: view.toolbarShown && (view.header !== "" || view.summary !== "")
 
-    Repeater {
-      // The count, not the tabs: each tab holds its manga, and a view converts its whole model (about 100 ms of
-      // the start-up at 5000 manga).
-      model: view.tabbedShown ? view.switcher.length : 0
-
-      Text {
-        id: tabName
-        textFormat: Text.PlainText
-        required property int index
-        readonly property var tab: view.switcher[index] || null
-        anchors.bottom: parent.bottom
-        width: view.fits[index] || 0
-        visible: width > 0
-        elide: Text.ElideRight
-        text: tab ? Library.tabLabel(tab, view.prefs, view.query) : ""
-        color: index === view.switcherIndex ? view.theme.foreground : view.theme.muted
-        font.underline: index === view.switcherIndex
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-
-        MouseArea {
-          anchors.fill: parent
-          onClicked: view.showCategory({ type: "tab", id: view.switcher[tabName.index].id })
-        }
-      }
+    Text {
+      id: headerName
+      textFormat: Text.PlainText
+      visible: text !== ""
+      width: Math.min(implicitWidth, view.width / 2)
+      elide: Text.ElideRight
+      text: view.header
+      color: view.theme.textPrimary
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(15)
+      font.weight: Font.DemiBold
     }
 
     Text {
       textFormat: Text.PlainText
-      anchors.bottom: parent.bottom
-      width: view.fits[view.fits.length - 1] || 0
-      visible: width > 0
+      y: view.theme.px(2)
+      width: view.width - view.pad * 2 - (headerName.visible ? headerName.width + parent.spacing : 0)
       elide: Text.ElideRight
-      text: view.header
-      color: view.theme.accent
+      text: view.summary
+      color: view.theme.textSecondary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
+      font.pixelSize: view.theme.px(12)
+      font.weight: Font.Medium
     }
   }
 
-  Row {
-    id: controls
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.rightMargin: view.theme.fontSize * 2
-    height: names.height
-    spacing: view.theme.fontSize * 1.5
-    visible: view.toolbarShown
-
-    SelectionBar {
-      theme: view.theme
-      count: view.selected.length
-      compact: view.compact
-      maxWidth: view.width - view.theme.fontSize * 4
-      onKey: function(event) { view.key(event) }
+  // One of the two resume banners, on the cell it is given. Its tail reaches
+  // into the gap to the next cover.
+  component CellBanner: ResumeBanner {
+    property var cell: null
+    readonly property bool on: cell !== null && cell.modelData.unread > 0 && !!view.config && !view.menuOpen && view.selected.length === 0
+    z: 10
+    visible: on
+    x: cell ? cell.x + theme.fontSize / 2 : 0
+    y: cell ? cell.y + theme.fontSize / 2 + cell.coverHeight - height - theme.px(12) : 0
+    width: cell ? cell.coverWidth + theme.px(8) : 0
+    height: implicitHeight
+    theme: view.theme
+    scope: view.keyScope
+    tipLayer: view.tipLayer
+    chapter: cell && view.paneShown && cell.modelData.id === view.paneManga ? view.paneChapter : -1
+    // The cursor goes to the manga, then its key reads on.
+    onClicked: {
+      view.ready()
+      view.point(cell.index, false, 0)
     }
-
-    // The existing search: the field takes the label's place while it edits.
-    Item {
-      width: view.editing ? Math.min(view.theme.fontSize * 20, view.width / 2) : searchLabel.implicitWidth
-      height: parent.height
-      visible: view.editing || view.selected.length === 0
-
-      Control {
-        id: searchLabel
-        visible: !view.editing
-        text: view.compact ? view.searchKey : view.searchKey + " search"
-        onActivated: view.clicked("library.search")
-      }
-
-      Row {
-        anchors.bottom: parent.bottom
-        width: parent.width
-        visible: view.editing
-
-        Text {
-          id: slash
-          textFormat: Text.PlainText
-          text: "/"
-          color: view.theme.accent
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
-        }
-
-        TextInput {
-          id: field
-          width: parent.width - slash.width
-          clip: true
-          color: view.theme.foreground
-          selectionColor: view.theme.selected
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
-          onTextChanged: if (view.editing) view.reduce({ type: "query", query: text })
-          Keys.onPressed: function(event) { view.key(event) }
-        }
-      }
-    }
-
-    Control {
-      visible: view.selected.length === 0
-      text: view.compact ? view.filterKey : "Filter" + (Library.filterCount(view.prefs) ? " (" + Library.filterCount(view.prefs) + ")" : "") + "  " + view.filterKey
-      onActivated: view.openOptions("filter")
-    }
-
-    // Not while the search field is open: it needs the room, and the key types.
-    Control {
-      visible: view.selected.length === 0 && !view.editing
-      text: view.compact ? view.randomKey : "Random  " + view.randomKey
-      onActivated: view.clicked("library.random")
-    }
-
-    Control {
-      visible: view.selected.length === 0 && !view.compact
-      text: "Sort: " + Library.sortLabel(view.tabbed) + "  " + view.filterKey
-      onActivated: view.openOptions("sort")
-    }
+    onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
   }
 
-  // The pointer left the covers: the pane goes back to the cursor's manga.
-  HoverHandler {
-    enabled: view.hoverTracked
-    onHoveredChanged: if (!hovered) view.hoverGone()
+  // A control over the hovered cover.
+  component CellTool: IconButton {
+    theme: view.theme
+    width: theme.px(26)
+    height: width
+    radius: theme.px(6)
+    scope: view.keyScope
+    tipLayer: view.tipLayer
+    restFill: theme.elevated
+    restBorder: theme.borderStrong
+    hoverFill: theme.activeFill
+    onClicked: {
+      view.ready()
+      if (view.hoverCell) view.point(view.hoverCell.index, false, 0)
+    }
+    onRun: function(id) { view.command(id) }
   }
 
-  // Single shared Continue overlay state for whichever grid cover the pointer
-  // is over, avoiding per-delegate HoverHandler + Rectangle + Text + MouseArea.
-  property Item hoveredCell: null
-  property int hoveredCellIndex: -1
-  property var hoveredCellManga: null
-  property bool cellMouseInside: false
-  onVisibleChanged: if (!visible) clearHover()
-  onMangaChanged: clearHover()
-
-  function clearHover() {
-    cellMouseInside = false
-    hoveredCell = null
-    hoveredCellIndex = -1
-    hoveredCellManga = null
-  }
-
-  function cellEntered(cellItem, idx, itemData) {
-    cellMouseInside = true
-    hoveredCell = cellItem
-    hoveredCellIndex = idx
-    hoveredCellManga = itemData
-  }
-
-  function cellExited(cellItem) {
-    if (hoveredCell !== cellItem) return
-    cellMouseInside = false
-    Qt.callLater(function() {
-      if (!view.cellMouseInside && !continueMouse.containsMouse && view.hoveredCell === cellItem) view.clearHover()
-    })
-  }
-
-  GridView {
-    id: grid
-    anchors.top: names.bottom
+  // Clips for the grid, wider than it: the last column's banner passes its edge.
+  Item {
+    id: gridBox
+    anchors.top: headerRow.bottom
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    anchors.topMargin: names.visible ? view.theme.fontSize : view.theme.fontSize * 2
-    visible: view.notice === null && !view.listed
     clip: true
-    model: view.listed ? [] : rows
-    cellWidth: Library.cellWidth(view.prefs, view.theme.fontSize, width)
-    cellHeight: Library.cellHeight(view.prefs, view.theme.fontSize, width)
-    onMovingChanged: if (moving) view.clearHover()
-    onContentYChanged: if (view.hoveredCell) view.clearHover()
 
-    // Hovering a cover offers Continue on its foot, over the title,
-    // for a manga with an unread chapter (continueReading's own test).
-    Rectangle {
-      id: continueOverlay
-      parent: grid.contentItem
-      z: 10
-      readonly property Item host: view.hoveredCell
-      readonly property var itemData: view.hoveredCellManga
-      readonly property real coverW: host ? host.width - view.theme.fontSize : 0
-      readonly property real coverH: coverW * 1.5
-      x: host ? host.x + view.theme.fontSize / 2 + 2 : 0
-      width: Math.max(0, coverW - 4)
-      height: continueLabel.implicitHeight + view.theme.fontSize * 0.6
-      y: host ? host.y + coverH - height - 2 : 0
-      visible: host !== null && itemData !== null && !view.menuOpen && itemData.unread > 0 && !!view.config
-      color: Qt.alpha(view.theme.background, 0.8)
+    GridView {
+      id: grid
+      anchors.fill: parent
+      // Half the gap between two covers lies in the cell.
+      anchors.leftMargin: view.pad - view.theme.fontSize / 2
+      anchors.rightMargin: anchors.leftMargin
+      visible: view.notice === null && !view.listed
+      model: view.listed ? [] : rows
+      cellWidth: Library.cellWidth(view.cellPrefs, view.theme.fontSize, width)
+      cellHeight: Library.cellHeight(view.cellPrefs, view.theme.fontSize, width)
+      onContentYChanged: if (view.hoverCell) view.hoverCell = null
 
-      Text {
-        id: continueLabel
-        textFormat: Text.PlainText
-        anchors.centerIn: parent
-        text: "Continue"
-        color: view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+      CellBanner {
+        id: cursorBanner
+        parent: grid.contentItem
+        cell: view.cursorCell && view.cursorCell.current ? view.cursorCell : null
       }
 
-      MouseArea {
-        id: continueMouse
-        anchors.fill: parent
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onExited: Qt.callLater(function() { if (!view.cellMouseInside && !continueMouse.containsMouse) view.clearHover() })
-        onClicked: {
-          if (!continueOverlay.itemData) return
-          view.point(view.hoveredCellIndex, false, 0)
-          view.continueReading(continueOverlay.itemData)
-        }
-      }
-    }
-
-    delegate: Item {
-      id: cell
-      required property var modelData
-      required property int index
-      readonly property bool current: index === view.cursor
-      readonly property bool chosen: view.selected.indexOf(modelData.id) !== -1
-      readonly property bool armed: view.armed !== "" && view.targetIds.indexOf(modelData.id) !== -1
-      width: grid.cellWidth
-      height: grid.cellHeight
-
-      Rectangle {
-        anchors.fill: parent
-        visible: cell.chosen
-        color: view.theme.selected
+      CellBanner {
+        parent: grid.contentItem
+        cell: !view.listed && view.hoverCell !== cursorBanner.cell ? view.hoverCell : null
+        onCellChanged: if (cell) fade.restart()
+        NumberAnimation on opacity { id: fade; from: 0; to: 1; duration: 160; easing.type: Easing.OutCubic }
       }
 
-      MouseArea {
-        anchors.fill: parent
-        hoverEnabled: true
-        acceptedButtons: Qt.LeftButton | Qt.RightButton
-        onPressed: function(mouse) {
-          if (mouse.button !== Qt.RightButton) return
-          const pt = mapToItem(null, mouse.x, mouse.y)
-          view.context(cell.index, pt.x, pt.y)
-        }
-        onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(cell.index, false, mouse.modifiers) }
-        onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(cell.index, true, mouse.modifiers) }
-        onEntered: view.cellEntered(cell, cell.index, cell.modelData)
-        onExited: view.cellExited(cell)
-        onPositionChanged: if (view.hoverTracked) view.hover(cell.modelData.id)
-      }
+      // The hovered cover's outline, its check box and its "…".
+      Item {
+        parent: grid.contentItem
+        z: 11
+        visible: !view.listed && view.hoverCell !== null && !view.menuOpen
+        x: view.hoverCell ? view.hoverCell.x + view.theme.fontSize / 2 : 0
+        y: view.hoverCell ? view.hoverCell.y + view.theme.fontSize / 2 : 0
+        width: visible ? view.hoverCell.coverWidth : 0
+        height: visible ? view.hoverCell.coverHeight : 0
 
-      Cover {
-        id: coverBox
-        x: view.theme.fontSize / 2
-        width: cell.width - view.theme.fontSize
-        height: width * 1.5
-        theme: view.theme
-        config: view.config
-        source: cell.modelData.cover
-        file: cell.modelData.coverFile || ""
-        title: cell.modelData.title
-        current: cell.current
-        readonly property var badges: Library.badges(cell.modelData, view.prefs)
-        badge: badges.unread
-        downloads: badges.downloads
-        lang: badges.lang
-
-        // Compact: the title over the cover's foot. Cover only: just the
-        // armed note there.
         Rectangle {
-          readonly property bool armedOnly: view.gridStyle === "covers"
-          anchors.left: parent.left
-          anchors.right: parent.right
-          anchors.bottom: parent.bottom
-          anchors.margins: coverBox.border.width
-          height: overlay.implicitHeight + view.theme.fontSize * 0.6
-          visible: view.gridStyle === "compact" || armedOnly && cell.armed
-          color: Qt.alpha(view.theme.background, 0.8)
+          anchors.fill: parent
+          color: "transparent"
+          radius: view.theme.px(8)
+          border.width: 1
+          border.color: view.theme.borderStrong
+        }
 
-          Text {
-            id: overlay
-            textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: view.theme.fontSize * 0.3
-            text: cell.armed ? view.armedText : cell.modelData.title
-            color: cell.armed ? view.theme.urgent : cell.current || cell.chosen ? view.theme.accent : view.theme.foreground
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
-            elide: Text.ElideRight
-            maximumLineCount: 2
-            wrapMode: Text.Wrap
+        Column {
+          anchors.top: parent.top
+          anchors.right: parent.right
+          anchors.margins: view.theme.px(8)
+          spacing: view.theme.px(4)
+
+          CellTool {
+            readonly property bool chosen: view.hoverCell !== null && view.hoverCell.chosen === true
+            icon: chosen ? "check" : ""
+            tip: chosen ? "Deselect" : "Select"
+            command: "library.select"
+            onKey: function(event) { view.key(event) }
+            restFill: chosen ? theme.accentFill : theme.elevated
+            hoverFill: chosen ? theme.accentFillHover : theme.activeFill
+            pressFill: chosen ? theme.accentFillPressed : theme.activeFill
+            ink: chosen ? theme.accentOn : theme.textPrimary
+          }
+
+          CellTool {
+            icon: "more"
+            tip: "More"
+            command: "library.menu"
+            // Its menu opens at the button, not at the cover's corner.
+            onKey: {
+              const at = mapToItem(null, 0, height + 4)
+              view.context(view.cursor, at.x, at.y)
+            }
           }
         }
       }
 
-      Text {
-        textFormat: Text.PlainText
-        visible: view.gridStyle === "comfortable"
-        anchors.top: coverBox.bottom
-        anchors.topMargin: view.theme.fontSize / 2
-        anchors.left: coverBox.left
-        anchors.right: coverBox.right
-        text: cell.armed ? view.armedText : cell.modelData.title
-        color: cell.armed ? view.theme.urgent : cell.current || cell.chosen ? view.theme.accent : view.theme.foreground
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-        elide: Text.ElideRight
-        maximumLineCount: 2
-        wrapMode: Text.Wrap
+      delegate: Item {
+        id: cell
+        required property var modelData
+        required property int index
+        readonly property bool current: index === view.cursor
+        readonly property bool chosen: view.selected.indexOf(modelData.id) !== -1
+        readonly property bool armed: view.armed !== "" && view.targetIds.indexOf(modelData.id) !== -1
+        readonly property real coverWidth: width - view.theme.fontSize
+        readonly property real coverHeight: coverWidth * 1.5
+        width: grid.cellWidth
+        height: grid.cellHeight
+        onCurrentChanged: if (current) view.cursorCell = cell
+        Component.onCompleted: if (current) view.cursorCell = cell
+
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onPressed: function(mouse) {
+            if (mouse.button !== Qt.RightButton) return
+            const pt = mapToItem(null, mouse.x, mouse.y)
+            view.context(cell.index, pt.x, pt.y)
+          }
+          onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(cell.index, false, mouse.modifiers) }
+          onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(cell.index, true, mouse.modifiers) }
+        }
+
+        Cover {
+          id: coverBox
+          x: view.theme.fontSize / 2
+          y: view.theme.fontSize / 2
+          width: cell.coverWidth
+          height: cell.coverHeight
+          theme: view.theme
+          config: view.config
+          source: cell.modelData.cover
+          file: cell.modelData.coverFile || ""
+          title: cell.modelData.title
+          card: true
+          current: cell.current
+          selected: cell.chosen
+          cursorColor: view.paneFocused ? view.theme.cursorIdle : view.theme.accent
+          // In steps, so a pane or a window that changes the width does not decode every cover again.
+          decodeWidth: Math.ceil(cell.coverWidth / 16) * 16
+          readonly property var badges: Library.badges(cell.modelData, view.prefs)
+          badge: badges.unread
+          downloads: badges.downloads
+          lang: badges.lang
+
+          // Compact: the title over the cover's foot. Cover only: just the
+          // armed note there.
+          Loader {
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            active: view.gridStyle === "compact" || view.gridStyle === "covers" && cell.armed
+            sourceComponent: Rectangle {
+              height: overlay.implicitHeight + view.theme.px(12)
+              color: Qt.alpha(view.theme.canvas, 0.8)
+
+              Text {
+                id: overlay
+                textFormat: Text.PlainText
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.margins: view.theme.px(8)
+                text: cell.armed ? view.armedText : cell.modelData.title
+                color: cell.armed ? view.theme.urgent : view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+                font.weight: Font.Medium
+                elide: Text.ElideRight
+                maximumLineCount: 2
+                wrapMode: Text.Wrap
+              }
+            }
+          }
+        }
+
+        Text {
+          id: cellTitle
+          textFormat: Text.PlainText
+          visible: view.gridStyle === "comfortable"
+          anchors.top: coverBox.bottom
+          anchors.topMargin: view.theme.px(8)
+          anchors.left: coverBox.left
+          anchors.right: coverBox.right
+          text: visible ? cell.armed ? view.armedText : cell.modelData.title : ""
+          color: cell.armed ? view.theme.urgent : view.theme.textPrimary
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.Medium
+          elide: Text.ElideRight
+          maximumLineCount: 2
+          wrapMode: Text.Wrap
+        }
+
+        // The second line, when the title leaves it free.
+        Text {
+          textFormat: Text.PlainText
+          visible: cellTitle.visible && cellTitle.lineCount < 2 && !cell.armed
+          anchors.top: cellTitle.bottom
+          anchors.left: coverBox.left
+          anchors.right: coverBox.right
+          text: visible ? cell.modelData.source + " · " + cell.modelData.total + " ch" : ""
+          color: view.theme.textMuted
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(12)
+          elide: Text.ElideRight
+        }
       }
     }
   }
 
   // Mihon's list: a small cover, the title with its source under it, and
-  // the unread count.
+  // the badges.
   ListView {
     id: list
-    anchors.fill: grid
+    anchors.fill: gridBox
+    anchors.leftMargin: view.pad
+    anchors.rightMargin: view.pad
     visible: view.notice === null && view.listed
     clip: true
     model: view.listed ? rows : []
+    onContentYChanged: if (view.hoverCell) view.hoverCell = null
+
+    IconButton {
+      parent: list.contentItem
+      z: 10
+      visible: view.listed && view.hoverCell !== null && view.hoverCell.modelData.unread > 0 && !!view.config && !view.menuOpen
+      x: list.width - width - theme.px(8)
+      y: view.hoverCell ? view.hoverCell.y + (view.hoverCell.height - height) / 2 : 0
+      theme: view.theme
+      icon: "play"
+      hoverFill: theme.activeFill
+      tip: "Read the next unread chapter"
+      tipLayer: view.tipLayer
+      scope: view.keyScope
+      command: "library.continue"
+      onClicked: {
+        view.ready()
+        view.point(view.hoverCell.index, false, 0)
+      }
+      onKey: function(event) { view.key(event) }
+      onRun: function(id) { view.command(id) }
+    }
 
     delegate: Rectangle {
       id: row
@@ -1028,12 +1237,15 @@ Item {
       readonly property bool chosen: view.selected.indexOf(modelData.id) !== -1
       readonly property bool armed: view.armed !== "" && view.targetIds.indexOf(modelData.id) !== -1
       width: list.width
-      height: view.theme.fontSize * 4
-      color: current || chosen ? view.theme.selected : "transparent"
+      height: view.theme.px(48)
+      radius: view.theme.px(8)
+      color: chosen ? view.theme.accentWash : view.hoverCell === row ? view.theme.elevated : "transparent"
+      // Inside the row, since the rows touch.
+      border.width: current ? 2 : 0
+      border.color: view.paneFocused ? view.theme.cursorIdle : view.theme.accent
 
       MouseArea {
         anchors.fill: parent
-        hoverEnabled: view.hoverTracked
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onPressed: function(mouse) {
           if (mouse.button !== Qt.RightButton) return
@@ -1042,21 +1254,13 @@ Item {
         }
         onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(row.index, false, mouse.modifiers) }
         onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(row.index, true, mouse.modifiers) }
-        onPositionChanged: view.hover(row.modelData.id)
-      }
-
-      Rectangle {
-        visible: row.chosen
-        width: view.theme.fontSize * 0.25
-        height: parent.height
-        color: view.theme.accent
       }
 
       Cover {
         id: rowCover
-        x: view.theme.fontSize * 0.5
+        x: view.theme.px(12)
         anchors.verticalCenter: parent.verticalCenter
-        height: parent.height - view.theme.fontSize * 0.6
+        height: parent.height - view.theme.px(10)
         width: height / 1.5
         theme: view.theme
         config: view.config
@@ -1067,9 +1271,9 @@ Item {
 
       Column {
         anchors.left: rowCover.right
-        anchors.leftMargin: view.theme.fontSize
-        anchors.right: unread.left
-        anchors.rightMargin: view.theme.fontSize
+        anchors.leftMargin: view.theme.px(12)
+        anchors.right: rowBadges.left
+        anchors.rightMargin: view.theme.px(12)
         anchors.verticalCenter: parent.verticalCenter
 
         Text {
@@ -1077,9 +1281,10 @@ Item {
           width: parent.width
           elide: Text.ElideRight
           text: row.modelData.title
-          color: row.current ? view.theme.selectedText : view.theme.foreground
+          color: view.theme.textPrimary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.Medium
         }
 
         Text {
@@ -1087,23 +1292,25 @@ Item {
           width: parent.width
           elide: Text.ElideRight
           text: row.armed ? view.armedText : row.modelData.source
-          color: row.armed ? view.theme.urgent : row.current ? view.theme.selectedText : view.theme.muted
+          color: row.armed ? view.theme.urgent : view.theme.textSecondary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(12)
         }
       }
 
-      Text {
-        id: unread
-        textFormat: Text.PlainText
+      Row {
+        id: rowBadges
         anchors.right: parent.right
-        anchors.rightMargin: view.theme.fontSize * 0.5
+        // Room for the play button.
+        anchors.rightMargin: view.theme.px(50)
         anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.px(6)
         readonly property var badges: Library.badges(row.modelData, view.prefs)
-        text: [badges.lang, badges.downloads ? badges.downloads + " downloaded" : "", badges.unread ? badges.unread + " unread" : ""].filter(function(t) { return t }).join("   ")
-        color: row.current ? view.theme.selectedText : view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+
+        Icon { visible: row.chosen; name: "check"; color: view.theme.accent; size: view.theme.px(18) }
+        Badge { theme: view.theme; text: rowBadges.badges.lang; color: view.theme.activeFill; ink: view.theme.textPrimary }
+        Badge { theme: view.theme; text: rowBadges.badges.downloads || ""; color: view.theme.download; ink: view.theme.badgeInk }
+        Badge { theme: view.theme; text: rowBadges.badges.unread || "" }
       }
     }
   }
@@ -1119,9 +1326,10 @@ Item {
       width: parent.width
       horizontalAlignment: Text.AlignHCenter
       text: view.notice ? view.notice.title : ""
-      color: view.theme.foreground
+      color: view.theme.textPrimary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontHeading
+      font.pixelSize: view.theme.px(20)
+      font.weight: Font.DemiBold
     }
 
     Text {
@@ -1130,90 +1338,96 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
       text: view.notice ? view.notice.detail : ""
-      color: view.theme.muted
+      color: view.theme.textSecondary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      font.pixelSize: view.theme.px(13)
     }
 
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      horizontalAlignment: Text.AlignHCenter
-      wrapMode: Text.Wrap
+    LabeledTool {
+      anchors.horizontalCenter: parent.horizontalCenter
       visible: view.noHits
-      text: "Search every source for “" + view.query.trim() + "”  ›  enter"
-      color: view.theme.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      icon: "search"
+      text: "Search every source for “" + (view.query.trim().length > 40 ? view.query.trim().slice(0, 40) + "…" : view.query.trim()) + "”"
+      showKey: true
+      command: "library.open"
+      onClicked: view.ready()
+    }
 
-      MouseArea {
-        anchors.fill: parent
-        cursorShape: Qt.PointingHandCursor
-        onClicked: {
-          view.poked()
-          view.closeSearch()
-          view.searchSources(view.query.trim())
-        }
-      }
+    LabeledTool {
+      anchors.horizontalCenter: parent.horizontalCenter
+      visible: ["down", "unauthorized", "error"].indexOf(view.connection.state) !== -1
+      icon: "reload"
+      text: "Try again"
+      showKey: true
+      command: "library.reload"
+      onClicked: view.ready()
     }
   }
 
   // Under the open panel: a click outside it never reaches a cover, where a
   // double click's Enter would change the option under the panel's cursor.
+  // The toolbar stays live over the options: its Filter button closes them.
   MouseArea {
     anchors.fill: parent
+    anchors.topMargin: view.picking ? 0 : toolbar.height
     visible: view.optionsOpen || view.picking
+    hoverEnabled: true
   }
 
-  // Mihon's change category dialog: [x] every chosen manga is in the
-  // category, [-] some are, [ ] none is.
-  Rectangle {
-    anchors.top: parent.top
+  // Under a page or a panel over the view: no control here shows a hover or a tooltip.
+  MouseArea {
+    anchors.fill: parent
+    z: 1
+    visible: !view.uncovered
+    acceptedButtons: Qt.NoButton
+    hoverEnabled: true
+  }
+
+  // Mihon's change category dialog: a check for a category every chosen manga
+  // is in, a dash for one that some are in.
+  Loader {
+    anchors.top: toolbar.bottom
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 22
-    height: picks.implicitHeight + view.theme.fontSize * 2
-    visible: view.picking
-    color: view.theme.background
-    border.width: 1
-    border.color: view.theme.muted
+    anchors.rightMargin: view.pad
+    width: view.theme.px(300)
+    active: view.picking
+    sourceComponent: Panel {
+      height: Math.min(picks.contentHeight + view.theme.px(48 + 16), view.height - toolbar.height - view.pad)
+      theme: view.theme
+      title: "Categories"
+      closeCommand: "library.pickClose"
+      scope: view.keyScope
+      tipLayer: view.tipLayer
+      onKey: function(event) { view.key(event) }
+      onRun: function(id) { view.command(id) }
 
-    Column {
-      id: picks
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
+      ListView {
+        id: picks
+        anchors.fill: parent
+        anchors.leftMargin: -view.theme.px(8)
+        anchors.rightMargin: -view.theme.px(8)
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        // The count: a new array would make every row again, under the pointer.
+        model: view.pickRows.length
 
-      Text {
-        textFormat: Text.PlainText
-        text: "Categories"
-        color: view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
+        Connections {
+          target: view
+          function onPickCursorChanged() { picks.positionViewAtIndex(view.pickCursor, ListView.Contain) }
+        }
 
-      Repeater {
-        model: view.pickRows
-
-        Text {
-          id: pick
-          textFormat: Text.PlainText
-          required property var modelData
+        delegate: OptionRow {
           required property int index
+          readonly property var row: view.pickRows[index] || { name: "", state: "none" }
           width: picks.width
-          elide: Text.ElideRight
-          text: ({ all: "[x] ", some: "[-] ", none: "[ ] " })[modelData.state] + modelData.name
-          color: index === view.pickCursor ? view.theme.accent : modelData.state === "none" ? view.theme.muted : view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-
-          MouseArea {
-            anchors.fill: parent
-            onClicked: view.reduce({ type: "pickPoint", index: pick.index })
-            onDoubleClicked: {
-              view.reduce({ type: "pickPoint", index: pick.index })
-              view.key(Commands.enter())
-            }
+          theme: view.theme
+          mark: "check"
+          value: ({ all: "on", some: "some" })[row.state] || "off"
+          text: row.name
+          current: index === view.pickCursor
+          onClicked: {
+            view.reduce({ type: "pickPoint", index: index })
+            view.key(Commands.enter())
           }
         }
       }
@@ -1223,28 +1437,22 @@ Item {
   // The sort, filter and display panel scrolls once its rows pass the
   // window's height. Docked, Main.qml shows it in the pane's column instead.
   Loader {
-    anchors.top: parent.top
+    anchors.top: toolbar.bottom
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 22
+    anchors.rightMargin: view.pad
+    width: view.theme.px(300)
     active: view.visible && view.optionsOpen && !view.optionsDocked
-    sourceComponent: Rectangle {
-      width: view.theme.fontSize * 22
-      height: Math.min(popup.contentHeight + view.theme.fontSize * 2, view.height - view.theme.fontSize * 4)
-      color: view.theme.background
-      border.width: 1
-      border.color: view.theme.muted
-
-      LibraryOptions {
-        id: popup
-        anchors.fill: parent
-        anchors.margins: view.theme.fontSize
-        theme: view.theme
-        rows: view.optionRows
-        cursor: view.optionsCursor
-        onPointed: function(index) { view.pointOption(index, false) }
-        onChosen: function(index) { view.pointOption(index, true) }
-      }
+    sourceComponent: LibraryOptions {
+      height: Math.min(fullHeight, view.height - toolbar.height - view.pad)
+      theme: view.theme
+      scope: view.keyScope
+      rows: view.optionRows
+      cursor: view.optionsCursor
+      tipLayer: view.tipLayer
+      onPointed: function(index) { view.pointOption(index, false) }
+      onChosen: function(index) { view.pointOption(index, true) }
+      onKey: function(event) { view.key(event) }
+      onRun: function(id) { view.command(id) }
     }
   }
 }

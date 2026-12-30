@@ -286,14 +286,6 @@ test("a toolbar click puts the panel cursor on the first filter or the first sor
   assert.equal(L.firstRow(prefs(), "nothing"), 0);
 });
 
-test("widths fit a room in order, so the last ones elide and none passes it", () => {
-  assert.deepEqual(L.fitWidths([40, 40, 40], 10, 200), [40, 40, 40]);
-  assert.deepEqual(L.fitWidths([40, 40, 40], 10, 100), [40, 40, 0], "the gap before a tab takes room too");
-  assert.deepEqual(L.fitWidths([40, 40, 40], 10, 60), [40, 10, 0]);
-  assert.deepEqual(L.fitWidths([40, 40], 10, -5), [0, 0], "no room, no width");
-  assert.deepEqual(L.fitWidths([], 10, 100), []);
-});
-
 // The Library view's state: Library.reduce, Library.scope, Library.hint.
 const state = (extra) => ({ ...L.initial(), ...extra });
 const cat = (id, name, list) => ({ id, name, manga: list });

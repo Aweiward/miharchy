@@ -52,6 +52,7 @@ QtObject {
   // The cursor ring while the pane has the keys, and a keycap's outline on accentFill.
   readonly property color cursorIdle: T.idleRing(roles)
   readonly property color fillOutline: T.fillOutline(roles)
+  readonly property color badgeInk: T.badgeInk(roles)
 
   // The old names, as aliases of the roles.
   readonly property color background: canvas

@@ -6,6 +6,7 @@ Clickable {
 
   property string icon: ""
   property real iconSize: theme.px(16)
+  property color ink: selected ? theme.accent : hovered || down ? theme.textPrimary : theme.textSecondary
 
   implicitWidth: theme.px(34)
   implicitHeight: theme.px(34)
@@ -13,7 +14,7 @@ Clickable {
   Icon {
     anchors.centerIn: parent
     name: button.icon
-    color: button.selected ? button.theme.accent : button.hovered || button.down ? button.theme.textPrimary : button.theme.textSecondary
+    color: button.ink
     size: button.iconSize
   }
 }

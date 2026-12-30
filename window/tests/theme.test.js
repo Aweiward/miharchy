@@ -177,5 +177,9 @@ test("the ring while the pane has the keys, and a keycap on a filled button, sta
     assert.ok(cap >= 1.1, `${name} keycap ${cap.toFixed(2)}`);
   }
   assert.equal(T.idleRing(T.BRAND), T.BRAND.borderStrong, "brand keeps its ring");
+  for (const [name, source] of SOURCES) {
+    const r = T.roles(source);
+    assert.ok(T.contrast(T.badgeInk(r), r.download) >= 4.5, `${name} badge`);
+  }
   assert.equal(T.fillOutline(T.BRAND), T.BRAND.borderStrong, "brand keeps its keycap");
 });

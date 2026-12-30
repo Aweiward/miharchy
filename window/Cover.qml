@@ -15,21 +15,33 @@ Rectangle {
   property string file: ""
   property string title: ""
   property bool current: false
-  // Unread chapters, shown top-left like Mihon; 0 shows nothing.
   // The image's URL and the file it loaded from, for Scan.accent.
   readonly property string imageUrl: image.url
   readonly property string loadedUrl: image.loadedUrl
   readonly property string fileUrl: image.fileUrl
+  // The badges, top left: the unread and the downloaded chapters, then the
+  // source's language, as Mihon's; 0 and "" show nothing.
   property int badge: 0
-  // Downloaded chapters, before the unread count, and the source's
-  // language, top-right, as Mihon's badges; 0 and "" show nothing.
   property int downloads: 0
   property string lang: ""
 
-  color: Qt.alpha(theme.foreground, 0.06)
-  border.width: current ? 2 : 0
+  // The card look: round corners on flat canvas, a ring outside the cover for
+  // the cursor, and a wash and a check over a selected one.
+  property bool card: false
+  property bool selected: false
+  // theme.cursorIdle while the pane has the keys.
+  property color cursorColor: theme.accent
+  // The width the image decodes at, when it is not the cover's own.
+  property real decodeWidth: 0
+  readonly property int corner: card ? theme.px(8) : 0
+  // Half the corner covers what lies outside the round one.
+  readonly property int mat: Math.ceil(corner / 2)
+
+  color: card ? theme.surface : Qt.alpha(theme.foreground, 0.06)
+  border.width: current && !card ? 2 : 0
   border.color: theme.accent
-  clip: true
+  // The card's ring lies outside, and a cropped image stays inside its item.
+  clip: !card
 
   ServerImage {
     id: image
@@ -37,10 +49,10 @@ Rectangle {
     anchors.margins: cover.border.width
     visible: !placeholder.visible
     config: cover.config
-    url: Model.coverAt(cover.source, width, Screen.devicePixelRatio, cover.file)
+    url: Model.coverAt(cover.source, cover.decodeWidth || width, Screen.devicePixelRatio, cover.file)
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
-    sourceSize.width: width
+    sourceSize.width: cover.decodeWidth || width
   }
 
   Text {
@@ -60,51 +72,66 @@ Rectangle {
   }
 
   Row {
-    x: cover.border.width + cover.theme.fontSize * 0.3
-    spacing: cover.theme.fontSize * 0.2
-    y: cover.border.width + cover.theme.fontSize * 0.3
+    x: cover.theme.px(8)
+    y: cover.theme.px(8)
+    z: 4
+    spacing: cover.theme.px(4)
 
-    Repeater {
-      model: [
-        { text: cover.downloads > 0 ? String(cover.downloads) : "", color: cover.theme.foreground },
-        { text: cover.badge > 0 ? String(cover.badge) : "", color: cover.theme.accent }
-      ]
-
-      Badge {
-        required property var modelData
-        theme: cover.theme
-        text: modelData.text
-        color: modelData.color
-      }
-    }
+    Badge { theme: cover.theme; text: cover.badge > 0 ? cover.badge : "" }
+    Badge { theme: cover.theme; text: cover.downloads > 0 ? cover.downloads : ""; color: cover.theme.download; ink: cover.theme.badgeInk }
+    Badge { theme: cover.theme; text: cover.lang; color: cover.theme.elevated; ink: cover.theme.textPrimary }
   }
 
-  Badge {
+  // Over the image and the owner's own items, under the corners.
+  Loader {
+    anchors.fill: parent
+    z: 1
+    active: cover.selected
+    sourceComponent: Rectangle { color: cover.theme.accentWash }
+  }
+
+  // Round corners with no mask: a canvas border around the cover, whose inside
+  // corner is the round one.
+  Rectangle {
+    anchors.fill: parent
+    anchors.margins: -cover.mat
+    z: 2
+    visible: cover.card
+    color: "transparent"
+    radius: cover.corner + cover.mat
+    border.width: cover.mat
+    border.color: cover.theme.canvas
+  }
+
+  Rectangle {
+    anchors.fill: parent
+    anchors.margins: -4
+    z: 3
+    visible: cover.card && cover.current
+    color: "transparent"
+    radius: cover.corner + 4
+    border.width: 2
+    border.color: cover.cursorColor
+  }
+
+  Loader {
+    anchors.top: parent.top
     anchors.right: parent.right
-    anchors.rightMargin: cover.border.width + cover.theme.fontSize * 0.3
-    y: cover.border.width + cover.theme.fontSize * 0.3
-    theme: cover.theme
-    text: cover.lang
-    color: cover.theme.foreground
-  }
+    anchors.margins: cover.theme.px(8)
+    z: 4
+    active: cover.selected
+    sourceComponent: Rectangle {
+      width: cover.theme.px(26)
+      height: width
+      radius: cover.theme.px(6)
+      color: cover.theme.accentFill
 
-  component Badge: Rectangle {
-    id: badgeBox
-    required property Theme theme
-    property alias text: label.text
-    visible: text !== ""
-    width: visible ? Math.max(height, label.implicitWidth + theme.fontSize * 0.6) : 0
-    height: label.implicitHeight + theme.fontSize * 0.2
-    radius: height / 4
-
-    Text {
-      id: label
-      textFormat: Text.PlainText
-      anchors.centerIn: parent
-      color: badgeBox.theme.background
-      font.family: badgeBox.theme.fontFamily
-      font.pixelSize: badgeBox.theme.fontSmall
-      font.bold: true
+      Icon {
+        anchors.centerIn: parent
+        name: "check"
+        color: cover.theme.accentOn
+        size: cover.theme.px(16)
+      }
     }
   }
 }

@@ -26,7 +26,11 @@ var HISTORY = ["history.resume", "history.open", SEP, "history.remove"]
 // What a click on a reader page offers: save, copy, set as cover.
 var PAGE = ["reader.savePage", "reader.copyPage", "reader.setAsCover"]
 
-var TABLES = { cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE }
+// The "…" of the Library's toolbar, and of its selection bar.
+var LIBRARY = ["library.update", SEP, "library.group", "library.showHidden", "library.categories", SEP, "feed.open"]
+var SELECTION = ["library.deleteDownloads"]
+
+var TABLES = { cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -38,6 +42,12 @@ var LABELS = {
   "library.setCategories": "Change categories",
   "library.migrate": "Migrate",
   "library.remove": "Remove from library",
+  "library.update": "Check for new chapters",
+  "library.group": "Change the grouping",
+  "library.showHidden": "Show hidden categories",
+  "library.categories": "Edit categories",
+  "library.deleteDownloads": "Delete downloads",
+  "feed.open": "Feed",
   "manga.read": "Read",
   "manga.markRead": "Mark read",
   "manga.markUnread": "Mark unread",
@@ -81,6 +91,10 @@ var ENABLED = {
   "library.setCategories": function(c) { return c.config },
   "library.migrate": function(c) { return c.config },
   "library.remove": function(c) { return c.config },
+  "library.update": function(c) { return c.config },
+  "library.showHidden": function(c) { return c.hidden },
+  "library.deleteDownloads": function(c) { return c.config },
+  "feed.open": function(c) { return c.config },
   "manga.read": function(c) { return c.chapter },
   "manga.markRead": function(c) { return c.chapter },
   "manga.markUnread": function(c) { return c.chapter },
@@ -107,11 +121,14 @@ var ENABLED = {
 function label(id, ctx) {
   if ((id === "library.select" || id === "updates.select") && ctx.chosen) return "Deselect"
   if (id === "manga.library" && !ctx.inLibrary) return "Add to library"
+  if (id === "library.showHidden" && ctx.showHidden) return "Hide hidden categories"
   return LABELS[id]
 }
 
-// kind: "cover" or "chapter" -> [{ id, label, key, enabled, separator }].
+// kind: a key of TABLES -> [{ id, label, key, enabled, separator }]. "tabs" is
+// the category chips' "More": a row for each of ctx.tabs, { id, label }.
 function items(kind, ctx) {
+  if (kind === "tabs") return ctx.tabs.map(function(t) { return { id: "library.tab:" + t.id, label: t.label, key: "", enabled: true, separator: false } })
   return TABLES[kind].map(function(id) {
     if (id === SEP) return { id: "", label: "", key: "", enabled: false, separator: true }
     var ok = ENABLED[id]
@@ -164,6 +181,8 @@ if (typeof module !== "undefined") {
     UPDATE: UPDATE,
     HISTORY: HISTORY,
     PAGE: PAGE,
+    LIBRARY: LIBRARY,
+    SELECTION: SELECTION,
     LABELS: LABELS,
     keyOf: keyOf,
     items: items,

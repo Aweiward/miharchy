@@ -10,7 +10,7 @@ Clickable {
   // The chapter "Resume" would open, when the pane holds that manga; -1 otherwise.
   property real chapter: -1
   // The grid calls this when its cursor moves: a press within a double
-  // click of that does nothing, so the banner never takes a second click.
+  // click of that goes to the cover, so the banner never takes a second click.
   function cursorMoved() { guard.restart() }
 
   readonly property real tail: theme.px(16)

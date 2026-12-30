@@ -21,7 +21,7 @@ Item {
   signal clicked()
 
   property bool hovered: area.containsMouse && !disabled
-  property bool down: area.pressed && !disabled && !ignored
+  property bool down: area.pressed && !disabled
   property bool selected: false
   // The keyboard cursor. cursorColor drops to theme.cursorIdle while the pane has the keys.
   property bool cursor: false
@@ -29,9 +29,8 @@ Item {
   property bool disabled: false
   // Why it is disabled, for the tooltip.
   property string reason: ""
-  // A press while holdOff is true does nothing.
+  // A press while holdOff is true goes to what lies beneath.
   property bool holdOff: false
-  property bool ignored: false
 
   property color restFill: "transparent"
   property color hoverFill: theme.elevated
@@ -96,9 +95,9 @@ Item {
     z: 1
     hoverEnabled: true
     cursorShape: control.disabled ? Qt.ArrowCursor : Qt.PointingHandCursor
-    onPressed: { control.ignored = control.holdOff; control.tipShown = false }
+    onPressed: function(mouse) { mouse.accepted = !control.holdOff; control.tipShown = false }
     onContainsMouseChanged: if (!containsMouse) control.tipShown = false
-    onClicked: if (!control.disabled && !control.ignored) control.activate()
+    onClicked: if (!control.disabled) control.activate()
   }
 
   Timer {

@@ -806,15 +806,25 @@ function firstRow(prefs, kind) {
   return Math.max(0, rows(prefs).findIndex(function(r) { return r.kind === kind }))
 }
 
-// The width each of widths gets in room, in order, so the last ones elide
-// and none overlaps what lies past room. spacing sits between two.
-function fitWidths(widths, spacing, room) {
-  var used = 0
-  return widths.map(function(w) {
-    var got = Math.max(0, Math.min(w, room - used))
-    used += got + spacing
-    return got
-  })
+// Which category chips of these widths show in room, in order: { shown: [bool],
+// more }. When they do not all fit, a "More" chip of moreWidth holds the rest,
+// and the current one takes the last place it needs. Too narrow for even the
+// current one, only "More" shows.
+function foldTabs(widths, current, room, gap, moreWidth) {
+  var span = function(on) { return widths.reduce(function(sum, w, i) { return on[i] ? sum + w + gap : sum }, 0) }
+  var all = widths.map(function() { return true })
+  if (span(all) - gap <= room) return { shown: all, more: false }
+  var left = room - moreWidth
+  var shown = widths.map(function(_, i) { return i === current })
+  if (span(shown) > left) return { shown: widths.map(function() { return false }), more: true }
+  for (var i = 0; i < widths.length; i++) {
+    if (shown[i]) continue
+    shown[i] = true
+    if (span(shown) <= left) continue
+    shown[i] = false
+    break
+  }
+  return { shown: shown, more: true }
 }
 
 // The category header's note: the search, the active filters, and the sort
@@ -894,7 +904,7 @@ if (typeof module !== "undefined") {
     narrowed: narrowed,
     sortLabel: sortLabel,
     firstRow: firstRow,
-    fitWidths: fitWidths,
+    foldTabs: foldTabs,
     summary: summary
   }
 }

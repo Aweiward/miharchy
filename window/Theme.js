@@ -182,6 +182,11 @@ function fillOutline(r) {
   return "#66" + r.accentOn.slice(-6)
 }
 
+// Text on a download or bookmark badge: near black, or white on a fill too dark for it.
+function badgeInk(r) {
+  return contrast(r.download, BRAND.rail) >= 4.5 ? BRAND.rail : "#ffffff"
+}
+
 // Every color role. source is BRAND, or { palette, shell, ansi } as
 // parseColors, parseShell and parseAnsi read the Omarchy theme.
 function roles(source) {
@@ -248,6 +253,7 @@ if (typeof module !== "undefined") {
     over: over,
     idleRing: idleRing,
     fillOutline: fillOutline,
+    badgeInk: badgeInk,
     roles: roles
   }
 }
