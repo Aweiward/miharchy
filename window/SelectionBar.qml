@@ -25,6 +25,7 @@ Item {
     anchors.bottom: parent.bottom
     maxWidth: bar.maxWidth
     theme: bar.theme
+    plain: true
     scope: "library"
     text: bar.count > 0 ? (bar.compact ? bar.count + " selected   R   U   d   C   M   esc" : bar.count + " selected   R read   U unread   d download   C categories   M migrate   esc clear") : ""
     onKey: function(event) { bar.key(event) }

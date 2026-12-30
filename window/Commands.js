@@ -647,6 +647,32 @@ function dispatch(state, ev) {
   return armed ? "manga.disarm" : null
 }
 
+// The event of a key label, as handleKey takes it.
+function labelEvent(label) {
+  var modifiers = 0
+  if (label.indexOf("Ctrl+") === 0) { modifiers = 0x04000000; label = label.slice(5) }
+  else if (label.indexOf("Shift+") === 0) { modifiers = 0x02000000; label = label.slice(6) }
+  if (label === "Esc") return { key: KEY.Escape, text: "\u001b", modifiers: modifiers }
+  if (label === "Enter") return { key: KEY.Return, text: "\r", modifiers: modifiers }
+  if (KEY_LABELS[label] === true) return { key: KEY[label], text: label === "Space" ? " " : label === "Tab" ? "\t" : "", modifiers: modifiers }
+  return { key: label.toUpperCase().charCodeAt(0), text: label, modifiers: modifiers }
+}
+
+// The key press that runs the command in scope, from its keys as bound now,
+// so keys.json applies; null when no key gives this id back there. A click
+// on a control sends it through handleKey, as the hint bar does.
+function press(id, scope) {
+  var here = commandsIn(scope)
+  for (var i = 0; i < here.length; i++) {
+    if (here[i].id !== id) continue
+    for (var j = 0; j < here[i].keys.length; j++) {
+      var ev = labelEvent(here[i].keys[j])
+      if (dispatch({ view: scope }, keyEvent(ev.key, ev.text, ev.modifiers)) === id) return ev
+    }
+  }
+  return null
+}
+
 // The Enter key as handleKey takes it. A double click on an item puts the
 // cursor there and sends this, so it runs what Enter runs on that screen.
 // A new object each time: the key handlers set accepted on it.
@@ -715,6 +741,7 @@ if (typeof module !== "undefined") {
     keyEvent: keyEvent,
     dispatch: dispatch,
     enter: enter,
+    press: press,
     hintParts: hintParts,
     hintText: hintText,
     bind: bind,

@@ -70,6 +70,8 @@ QtObject {
   readonly property int fontSmall: T.fontSize(shell, "body-small", Math.round(fontSize * 0.917))
   readonly property int fontHeading: T.fontSize(shell, "heading", Math.round(fontSize * 1.333))
   readonly property int fontDisplay: T.fontSize(shell, "display", fontSize * 2)
+  // A size written for a base font of 12, scaled to the user's.
+  function px(n) { return Math.round(n * fontSize / 12) }
 
   property FileView colorsFile: FileView {
     path: theme.followOmarchy ? theme.themeDir + "/colors.toml" : ""
