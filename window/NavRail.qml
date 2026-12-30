@@ -45,7 +45,8 @@ Rectangle {
     theme: rail.theme
     scope: rail.scope
     tipLayer: rail.tipLayer
-    tip: rail.labeled ? "" : label
+    tip: label
+    tipBeside: true
     selected: mode ? on && !rail.labeled : rail.view !== "" && command === "view." + rail.view
     onKey: function(event) { rail.key(event) }
     onRun: function(id) { rail.run(id) }

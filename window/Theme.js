@@ -164,6 +164,24 @@ function shade(color, factor) {
   }).join("")
 }
 
+// "#aarrggbb" or "#rrggbb" drawn over the opaque "#rrggbb" `on`.
+function over(color, on) {
+  return color.length === 7 ? color : mix(on, "#" + color.slice(3), parseInt(color.substr(1, 2), 16) / 255)
+}
+
+// The cursor ring while the pane has the keys: borderStrong, unless a theme's
+// is the accent, the other ring's color.
+function idleRing(r) {
+  if (contrast(over(r.borderStrong, r.canvas), r.accent) >= 1.5) return r.borderStrong
+  return "#2e" + r.textPrimary.slice(-6)
+}
+
+// The outline of a keycap on accentFill: borderStrong, unless it vanishes there.
+function fillOutline(r) {
+  if (contrast(over(r.borderStrong, r.accentFill), r.accentFill) >= 1.1) return r.borderStrong
+  return "#66" + r.accentOn.slice(-6)
+}
+
 // Every color role. source is BRAND, or { palette, shell, ansi } as
 // parseColors, parseShell and parseAnsi read the Omarchy theme.
 function roles(source) {
@@ -181,12 +199,14 @@ function roles(source) {
   var behind = "#" + elevated.slice(-6)
   function readable(color) { return lift(color, behind, 4.5, fg) }
   // Text of any color keeps 3:1 on the row highlight and the panels, the two
-  // fills farthest from the background. A light theme's accent can lack it.
+  // fills farthest from the background, and on the rail, which a light theme
+  // darkens. A light theme's accent can lack it.
   var activeFill = mix(bg, fg, 0.12)
-  function visible(color) { return lift(lift(color, activeFill, 3, fg), behind, 3, fg) }
+  var rail = shade(bg, 1 / 1.18)
+  function visible(color) { return lift(lift(lift(color, activeFill, 3, fg), behind, 3, fg), rail, 3, fg) }
   return {
     canvas: bg,
-    rail: shade(bg, 1 / 1.18),
+    rail: rail,
     surface: mix(bg, fg, 0.04),
     elevated: elevated,
     activeFill: activeFill,
@@ -225,6 +245,9 @@ if (typeof module !== "undefined") {
     mix: mix,
     lift: lift,
     shade: shade,
+    over: over,
+    idleRing: idleRing,
+    fillOutline: fillOutline,
     roles: roles
   }
 }

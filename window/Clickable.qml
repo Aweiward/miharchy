@@ -23,7 +23,7 @@ Item {
   property bool hovered: area.containsMouse && !disabled
   property bool down: area.pressed && !disabled && !ignored
   property bool selected: false
-  // The keyboard cursor. cursorColor drops to borderStrong while the pane has the keys.
+  // The keyboard cursor. cursorColor drops to theme.cursorIdle while the pane has the keys.
   property bool cursor: false
   property color cursorColor: theme.accent
   property bool disabled: false
@@ -52,6 +52,8 @@ Item {
   // that holds it, so no view clips it; the window's content item without one.
   property string tip: ""
   property Item tipLayer: null
+  // To the control's right instead: the rail, whose next item is below.
+  property bool tipBeside: false
   readonly property string tipText: disabled && reason !== "" ? reason : tip
   // Read as the tooltip shows: keys.json binds after the control is made.
   readonly property string tipKey: disabled || !tipShown ? "" : Menus.keyOf(command)
@@ -113,10 +115,11 @@ Item {
       text: control.tipText
       keycap: control.tipKey
       parent: control.tipLayer || control.Window.contentItem
-      // Below the control, above it at the bottom edge, inside the layer.
+      // Below the control, above it at the bottom edge, inside the layer; or beside it.
       readonly property point at: parent ? control.mapToItem(parent, control.width / 2, 0) : Qt.point(0, 0)
-      x: Math.max(4, Math.min(at.x - width / 2, (parent ? parent.width : 0) - width - 4))
-      y: parent && at.y + control.height + height + 8 > parent.height ? at.y - height - 6 : at.y + control.height + 6
+      x: control.tipBeside ? at.x + control.width / 2 + 8 : Math.max(4, Math.min(at.x - width / 2, (parent ? parent.width : 0) - width - 4))
+      y: control.tipBeside ? at.y + (control.height - height) / 2
+        : parent && at.y + control.height + height + 8 > parent.height ? at.y - height - 6 : at.y + control.height + 6
     }
   }
 }

@@ -8,6 +8,7 @@ Rectangle {
   property string text: ""
   property color textColor: theme.textSecondary
   property color fill: theme.surface
+  property color outline: theme.borderStrong
 
   visible: text !== ""
   // From the text, not visible: a hidden parent must not change the width.
@@ -16,7 +17,7 @@ Rectangle {
   radius: theme.px(4)
   color: fill
   border.width: 1
-  border.color: theme.borderStrong
+  border.color: cap.outline
 
   Text {
     id: label

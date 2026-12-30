@@ -70,8 +70,9 @@
     ["library-search-results", type("lantern"), paneSettled],
     ["library-no-results", type("nothing has this title")],
     ["library-pane-toggle", cmd("library.cancel", "library.paneToggle"), libraryUp],
-    ["library-pane-focus", cmd("library.paneToggle", "library.paneFocus"), libraryUp],
-    [null, cmd("manga.paneBack")],
+    // Under 1000 px of content the pane is a drawer that the row before opened.
+    ["library-pane-focus", function() { if (!root.paneShown) root.run("library.paneToggle"); root.run("library.paneFocus") }, libraryUp],
+    [null, function() { root.run("manga.paneBack"); if (Pane.mode(root.contentWidth) === "drawer") root.run("library.paneDrawer") }],
     ["library-grouped", cmd("library.group"), libraryUp],
     ["library-list", cmd("library.group", "library.group", "library.display"), libraryUp],
     ["library-modes", cmd("library.display", "mode.incognito", "mode.downloadedOnly"), function() { return root.downloadedOnly && root.settingsState.values.incognito && libraryUp() }],

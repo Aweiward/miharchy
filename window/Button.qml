@@ -55,6 +55,7 @@ Clickable {
       text: button.keyName
       textColor: button.primary ? button.theme.accentOn : button.theme.textSecondary
       fill: button.primary ? "transparent" : button.theme.canvas
+      outline: button.primary ? button.theme.fillOutline : button.theme.borderStrong
     }
   }
 }

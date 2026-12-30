@@ -49,6 +49,9 @@ QtObject {
   readonly property color download: roles.download
   readonly property color bookmark: roles.bookmark
   readonly property color urgent: roles.urgent
+  // The cursor ring while the pane has the keys, and a keycap's outline on accentFill.
+  readonly property color cursorIdle: T.idleRing(roles)
+  readonly property color fillOutline: T.fillOutline(roles)
 
   // The old names, as aliases of the roles.
   readonly property color background: canvas

@@ -52,8 +52,8 @@ function counts(most) {
 }
 
 var UNSORTED = [
-  // Mihon's More screen toggles, also in the palette. The status bar and
-  // the reader show them while on (modes()).
+  // Mihon's More screen toggles, also in the palette. The rail and
+  // the reader show them while on.
   { key: "downloadedOnly", label: "Downloaded only", type: "bool", default: false, store: "meta" },
   { key: "incognito", label: "Incognito mode", type: "bool", default: false, store: "meta" },
   // Not in Mihon: the manga detail takes its accent from the cover (Scan.accent; Komikku's cover theme).
@@ -594,7 +594,7 @@ function commit(row, text, home, values) {
   return done
 }
 
-// The modes on, as the status bar names them beside the connection.
+// The modes on, by name.
 var MODES = [["downloadedOnly", "downloaded only"], ["incognito", "incognito"]]
 
 function modes(values) {

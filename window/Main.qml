@@ -60,6 +60,9 @@ Scope {
   property var paneState: Pane.initial()
   property bool paneReady: false
   readonly property int windowWidth: window.width
+  // The window without the rail: the pane's rules read this width. The rail
+  // reads only the window's, so neither can move the other.
+  readonly property int contentWidth: windowWidth - navRail.width
   readonly property bool paneSupported: Pane.supportsPane(view, libraryView.screen)
   readonly property bool paneOpen: paneReady && Pane.visible(paneState)
   readonly property bool paneShown: paneSupported && paneOpen
@@ -74,14 +77,14 @@ Scope {
   // The width while the splitter drags, else the stored one the window can give.
   property int paneDrag: 0
   readonly property int paneGridMin: Pane.gridMin(Library.cellWidth(libraryView.prefs, theme.fontSize), theme.fontSize)
-  readonly property int paneWidth: paneDrag || Pane.width(Pane.storedWidth(paneStore.values.paneWidth), windowWidth, paneGridMin)
+  readonly property int paneWidth: paneDrag || Pane.width(Pane.storedWidth(paneStore.values.paneWidth) || Pane.MIN_WIDTH, contentWidth, paneGridMin)
   readonly property bool followsHover: paneStore.values.paneFollowsHover === "on"
   // The manga the pane shows across Library, Updates, and History, or null.
   readonly property var paneTarget: Pane.viewTarget(view, Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover), updatesView.rows, updatesView.cursor, historyView.entries, historyView.cursor)
   readonly property bool paneOn: paneState.on
   // The sort and filter panel sits in the pane's column, over the pane.
-  readonly property bool optionsDocked: view === "library" && libraryView.optionsOpen && Pane.panelMode(windowWidth, paneShown) === "docked"
-  onWindowWidthChanged: paneState = Pane.reduce(paneState, { type: "width", width: windowWidth })
+  readonly property bool optionsDocked: view === "library" && libraryView.optionsOpen && Pane.panelMode(contentWidth, paneShown) === "docked"
+  onContentWidthChanged: paneState = Pane.reduce(paneState, { type: "width", width: contentWidth })
   onPaneTargetChanged: paneDebounce.restart()
   onPaneShownChanged: {
     if (paneShown) paneSync()
@@ -170,7 +173,7 @@ Scope {
   }
 
   Component.onCompleted: {
-    paneState = Pane.reduce(paneState, { type: "width", width: windowWidth })
+    paneState = Pane.reduce(paneState, { type: "width", width: contentWidth })
     var problems = Commands.bind(keysFile.text())
     problems.forEach(function(p) { console.warn("miharchy: keys.json: " + p) })
     if (problems.length) libraryView.reduce({ type: "note", text: "keys.json: " + problems.join("; ") + " (ignored)" })
@@ -642,6 +645,21 @@ Scope {
     return id !== null
   }
 
+  // A click on a control whose command has no key in this scope (SPEC.md
+  // section 3): handleKey's clean-up, then the command. Nothing while a field
+  // edits, Setup asks y/n or the palette is open; an armed manga remove takes
+  // the click as its cancel.
+  function runFromPointer(id) {
+    if (overlay.editing || setupView.confirming || paletteOpen) return
+    const command = overlay.scope === "manga-remove" ? "manga.disarm" : id
+    libraryView.keyed(command)
+    updatesView.paneNote = ""
+    historyView.paneNote = ""
+    if (command !== "updates.deleteDownload") updatesView.armed = false
+    if (command !== "downloads.clear") downloadsView.armed = false
+    run(command)
+  }
+
   // Letting go of the pause key resumes auto-scroll. A repeat's release is
   // not the real one.
   function handleRelease(event) {
@@ -988,55 +1006,32 @@ Scope {
 
       Keys.onReleased: function(event) { root.handleRelease(event) }
 
-      Row {
-        id: tabs
-        x: theme.fontSize * 2
-        height: theme.fontSize * 3.5
-        spacing: theme.fontSize * 2
-
-        Repeater {
-          model: Model.VIEWS
-
-          Item {
-            id: tab
-            required property var modelData
-            readonly property bool current: modelData.id === root.view
-            width: label.implicitWidth
-            height: tabs.height
-
-            Text {
-              id: label
-              anchors.verticalCenter: parent.verticalCenter
-              // Styled for the key's color; Model.VIEWS is constant text.
-              textFormat: Text.StyledText
-              text: "<font color='" + theme.muted + "'>" + tab.modelData.key + "</font> " + tab.modelData.title
-              color: tab.current ? theme.foreground : theme.muted
-              font.family: theme.fontFamily
-              font.pixelSize: theme.fontSize
-            }
-
-            Rectangle {
-              anchors.bottom: parent.bottom
-              anchors.bottomMargin: theme.fontSize * 0.6
-              width: parent.width
-              height: 2
-              color: theme.accent
-              visible: tab.current
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.handleKey({ key: tab.modelData.key.charCodeAt(0), text: tab.modelData.key, modifiers: 0 })
-            }
-          }
-        }
+      NavRail {
+        id: navRail
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        windowWidth: root.windowWidth
+        view: root.view
+        queued: downloadsView.queue.items.length
+        syncState: syncView.sync.state
+        downloadedOnly: root.downloadedOnly
+        incognito: root.settingsState.values.incognito === true
+        newVersion: root.code.changed
+        connectionText: ({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.connection.state] || ""
+        connected: root.connection.state === "ok" || root.connection.state === "loading"
+        scope: root.overlay.scope
+        tipLayer: keyRoot
+        // A click while a field edits does nothing, so no text is lost.
+        onKey: function(event) { if (!root.overlay.editing) root.handleKey(event) }
+        onRun: function(id) { root.runFromPointer(id) }
       }
 
       Item {
-        anchors.top: tabs.bottom
-        anchors.bottom: status.top
-        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: hintArea.top
+        anchors.left: navRail.right
         anchors.right: parent.right
 
         LibraryView {
@@ -1047,7 +1042,7 @@ Scope {
           anchors.right: parent.right
           anchors.rightMargin: root.paneMargin
           visible: root.view === "library" && screen === "grid"
-          paneMode: Pane.mode(root.windowWidth)
+          paneMode: Pane.mode(root.contentWidth)
           optionsDocked: root.optionsDocked
           hoverTracked: root.paneShown && root.followsHover
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
@@ -1160,7 +1155,7 @@ Scope {
           anchors.right: parent.right
           anchors.rightMargin: root.paneMargin
           visible: root.view === "history"
-          paneMode: Pane.mode(root.windowWidth)
+          paneMode: Pane.mode(root.contentWidth)
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
           config: root.config
@@ -1182,7 +1177,7 @@ Scope {
           anchors.right: parent.right
           anchors.rightMargin: root.paneMargin
           visible: root.view === "updates"
-          paneMode: Pane.mode(root.windowWidth)
+          paneMode: Pane.mode(root.contentWidth)
           onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           downloadedOnly: root.downloadedOnly
           theme: theme
@@ -1341,7 +1336,7 @@ Scope {
               startWidth = paneBox.width
             }
             onPositionChanged: function(mouse) {
-              if (pressed) root.paneDrag = Pane.width(startWidth - (mapToItem(null, mouse.x, 0).x - startX), root.windowWidth, root.paneGridMin)
+              if (pressed) root.paneDrag = Pane.width(startWidth - (mapToItem(null, mouse.x, 0).x - startX), root.contentWidth, root.paneGridMin)
             }
             onReleased: {
               if (root.paneDrag) paneStore.set([{ key: "paneWidth", value: String(root.paneDrag) }])
@@ -1454,52 +1449,24 @@ Scope {
         }
       }
 
-      Item {
-        id: status
+      Rectangle {
+        id: hintArea
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
+        anchors.left: navRail.right
         anchors.right: parent.right
-        anchors.leftMargin: theme.fontSize * 2
-        anchors.rightMargin: theme.fontSize * 2
-        // A hint wider than the space beside the connection state wraps,
-        // and the bar grows up to hold it.
-        height: Math.max(theme.fontSize * 2.5, hintBar.height + theme.fontSize)
-
-        Text {
-          id: connectionText
-          anchors.left: parent.left
-          anchors.verticalCenter: parent.verticalCenter
-          // The modes on follow, in the accent color, as Mihon's banners.
-          // Styled for that color; the states and Settings.modes are constant text.
-          textFormat: Text.StyledText
-          text: [({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.connection.state]].concat(Settings.modes(root.settingsState.values).map(function(m) { return "<font color='" + theme.accent + "'>" + m + "</font>" })).join("&nbsp;&nbsp;&nbsp;")
-          readonly property string barState: root.connection.state
-          color: barState === "ok" || barState === "loading" ? theme.muted : theme.urgent
-          font.family: theme.fontFamily
-          font.pixelSize: theme.fontSmall
-        }
+        // A hint that wraps grows the bar up to hold it.
+        height: Math.max(theme.px(32), hintBar.height + theme.px(12))
+        color: theme.rail
 
         HintBar {
           id: hintBar
-          anchors.right: parent.right
+          anchors.left: parent.left
+          anchors.leftMargin: theme.fontSize * 2
           anchors.verticalCenter: parent.verticalCenter
           text: root.overlay.hint
           // An edit field's or a consent's hint names fixed keys.
           scope: root.keyProblems === null || root.overlay.editing || setupView.confirming ? "" : root.overlay.scope
-          maxWidth: parent.width - connectionText.width - theme.fontSize * 2 - (codeHint.visible ? codeHint.width + theme.fontSize * 2 : 0)
-          theme: theme
-          onKey: function(event) { root.handleKey(event) }
-        }
-
-        HintBar {
-          id: codeHint
-          anchors.left: connectionText.right
-          anchors.leftMargin: theme.fontSize * 2
-          anchors.verticalCenter: parent.verticalCenter
-          visible: root.code.changed
-          text: root.code.changed ? "new version   Q restart" : ""
-          scope: root.overlay.scope
-          color: theme.accent
+          maxWidth: parent.width - theme.fontSize * 4
           theme: theme
           onKey: function(event) { root.handleKey(event) }
         }
@@ -1624,8 +1591,8 @@ Scope {
 
       // Mihon's snackbar after a mark read, kept until answered.
       Rectangle {
-        anchors.bottom: status.top
-        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: hintArea.top
+        anchors.horizontalCenter: hintArea.horizontalCenter
         width: askText.implicitWidth + theme.fontSize * 3
         height: askText.implicitHeight + theme.fontSize * 1.5
         visible: root.trackAsk !== null

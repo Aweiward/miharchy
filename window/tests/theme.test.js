@@ -142,26 +142,40 @@ test("parseAnsi reads color2 and color3", () => {
 });
 
 // The colors.toml of Omarchy themes, the keys the window reads. Daniel Boone
-// is dark, with its menu background; the other two are light.
+// is dark, with its menu background; the next two are light; tokyo-night is
+// the shots' theme, whose menu border is its accent.
 const THEMES = {
   "daniel-boone": { colors: 'accent="#d47a32"\nmuted="#595f53"\nbackground="#0d100d"\nforeground="#ebe3d2"\nred="#b8472e"', shell: '[menu]\nbackground="#0d100d"' },
   "catppuccin-latte": { colors: 'accent="#1e66f5"\nmuted="#acb0be"\nbackground="#eff1f5"\nforeground="#4c4f69"\nred="#d20f39"', shell: "" },
   "rose-pine": { colors: 'accent="#56949f"\nmuted="#cecacd"\nbackground="#faf4ed"\nforeground="#575279"\nred="#b4637a"', shell: "" },
+  "tokyo-night": { colors: 'accent="#7aa2f7"\nmuted="#414868"\nbackground="#1a1b26"\nforeground="#a9b1d6"\nred="#f7768e"', shell: '[menu]\nbackground="#24283b"\nborder="#7aa2f7"' },
 };
+const SOURCES = [["brand", T.BRAND]].concat(Object.entries(THEMES).map(([name, t]) =>
+  [name, { palette: T.parseColors(t.colors), shell: T.parseShell(t.shell), ansi: T.parseAnsi(t.colors) }]));
 
 test("every text color has 3:1 against every fill it can sit on, brand and themed", () => {
-  const sources = [["brand", T.BRAND]].concat(Object.entries(THEMES).map(([name, t]) =>
-    [name, { palette: T.parseColors(t.colors), shell: T.parseShell(t.shell), ansi: T.parseAnsi(t.colors) }]));
   const low = [];
-  for (const [name, source] of sources) {
+  for (const [name, source] of SOURCES) {
     const r = T.roles(source);
     const check = (text, fill) => {
       const ratio = T.contrast(r[text], "#" + r[fill].slice(-6));
       if (ratio < 3) low.push(`${name} ${text} on ${fill} ${ratio.toFixed(2)}`);
     };
     for (const text of ["textPrimary", "textSecondary", "textMuted", "accent", "accentText", "urgent", "download", "bookmark"])
-      for (const fill of ["canvas", "surface", "elevated", "activeFill"]) check(text, fill);
+      for (const fill of ["canvas", "rail", "surface", "elevated", "activeFill"]) check(text, fill);
     check("accentOn", "accentFill");
   }
   assert.deepEqual(low, []);
+});
+
+test("the ring while the pane has the keys, and a keycap on a filled button, stay apart from the accent", () => {
+  for (const [name, source] of SOURCES) {
+    const r = T.roles(source);
+    const ring = T.contrast(T.over(T.idleRing(r), r.canvas), r.accent);
+    assert.ok(ring >= 1.5, `${name} ring ${ring.toFixed(2)}`);
+    const cap = T.contrast(T.over(T.fillOutline(r), r.accentFill), r.accentFill);
+    assert.ok(cap >= 1.1, `${name} keycap ${cap.toFixed(2)}`);
+  }
+  assert.equal(T.idleRing(T.BRAND), T.BRAND.borderStrong, "brand keeps its ring");
+  assert.equal(T.fillOutline(T.BRAND), T.BRAND.borderStrong, "brand keeps its keycap");
 });
