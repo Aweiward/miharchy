@@ -28,6 +28,7 @@ import kotlin.test.assertTrue
 /** What each `update` asked for, and the details the source answers with: always new ones, so a kept title shows core dropped them. */
 object DetailsSite {
     val asked = CopyOnWriteArrayList<Boolean>()
+    @Volatile var title = "Fetched"
 }
 
 class FixtureDetails : HttpSource() {
@@ -41,7 +42,7 @@ class FixtureDetails : HttpSource() {
     override suspend fun getSearchManga(page: Int, query: String, filters: FilterList) = getPopularManga(page)
     override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, needsDetails: Boolean, needsChapters: Boolean): SMangaUpdate {
         DetailsSite.asked += needsDetails
-        val details = SManga.create().apply { url = manga.url; title = "Fetched"; author = "Fetched author"; thumbnail_url = "$baseUrl/new.png"; initialized = true }
+        val details = SManga.create().apply { url = manga.url; title = DetailsSite.title; author = "Fetched author"; thumbnail_url = "$baseUrl/new.png"; initialized = true }
         return SMangaUpdate(details, listOf(SChapter.create().apply { url = "/c/1"; name = "Chapter 1" }))
     }
     override suspend fun getPageList(chapter: SChapter) = emptyList<Page>()
@@ -51,6 +52,36 @@ class FixtureDetails : HttpSource() {
 
 class UpdateDetailsTest {
     private val work = Files.createTempDirectory("details")
+
+    /** Mangafreak's details send `title: ""`. Mihon never stores a blank title, and a listing fills one that is blank. */
+    @Test
+    fun aBlankTitleFromTheSourceNeverReplacesTheStoredOne() = runBlocking {
+        TestRepo(work, "eu.kanade.tachiyomi.extension.en.fixturedetails").use { repo ->
+            val (ks, key) = repo.keystore("details")
+            repo.publish(key, 1, repo.jar(listOf(FixtureDetails::class.java), ks))
+            Database(work.resolve("core.db")).use { db ->
+                val extensions = Extensions(db, TestHost.host, work.resolve("extensions"), allowPlainHttp = true)
+                extensions.routes.call("extensionRepo.add", buildJsonObject { put("url", repo.base) })
+                extensions.routes.call("extension.install", buildJsonObject { put("pkgName", repo.pkg) })
+                val browse = Browse(db, TestHost.host, extensions, work.resolve("covers"), DownloadsFolder(work.resolve("downloads")))
+                val sid = browse.routes.call("source.list")["sources"]!!.jsonArray.last().jsonObject["id"]!!.jsonPrimitive.content
+                suspend fun listed() = browse.routes.call("source.popular", buildJsonObject { put("source", sid); put("page", 1) })["mangas"]!!.jsonArray.single().jsonObject
+                val id = listed()["id"]!!.jsonPrimitive.long
+                suspend fun title() = browse.routes.call("manga.get", buildJsonObject { put("id", id) })["manga"]!!.jsonObject["title"]!!.jsonPrimitive.content
+
+                DetailsSite.title = ""
+                try {
+                    browse.refresh(id)
+                    assertEquals("Listed", title())
+                } finally { DetailsSite.title = "Fetched" }
+
+                // A title an earlier version blanked: the next listing puts it back, and the details stay.
+                db.run { c -> c.update("UPDATE manga SET remote_title = '' WHERE id = ?", id) }
+                assertEquals("Listed", listed()["title"]!!.jsonPrimitive.content)
+                assertEquals("Fetched author", browse.routes.call("manga.get", buildJsonObject { put("id", id) })["manga"]!!.jsonObject["author"]!!.jsonPrimitive.content)
+            }
+        }
+    }
 
     @Test
     fun aLibraryUpdateFetchesDetailsForAMangaThatLacksThemOrWhenUpdateMangasIsOn() = runBlocking {

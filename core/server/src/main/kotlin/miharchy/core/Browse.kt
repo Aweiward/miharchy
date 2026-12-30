@@ -213,7 +213,7 @@ class Browse(
     private fun upsertListed(c: Connection, source: Long, m: JsonObject): JsonObject = c.prepareStatement(
         """INSERT INTO manga (source_id, remote_url, remote_title, remote_cover) VALUES (?, ?, ?, ?)
            ON CONFLICT (source_id, remote_url) DO UPDATE SET
-             remote_title = CASE WHEN state_initialized = 0 THEN excluded.remote_title ELSE remote_title END,
+             remote_title = CASE WHEN excluded.remote_title != '' AND (state_initialized = 0 OR remote_title = '') THEN excluded.remote_title ELSE remote_title END,
              remote_cover = CASE WHEN state_initialized = 0 THEN coalesce(excluded.remote_cover, remote_cover) ELSE remote_cover END
            RETURNING id, remote_title, remote_cover, user_favorite_at""",
     ).use { p ->
@@ -335,9 +335,11 @@ class Browse(
         val list = reply["chapters"]!!.jsonArray.map { it.jsonObject }.filter { it.s("url") != null }
         // An empty list is a source failure, never a reason to drop the chapters the user has read.
         if (list.isEmpty()) throw ApiError(Kind.source, "The source returned no chapters for ${row.fields.s("title")}.")
+        // A details page the source no longer parses gives a blank title. Mihon never stores one.
+        val title = m.s("title")?.takeIf { it.isNotBlank() } ?: row.fields.s("title").orEmpty()
         // Many sources leave the number unset; Mihon reads it from the names, with the whole list for context.
         val numbers = ChapterRecognition.parseChapterNumbers(
-            m.s("title") ?: row.fields.s("title").orEmpty(),
+            title,
             list.map { ChapterRecognition.Chapter(it.s("name").orEmpty(), it["chapterNumber"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: -1.0) },
         ).map { n -> n.chapter?.let(ChapterRecognition::toDouble) ?: -1.0 }
         val coverChanged = fetched && m.s("thumbnailUrl") != null && m.s("thumbnailUrl") != row.fields.s("thumbnailUrl")
@@ -348,7 +350,7 @@ class Browse(
                          remote_status = ?, remote_cover = coalesce(?, remote_cover), remote_update_strategy = ?, remote_memo = ?,
                          state_initialized = max(state_initialized, ?), state_chapter_last_update = ? WHERE id = ?""",
                 ).use { p ->
-                    p.setString(1, m.s("title") ?: row.fields.s("title")); p.setString(2, m.s("author")); p.setString(3, m.s("artist"))
+                    p.setString(1, title); p.setString(2, m.s("author")); p.setString(3, m.s("artist"))
                     p.setString(4, m.s("description")); p.setString(5, m.s("genre")); p.setInt(6, m["status"]?.jsonPrimitive?.intOrNull ?: 0)
                     p.setString(7, m.s("thumbnailUrl")); p.setInt(8, if (m.s("updateStrategy") == "ONLY_FETCH_ONCE") 1 else 0)
                     p.setString(9, (m["memo"] as? JsonObject ?: JsonObject(emptyMap())).toString())
