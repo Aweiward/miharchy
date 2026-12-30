@@ -58,6 +58,8 @@ Item {
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.AllButtons
+    // Nothing behind the menu shows a hover or a tooltip.
+    hoverEnabled: true
     onPressed: menu.close()
   }
 
@@ -114,7 +116,10 @@ Item {
             textFormat: Text.PlainText
             anchors.left: parent.left
             anchors.leftMargin: menu.theme.fontSize * 0.75
+            anchors.right: keyName.left
+            anchors.rightMargin: menu.theme.fontSize * 0.75
             anchors.verticalCenter: parent.verticalCenter
+            elide: Text.ElideRight
             text: row.modelData.label
             color: !row.modelData.enabled ? menu.theme.muted : row.current ? menu.theme.selectedText : menu.theme.foreground
             font.family: menu.theme.fontFamily
@@ -122,6 +127,7 @@ Item {
           }
 
           Text {
+            id: keyName
             textFormat: Text.PlainText
             anchors.right: parent.right
             anchors.rightMargin: menu.theme.fontSize * 0.75

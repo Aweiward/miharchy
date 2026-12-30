@@ -24,6 +24,8 @@ Item {
   property var set: null
   property int cursor: 0
   property bool counting: false
+  // The scope a key runs in now, which the tracker question can hold.
+  property string scope: "next-chapters"
   property string note: ""
   // NextChapters.start()'s run, the last one; null before the first.
   property var lastRun: null
@@ -38,6 +40,8 @@ Item {
   // The run queued chapters; the window shows the queue.
   signal queued()
   signal key(var event)
+  // A click whose command has no key in scope (runFromPointer).
+  signal command(string id)
   signal editEnded()
 
   visible: open
@@ -168,11 +172,12 @@ Item {
     theme: view.theme
     title: view.set ? "Download for " + view.set.label + (view.set.label === view.set.manga.length + " manga" ? "" : " (" + view.set.manga.length + " manga)") : ""
     closeCommand: "nextChapters.close"
-    scope: "next-chapters"
+    scope: view.scope
     tipLayer: view.parent
     // Its key would only leave the number field.
     onClosed: view.endEdit()
     onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
 
     Column {
       x: -view.theme.px(8)
@@ -189,10 +194,11 @@ Item {
           text: modelData.label
           current: index === view.cursor
           disabled: view.counting
-          onClicked: {
-            view.cursor = index
-            view.key(Commands.enter())
-          }
+          command: "nextChapters.choose"
+          scope: view.scope
+          onClicked: view.cursor = index
+          onKey: function(event) { view.key(event) }
+          onRun: function(id) { view.command(id) }
         }
       }
 

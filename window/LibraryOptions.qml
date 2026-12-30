@@ -15,9 +15,8 @@ Panel {
   // Tall enough for every row.
   readonly property real fullHeight: column.implicitHeight + theme.px(48 + 16)
 
-  // The cursor goes to a row, and a click on it chooses it (Enter).
+  // A click on a row: the cursor goes there, then its command runs.
   signal pointed(int index)
-  signal chosen(int index)
 
   title: "Sort and filter"
   closeCommand: "library.optionsClose"
@@ -82,7 +81,11 @@ Panel {
             text: option.stepper ? "Columns" : option.row.label
             detail: ({ asc: "↑", desc: "↓", exclude: "Not" })[option.row.state] || ""
             // Only the steps change the columns; a click beside them moves the cursor.
-            onClicked: option.stepper ? panel.pointed(option.index) : panel.chosen(option.index)
+            command: option.stepper ? "" : "library.optionsChoose"
+            scope: panel.scope
+            onClicked: panel.pointed(option.index)
+            onKey: function(event) { panel.key(event) }
+            onRun: function(id) { panel.run(id) }
 
             Loader {
               anchors.right: parent.right

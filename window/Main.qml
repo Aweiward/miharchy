@@ -1049,6 +1049,7 @@ Scope {
           paneChapter: paneManga !== -1 ? root.paneDetail.next.number : -1
           uncovered: !root.paletteOpen && !mangaDetail.open && !trackPanel.open && /^(library|manga|menu|track-ask)/.test(root.overlay.scope)
           keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" && root.overlay.editing !== "library"
           tipLayer: keyRoot
           onCommand: function(id) { root.runFromPointer(id) }
           onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
@@ -1380,8 +1381,9 @@ Scope {
               onRun: function(id) { root.runFromPointer(id) }
               rows: libraryView.optionRows
               cursor: libraryView.optionsCursor
-              onPointed: function(index) { libraryView.pointOption(index, false) }
-              onChosen: function(index) { libraryView.pointOption(index, true) }
+              scope: root.overlay.scope
+              onPointed: function(index) { libraryView.pointOption(index) }
+              onClosed: libraryView.ready()
             }
 
             Rectangle {
@@ -1558,6 +1560,8 @@ Scope {
           downloadsView.run("downloads.open")
         }
         onKey: function(event) { event.accepted = root.handleKey(event) }
+        scope: root.overlay.scope
+        onCommand: function(id) { root.runFromPointer(id) }
         onEditEnded: keyRoot.forceActiveFocus()
       }
 

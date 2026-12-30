@@ -35,7 +35,11 @@ Rectangle {
   ]
   // The words and the keys, the words alone, or icons: the most that fits.
   readonly property real words: metrics.font ? actions.reduce(function(sum, a) { return sum + Math.ceil(metrics.advanceWidth(a.label)) + theme.px(a.danger ? 48 : 24) }, 0) : 0
-  readonly property real rest: Math.ceil(metrics.advanceWidth("000 selected")) + theme.px(12 * 2 + 32 + 4 * 11)
+  // As wide as three digits at least, so a few more manga never change the tier.
+  readonly property real counted: metrics.font ? Math.ceil(metrics.advanceWidth(String(count).padStart(3, "0") + " selected")) : 0
+  readonly property real rest: counted + theme.px(12 * 2 + 32 + 4 * 11)
+  // An icon's width: less when large text in a narrow window would push "…" out.
+  readonly property real tile: Math.min(theme.px(32), Math.floor((width - counted - theme.px(12 * 2 + 4 + 4 * 9)) / (actions.length + 1)))
   readonly property bool worded: words + rest <= width
   readonly property bool keyed: words + rest + actions.length * theme.px(26) <= width
 
@@ -93,7 +97,7 @@ Rectangle {
 
       Act {
         required property var modelData
-        width: bar.worded ? implicitWidth - theme.px(4) : theme.px(32)
+        width: bar.worded ? implicitWidth - theme.px(4) : bar.tile
         variant: modelData.danger ? "danger" : "secondary"
         restBorder: modelData.danger ? theme.urgent : "transparent"
         text: bar.worded ? modelData.label : ""
@@ -107,8 +111,8 @@ Rectangle {
     IconButton {
       id: moreButton
       theme: bar.theme
-      width: bar.theme.px(32)
-      height: width
+      width: bar.worded ? bar.theme.px(32) : bar.tile
+      height: bar.theme.px(32)
       icon: "more"
       tip: "More"
       tipLayer: bar.tipLayer

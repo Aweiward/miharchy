@@ -132,10 +132,13 @@ Item {
   readonly property alias searchField: field
 
   readonly property bool listed: prefs.libraryDisplay === "list"
-  // How far j and k move the cursor: GridView's own column count.
-  readonly property int columns: Library.columns(prefs, grid.width, theme.fontSize)
+  // GridView's own column count, in list mode too: cells that changed size with the display would put the
+  // cursor's row out of view on the way back.
+  readonly property int gridColumns: Library.columns(Object.assign({}, prefs, { libraryDisplay: "grid" }), grid.width, theme.fontSize)
+  // How far j and k move the cursor.
+  readonly property int columns: listed ? 1 : gridColumns
   // The cover size sets the count, and the cells then share the whole width.
-  readonly property var cellPrefs: Object.assign({}, prefs, { libraryColumns: String(columns) })
+  readonly property var cellPrefs: Object.assign({}, prefs, { libraryColumns: String(gridColumns) })
   // The grid style (Library.GRID_STYLES): where the title shows.
   readonly property string gridStyle: prefs.libraryGridStyle
 
@@ -163,6 +166,10 @@ Item {
   property bool hoverTracked: false
   property int hovered: -1
   property int hoverId: -1
+  // Another field edits, the pane's notes say: the search takes no focus from it.
+  property bool blocked: false
+  // The pane took the keys, so x is its own now: a waiting confirm ends, as a key ends it.
+  onPaneFocusedChanged: if (paneFocused && armed !== "") keyed(null)
   // A click on a cover: the pane gives the keys back.
   signal poked()
   // A right click on a manga: the context menu opens at x, y (window
@@ -215,7 +222,10 @@ Item {
     Qt.callLater(show)
   }
   onHoverTrackedChanged: if (!hoverTracked) hoverGone()
-  onListedChanged: { show(); hoverCell = null }
+  onListedChanged: {
+    hoverCell = null
+    Qt.callLater(show)
+  }
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
 
@@ -413,16 +423,17 @@ Item {
     })
   }
 
-  // A click on a panel row moves its cursor; a double click then sends Enter.
-  function pointOption(index, twice) {
+  // A click on a panel row moves its cursor, before the row's own command.
+  function pointOption(index) {
+    ready()
     reduce({ type: "optionsPoint", index: index })
-    if (twice) key(Commands.enter())
   }
 
   // Before a click on a control runs its command: the search closes and keeps
   // its query, and the keys come back from the pane, so the command's key
   // means what it means here.
   function ready() {
+    if (blocked) return
     if (editing) closeSearch()
     poked()
   }
@@ -522,6 +533,7 @@ Item {
     const over = at.x >= 0 && at.y >= 0 && at.x < items.width && at.y < items.height
     hoverCell = pointable && over ? items.itemAt(at.x + items.contentX, at.y + items.contentY) : null
     if (hoverCell) hover(hoverCell.modelData.id)
+    else hoverGone()
   }
 
   HoverHandler {
@@ -711,6 +723,8 @@ Item {
   readonly property bool compact: paneMode !== "docked" || width < theme.px(850)
   readonly property bool fieldShown: !compact || editing || query !== ""
   readonly property bool barShown: selected.length > 0 || armed !== ""
+  // Whether a cover offers its next chapter: not while a click there means the selection or the confirm.
+  readonly property bool resumable: !!config && !menuOpen && !barShown
   // With the tabs hidden, the line under the toolbar names the shown category first.
   readonly property string header: switcher.length > 1 && !tabbedShown && shown ? shown.name : ""
 
@@ -775,7 +789,10 @@ Item {
           // As Library.tabLabel(): with the setting on, or while a search runs.
           count: tab && Library.tabLabel(tab, view.prefs, view.query) !== tab.name ? tab.manga.length : -1
           selected: index === view.switcherIndex
-          onClicked: view.showCategory({ type: "tab", id: view.switcher[tabChip.index].id })
+          onClicked: {
+            view.ready()
+            view.showCategory({ type: "tab", id: view.switcher[tabChip.index].id })
+          }
         }
       }
 
@@ -788,6 +805,7 @@ Item {
         // Too narrow for the shown category's chip: this one stands for it.
         selected: chips.fold.more && !chips.fold.shown[view.switcherIndex]
         onClicked: {
+          view.ready()
           const hidden = view.switcher.filter(function(_, i) { return !chips.fold.shown[i] })
           const at = mapToItem(null, 0, height + 4)
           view.toolMenuRequested("tabs", { tabs: hidden.map(function(t) { return { id: t.id, label: Library.tabLabel(t, view.prefs, view.query) } }) }, at.x, at.y)
@@ -803,7 +821,9 @@ Item {
       spacing: view.theme.px(6)
       visible: !view.barShown
       // While it types, the search in a narrow toolbar takes the room of the other icons.
-      readonly property bool roomy: !view.compact || !view.editing
+      // A kept search does too when they would reach "More". full: the field, Filter, the icons and the gaps.
+      readonly property real full: view.theme.px(172 + 6 + 6 + 40 * (view.paneMode === "none" ? 4 : 5) + 12) + filterTool.width + (view.tabbedShown ? moreTabs.implicitWidth : 0)
+      readonly property bool roomy: !view.compact || !view.editing && (!view.fieldShown || full <= view.width - view.pad * 2)
 
       Tool {
         visible: !view.fieldShown
@@ -819,11 +839,16 @@ Item {
         input: field
         icon: "search"
         placeholder: "Search library"
+        disabled: view.blocked
         clearCommand: "library.clearSearch"
         scope: view.keyScope
         tipLayer: view.tipLayer
         onKey: function(event) { view.key(event) }
-        onRun: function(id) { view.command(id) }
+        // No key of its own under the tracker question, where runFromPointer waits for the field: Esc is the field's.
+        onRun: function(id) {
+          if (view.editing) view.key(Commands.escape())
+          else view.command(id)
+        }
 
         TextInput {
           id: field
@@ -852,6 +877,7 @@ Item {
       }
 
       LabeledTool {
+        id: filterTool
         icon: "filter"
         text: [view.compact ? "" : "Filter", Library.filterCount(view.prefs) || ""].join(" ").trim()
         tip: "Sort and filter"
@@ -916,8 +942,15 @@ Item {
           view.poked()
           view.key(event)
         }
-        onRun: function(id) { view.command(id) }
-        onMore: function(x, y) { view.toolMenuRequested("selection", { config: !!view.config }, x, y) }
+        // A click while the pane asks to remove its manga is that question's cancel (runFromPointer).
+        onRun: function(id) {
+          if (view.keyScope !== "manga-remove") view.ready()
+          view.command(id)
+        }
+        onMore: function(x, y) {
+          view.ready()
+          view.toolMenuRequested("selection", { config: !!view.config }, x, y)
+        }
       }
     }
   }
@@ -961,7 +994,7 @@ Item {
   // into the gap to the next cover.
   component CellBanner: ResumeBanner {
     property var cell: null
-    readonly property bool on: cell !== null && cell.modelData.unread > 0 && !!view.config && !view.menuOpen && view.selected.length === 0
+    readonly property bool on: cell !== null && cell.modelData.unread > 0 && view.resumable
     z: 10
     visible: on
     x: cell ? cell.x + theme.fontSize / 2 : 0
@@ -996,7 +1029,6 @@ Item {
       view.ready()
       if (view.hoverCell) view.point(view.hoverCell.index, false, 0)
     }
-    onRun: function(id) { view.command(id) }
   }
 
   // Clips for the grid, wider than it: the last column's banner passes its edge.
@@ -1063,6 +1095,7 @@ Item {
             tip: chosen ? "Deselect" : "Select"
             command: "library.select"
             onKey: function(event) { view.key(event) }
+            onRun: function(id) { view.command(id) }
             restFill: chosen ? theme.accentFill : theme.elevated
             hoverFill: chosen ? theme.accentFillHover : theme.activeFill
             pressFill: chosen ? theme.accentFillPressed : theme.activeFill
@@ -1073,8 +1106,10 @@ Item {
             icon: "more"
             tip: "More"
             command: "library.menu"
-            // Its menu opens at the button, not at the cover's corner.
-            onKey: {
+            // Its menu opens at the button, not at the cover's corner, and takes this cover alone (context).
+            onKey: open()
+            onRun: open()
+            function open() {
               const at = mapToItem(null, 0, height + 4)
               view.context(view.cursor, at.x, at.y)
             }
@@ -1211,7 +1246,7 @@ Item {
     IconButton {
       parent: list.contentItem
       z: 10
-      visible: view.listed && view.hoverCell !== null && view.hoverCell.modelData.unread > 0 && !!view.config && !view.menuOpen
+      visible: view.listed && view.hoverCell !== null && view.hoverCell.modelData.unread > 0 && view.resumable
       x: list.width - width - theme.px(8)
       y: view.hoverCell ? view.hoverCell.y + (view.hoverCell.height - height) / 2 : 0
       theme: view.theme
@@ -1425,10 +1460,11 @@ Item {
           value: ({ all: "on", some: "some" })[row.state] || "off"
           text: row.name
           current: index === view.pickCursor
-          onClicked: {
-            view.reduce({ type: "pickPoint", index: index })
-            view.key(Commands.enter())
-          }
+          command: "library.pickToggle"
+          scope: view.keyScope
+          onClicked: view.reduce({ type: "pickPoint", index: index })
+          onKey: function(event) { view.key(event) }
+          onRun: function(id) { view.command(id) }
         }
       }
     }
@@ -1449,8 +1485,8 @@ Item {
       rows: view.optionRows
       cursor: view.optionsCursor
       tipLayer: view.tipLayer
-      onPointed: function(index) { view.pointOption(index, false) }
-      onChosen: function(index) { view.pointOption(index, true) }
+      onPointed: function(index) { view.pointOption(index) }
+      onClosed: view.ready()
       onKey: function(event) { view.key(event) }
       onRun: function(id) { view.command(id) }
     }
