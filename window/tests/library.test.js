@@ -657,3 +657,12 @@ test("a sort leaves nothing on a manga that a row comparison can see", () => {
   L.sorted(list, { librarySort: "title", librarySortDirection: "asc" });
   assert.equal(JSON.stringify(list), before);
 });
+
+test("the Up next cursor leaves the row for a cover or another category, and the hint names its keys", () => {
+  const on = L.reduce(L.initial(), { type: "upNext", index: 2 });
+  assert.equal(on.upNext, 2);
+  assert.equal(L.reduce(on, { type: "point", index: 1 }).upNext, -1);
+  assert.equal(L.reduce(on, { type: "tab", id: 7 }).upNext, -1);
+  assert.equal(L.reduce(on, { type: "switch", by: 1, switcher: [{ id: -1 }, { id: 7 }] }).upNext, -1);
+  assert.equal(L.hint(on, { upNext: true, pane: "docked" }), "h l move   enter open   space resume   j covers   i pane   ");
+});

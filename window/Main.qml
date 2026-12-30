@@ -80,7 +80,7 @@ Scope {
   readonly property int paneWidth: paneDrag || Pane.width(Pane.storedWidth(paneStore.values.paneWidth) || Pane.MIN_WIDTH, contentWidth, paneGridMin)
   readonly property bool followsHover: paneStore.values.paneFollowsHover === "on"
   // The manga the pane shows across Library, Updates, and History, or null.
-  readonly property var paneTarget: Pane.viewTarget(view, Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover), updatesView.rows, updatesView.cursor, historyView.entries, historyView.cursor)
+  readonly property var paneTarget: Pane.viewTarget(view, libraryView.upNextId !== -1 && libraryView.hoverId === -1 ? libraryView.upNextId : Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover), updatesView.rows, updatesView.cursor, historyView.entries, historyView.cursor)
   readonly property bool paneOn: paneState.on
   // The sort and filter panel sits in the pane's column, over the pane.
   readonly property bool optionsDocked: view === "library" && libraryView.optionsOpen && Pane.panelMode(contentWidth, paneShown) === "docked"

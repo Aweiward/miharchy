@@ -25,12 +25,14 @@ Rectangle {
   property int downloads: 0
   property string lang: ""
 
-  // The card look: round corners on flat canvas, a ring outside the cover for
+  // The card look: round corners on a flat matte, a ring outside the cover for
   // the cursor, and a wash and a check over a selected one.
   property bool card: false
   property bool selected: false
   // theme.cursorIdle while the pane has the keys.
   property color cursorColor: theme.accent
+  // What a card lies on, which its corners take.
+  property color matte: theme.canvas
   // The width the image decodes at, when it is not the cover's own.
   property real decodeWidth: 0
   readonly property int corner: card ? theme.px(8) : 0
@@ -90,7 +92,7 @@ Rectangle {
     sourceComponent: Rectangle { color: cover.theme.accentWash }
   }
 
-  // Round corners with no mask: a canvas border around the cover, whose inside
+  // Round corners with no mask: a matte border around the cover, whose inside
   // corner is the round one.
   Rectangle {
     anchors.fill: parent
@@ -100,7 +102,7 @@ Rectangle {
     color: "transparent"
     radius: cover.corner + cover.mat
     border.width: cover.mat
-    border.color: cover.theme.canvas
+    border.color: cover.matte
   }
 
   Rectangle {

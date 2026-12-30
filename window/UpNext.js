@@ -37,9 +37,39 @@ function after(list, order, mangaId) {
   return list[0]
 }
 
+// load()'s list as the Library's cards, in its order: { id, chapterId,
+// title, label, chapter, detail, done (the read part of its chapters, 0 to 1),
+// cover, coverFile }. manga: the Library's (Model.fromResponse()) without the
+// hidden categories, so a manga of theirs gets no card.
+function cards(list, manga) {
+  var byId = {}
+  manga.forEach(function(m) { byId[m.id] = m })
+  return list.filter(function(e) { return byId[e.mangaId] }).map(function(e) {
+    var m = byId[e.mangaId]
+    return {
+      id: m.id, chapterId: e.chapterId, title: m.title, chapter: e.chapter,
+      label: (e.tier === 3 ? "New" : "Continue") + " · " + e.chapter.replace(/^Chapter (?=\d)/, "Ch. "),
+      detail: e.unread + " unread · " + m.source,
+      done: m.total > 0 ? (m.total - m.unread) / m.total : 0,
+      cover: m.cover, coverFile: m.coverFile || ""
+    }
+  })
+}
+
+// Where a library.left, right, up or down puts the row's cursor, -1 for the
+// covers. at: the card with the cursor, or -1; count: the cards shown; cover:
+// the covers' cursor, columns to a row. The row lies above the first covers.
+function step(id, at, count, cover, columns) {
+  if (at === -1) return id === "library.up" && cover < columns && count > 0 ? Math.min(count - 1, Math.floor(cover * count / columns)) : -1
+  if (id === "library.down") return -1
+  return Math.max(0, Math.min(count - 1, at + (id === "library.left" ? -1 : id === "library.right" ? 1 : 0)))
+}
+
 if (typeof module !== "undefined") {
   module.exports = {
     load: load,
-    after: after
+    after: after,
+    cards: cards,
+    step: step
   }
 }

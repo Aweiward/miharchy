@@ -11,12 +11,18 @@ const { pathToFileURL } = require("node:url");
 // with a stand-in for core that takes every request.
 const runner = "/usr/lib/qt6/bin/qmltestrunner";
 
+// Two unread chapters: the first is what space on a cover reads, the second
+// what core's Up next names in the test.
+const mangaOf = (id) => ({ manga: { id, title: "Manga " + id, source: "0", initialized: true, inLibrary: true, categories: [], genre: [],
+  chapters: [id * 10 - 1, id * 10].map((c, i) => ({ id: c, name: "Chapter " + i, number: i + 1, sourceOrder: i, isRead: false, isBookmarked: false, isDownloaded: false, lastPageRead: 0 })) } });
+
 test("the Library's clicks keep the keys, the confirms and the layout", { skip: !fs.existsSync(runner) && "no qmltestrunner" }, async () => {
   const server = http.createServer((req, res) => {
-    req.resume();
+    let body = "";
+    req.on("data", (d) => body += d);
     req.on("end", () => {
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify(req.url === "/api/meta.get" ? { metas: [] } : req.url === "/api/library.texts" ? { mangas: [] } : {}));
+      res.end(JSON.stringify(req.url === "/api/meta.get" ? { metas: [] } : req.url === "/api/library.texts" ? { mangas: [] } : req.url === "/api/upNext.list" ? { entries: [] } : req.url === "/api/manga.get" ? mangaOf(JSON.parse(body).id) : {}));
     });
   });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));

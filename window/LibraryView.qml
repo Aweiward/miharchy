@@ -13,9 +13,11 @@ import "Browse.js" as Browse
 import "Updates.js" as Updates
 import "NextChapters.js" as NextChapters
 import "Trackers.js" as Trackers
+import "UpNext.js" as UpNext
 
 // The Library view: the toolbar (GLOSSARY.md) or the selection bar, a line
-// for the search, filters and sort in use, then the shown category as a cover
+// for the search, filters and sort in use, the Up next row, which scrolls with
+// what is under it, then the shown category as a cover
 // grid in its style and size or a list (Library.PREFS) with its cursor, or a
 // notice in its place, and the sort, filter and display panel or the change
 // categories panel over it. The view owns its state (Library.initial()),
@@ -89,6 +91,7 @@ Item {
   onConnectionChanged: if (connection.state === "ok") {
     sortSaves = Library.pendingSorts(sortSaves, connection.categoryMeta)
     if (searching) warm()
+    Qt.callLater(loadUpNext)
   }
   // prefs with the shown tab's own sort while sorts are per category.
   // Only a category has a sort of its own: by source or status, the library's.
@@ -142,11 +145,55 @@ Item {
   // The grid style (Library.GRID_STYLES): where the title shows.
   readonly property string gridStyle: prefs.libraryGridStyle
 
+  // Up next (UpNext.load), asked again with each library load, so the start-up
+  // path asks after the first rows and the row's items come with its reply.
+  property var upNextList: []
+  property int upNextSeq: 0
+  readonly property var upNextCards: UpNext.cards(upNextList, visibleLibrary.manga)
+  // How many cards share the width.
+  readonly property int upNextSlots: width < theme.px(560) ? 1 : compact ? 2 : 3
+  readonly property int upNextCount: Math.min(upNextSlots, upNextCards.length)
+  readonly property bool upNextWanted: upNextCount > 0 && !searching && notice === null
+  // upNextWanted, once the lists took it: at the top they stay there.
+  property bool upNextShown: false
+  // The card with the cursor, or -1. A selection and a confirm are the covers'.
+  readonly property int upNextCursor: upNextShown && !barShown ? Math.min(library.upNext, upNextCount - 1) : -1
+  readonly property int upNextId: upNextCursor === -1 ? -1 : upNextCards[upNextCursor].id
+  onUpNextWantedChanged: {
+    const items = listed ? list : grid
+    const top = items.atYBeginning
+    upNextShown = upNextWanted
+    if (top) items.positionViewAtBeginning()
+  }
+  onUpNextCursorChanged: {
+    hoverId = -1
+    Qt.callLater(show)
+  }
+  onDownloadedOnlyChanged: loadUpNext()
+
+  function loadUpNext() {
+    if (!config || connection.state !== "ok") return
+    const seq = ++upNextSeq
+    UpNext.load(function(payload, done) { view.send(payload, done) }, downloadedOnly, function(reply) {
+      if (seq !== view.upNextSeq || reply.state !== "ok") return
+      const next = reply.data || []
+      if (JSON.stringify(next) === JSON.stringify(view.upNextList)) return
+      // Reading moves a manga to the head: the cursor goes with its card.
+      const on = view.upNextId
+      view.upNextList = next
+      const at = view.upNextCards.findIndex(function(c) { return c.id === on })
+      if (on !== -1 && at !== -1) view.reduce({ type: "upNext", index: Math.min(at, view.upNextCount - 1) })
+    })
+  }
+
+  // The ring's color: quiet while the pane or the Up next row has the cursor.
+  readonly property color cursorColor: paneFocused || upNextCursor !== -1 ? theme.cursorIdle : theme.accent
+
   readonly property string scope: Library.scope(library)
   // The scope a key runs in now: the window's, which the tracker question or
   // the pane can hold. A click's command goes by it (Commands.press).
   property string keyScope: scope
-  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode, noHits: noHits })
+  readonly property string hint: Library.hint(library, { categoriesHint: categoriesHint, targets: targets.length, prefs: prefs, tabs: switcher.length > 1, hidden: hiddenIds.length > 0, showHidden: showHidden, pane: paneMode, noHits: noHits, upNext: upNextCursor !== -1 })
 
   // Pane.mode of the window: the pane's key shows in the hint.
   property string paneMode: "none"
@@ -224,7 +271,11 @@ Item {
   onHoverTrackedChanged: if (!hoverTracked) hoverGone()
   onListedChanged: {
     hoverCell = null
-    Qt.callLater(show)
+    Qt.callLater(function() {
+      view.show()
+      // The list or grid that takes over starts under its Up next row.
+      if (view.upNextShown && view.cursor < view.columns) (view.listed ? list : grid).positionViewAtBeginning()
+    })
   }
   // A resize or a cover size change moves the cursor's row.
   onColumnsChanged: Qt.callLater(show)
@@ -440,13 +491,15 @@ Item {
 
   // Mihon's continue reading: the reader opens on the manga's next unread
   // chapter, by its own chapter filters and sort, without the manga detail.
-  function continueReading(m) {
-    if (!m.unread) return reduce({ type: "note", text: "Every chapter of " + m.title + " is read." })
+  // chapterId: the chapter an Up next card names, opened while the manga has it.
+  function continueReading(m, chapterId) {
+    if (chapterId === undefined && !m.unread) return reduce({ type: "note", text: "Every chapter of " + m.title + " is read." })
     var cfg = config
     var d = Browse.detail(m.id, false)
     send(Browse.detailPayload(d), function(reply) {
       d = Browse.reduceDetail(d, { type: "reply", reply: reply, config: cfg })
       if (!d.manga) return view.fail(Browse.notice(d, view.configPath).title)
+      if (d.chapters.some(function(c) { return c.id === chapterId })) return view.read(d.manga, d.chapters, chapterId)
       view.send(Prefs.loadPayload(Library.CHAPTER_PREFS, m.id), function(saved) {
         var next = Library.continueChapter(d.chapters, Library.chapterPrefs(saved.state === "ok" ? saved.data : {}, view.downloadedOnly))
         if (next) view.read(d.manga, d.chapters, next.id)
@@ -456,8 +509,13 @@ Item {
   }
 
   function show() {
+    const items = listed ? list : grid
+    if (upNextCursor !== -1) return items.positionViewAtBeginning()
+    const was = items.contentY
     if (listed) list.positionViewAtIndex(cursor, ListView.Contain)
     else grid.positionViewAtIndex(cursor, GridView.Contain)
+    // Back up at the first covers, the Up next row over them shows too.
+    if (upNextShown && items.contentY < was && cursor < columns && items.headerItem.height + (listed ? theme.px(48) : grid.cellHeight) <= items.height) items.positionViewAtBeginning()
   }
 
   // A cover click moves the cursor as h, j, k and l do; a double click then
@@ -488,7 +546,7 @@ Item {
   // Menus.items()' ctx for the cursor's manga, or null with none.
   function menuContext() {
     var m = manga[cursor]
-    if (!m) return null
+    if (!m || upNextCursor !== -1) return null
     return { config: !!config, unread: m.unread, chosen: selected.indexOf(m.id) !== -1, count: selected.length }
   }
 
@@ -567,12 +625,18 @@ Item {
       showCategory({ type: "tab", id: Number(id.slice(12)) })
       return true
     }
+    if (upNextCursor !== -1 && Library.ON_COVER.indexOf(id) !== -1) {
+      reduce({ type: "note", text: "That key is for the covers. j goes back to them." })
+      return true
+    }
     switch (id) {
       case "library.left":
       case "library.right":
       case "library.up":
       case "library.down":
-        reduce({ type: "move", by: Library.step(id, columns), count: manga.length })
+        const card = upNextCursor
+        reduce({ type: "upNext", index: UpNext.step(id, card, barShown || !upNextShown ? 0 : upNextCount, cursor, columns) })
+        if (card === -1 && upNextCursor === -1) reduce({ type: "move", by: Library.step(id, columns), count: manga.length })
         break
       case "library.nextCategory":
       case "library.previousCategory":
@@ -601,10 +665,12 @@ Item {
         else quit()
         break
       case "library.continue":
-        if (manga[cursor] && config) continueReading(manga[cursor])
+        if (upNextCursor !== -1) continueReading(upNextCards[upNextCursor], upNextCards[upNextCursor].chapterId)
+        else if (manga[cursor] && config) continueReading(manga[cursor])
         break
       case "library.open":
-        if (manga[cursor]) openManga(manga[cursor].id)
+        if (upNextCursor !== -1) openManga(upNextCards[upNextCursor].id)
+        else if (manga[cursor]) openManga(manga[cursor].id)
         else if (noHits) searchSources(query.trim())
         break
       case "library.download":
@@ -990,6 +1056,32 @@ Item {
     }
   }
 
+  Component {
+    id: upNextHeader
+
+    UpNextRow {
+      width: ListView.view ? ListView.view.width : GridView.view ? GridView.view.width : 0
+      height: implicitHeight
+      inset: view.listed ? 0 : theme.fontSize / 2
+      theme: view.theme
+      config: view.config
+      cards: view.upNextCards
+      slots: view.upNextSlots
+      cursor: view.upNextCursor
+      cursorColor: view.paneFocused ? theme.cursorIdle : theme.accent
+      disabled: view.barShown
+      scope: view.keyScope
+      tipLayer: view.tipLayer
+      onPicked: function(index) {
+        view.ready()
+        view.reduce({ type: "upNext", index: index })
+      }
+      // The pane's notes keep their text: Enter is theirs while they edit.
+      onKey: function(event) { if (!view.blocked) view.key(event) }
+      onRun: function(id) { view.command(id) }
+    }
+  }
+
   // One of the two resume banners, on the cell it is given. Its tail reaches
   // into the gap to the next cover.
   component CellBanner: ResumeBanner {
@@ -1048,6 +1140,7 @@ Item {
       anchors.rightMargin: anchors.leftMargin
       visible: view.notice === null && !view.listed
       model: view.listed ? [] : rows
+      header: view.upNextShown && !view.listed ? upNextHeader : null
       cellWidth: Library.cellWidth(view.cellPrefs, view.theme.fontSize, width)
       cellHeight: Library.cellHeight(view.cellPrefs, view.theme.fontSize, width)
       onContentYChanged: if (view.hoverCell) view.hoverCell = null
@@ -1055,7 +1148,7 @@ Item {
       CellBanner {
         id: cursorBanner
         parent: grid.contentItem
-        cell: view.cursorCell && view.cursorCell.current ? view.cursorCell : null
+        cell: view.upNextCursor === -1 && view.cursorCell && view.cursorCell.current ? view.cursorCell : null
       }
 
       CellBanner {
@@ -1157,7 +1250,7 @@ Item {
           card: true
           current: cell.current
           selected: cell.chosen
-          cursorColor: view.paneFocused ? view.theme.cursorIdle : view.theme.accent
+          cursorColor: view.cursorColor
           // In steps, so a pane or a window that changes the width does not decode every cover again.
           decodeWidth: Math.ceil(cell.coverWidth / 16) * 16
           readonly property var badges: Library.badges(cell.modelData, view.prefs)
@@ -1241,6 +1334,7 @@ Item {
     visible: view.notice === null && view.listed
     clip: true
     model: view.listed ? rows : []
+    header: view.upNextShown && view.listed ? upNextHeader : null
     onContentYChanged: if (view.hoverCell) view.hoverCell = null
 
     IconButton {
@@ -1277,7 +1371,7 @@ Item {
       color: chosen ? view.theme.accentWash : view.hoverCell === row ? view.theme.elevated : "transparent"
       // Inside the row, since the rows touch.
       border.width: current ? 2 : 0
-      border.color: view.paneFocused ? view.theme.cursorIdle : view.theme.accent
+      border.color: view.cursorColor
 
       MouseArea {
         anchors.fill: parent

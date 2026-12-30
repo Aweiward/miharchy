@@ -20,9 +20,10 @@ var STATES = Prefs.TRI_STATE
 // "categories"; selected: manga ids picked with v; armed: what a second x
 // ("remove") or X ("delete") does to the targets, or ""; pickIds: the manga
 // the change categories panel changes, [] while it is closed; note: what
-// u and friends started, in place of the hint until the next key.
+// u and friends started, in place of the hint until the next key; upNext:
+// the card of the Up next row with the cursor, -1 while the covers have it.
 function initial() {
-  return { cursor: 0, category: -1, screen: "grid", query: "", options: false, optionsCursor: 0, selected: [], armed: "", pickIds: [], pickCursor: 0, note: "", error: "" }
+  return { cursor: 0, category: -1, screen: "grid", query: "", options: false, optionsCursor: 0, selected: [], armed: "", pickIds: [], pickCursor: 0, note: "", error: "", upNext: -1 }
 }
 
 function copy(l, changes) {
@@ -32,6 +33,7 @@ function copy(l, changes) {
 // event.type:
 //   "move"         { by, count }: the cursor moves, inside the shown manga
 //   "point"        { index }: a click on a cover; it disarms x and X
+//   "upNext"       { index }: the cursor on a card of the Up next row, or -1
 //   "tab"          { id }: a click on a category; it disarms x and X
 //   "switch"       { by, switcher }: tab and shift-tab, wrapping
 //   "shown"        { was, shown }: the shown category changed from was (null
@@ -67,12 +69,14 @@ function reduce(l, event) {
     case "move":
       return copy(l, { cursor: Math.max(0, Math.min(event.count - 1, l.cursor + event.by)) })
     case "point":
-      return copy(l, { armed: "", cursor: event.index })
+      return copy(l, { armed: "", cursor: event.index, upNext: -1 })
+    case "upNext":
+      return l.upNext === event.index ? l : copy(l, { upNext: event.index })
     case "tab":
-      return copy(l, { armed: "", category: event.id })
+      return copy(l, { armed: "", category: event.id, upNext: -1 })
     case "switch":
       var list = event.switcher
-      return copy(l, { category: list[Commands.moveCursor(Model.switcherIndex(list, l.category), event.by, list.length)].id })
+      return copy(l, { category: list[Commands.moveCursor(Model.switcherIndex(list, l.category), event.by, list.length)].id, upNext: -1 })
     case "shown":
       var was = event.was, shown = event.shown
       var cursor = was && was.id === shown.id ? Model.follow(was.manga, shown.manga, l.cursor) : 0
@@ -150,6 +154,10 @@ function migrationList(manga, selected) {
   })
 }
 
+// The commands on the cover under the cursor, which do nothing while a card of
+// the Up next row has the cursor.
+var ON_COVER = ["library.select", "library.rangeSelect", "library.remove", "library.deleteDownloads", "library.markRead", "library.markUnread", "library.setCategories"]
+
 // Whether a second x or X acts: the arm is already that kind.
 function acts(l, kind) {
   return l.armed === kind
@@ -171,7 +179,8 @@ function scope(l) {
 
 // The hint before ": commands". ctx: { categoriesHint (the categories
 // screen's), targets (how many manga an action takes), prefs, tabs (whether
-// the category switcher shows), pane (Pane.mode: the key that shows it) }.
+// the category switcher shows), upNext (whether a card has the cursor), pane
+// (Pane.mode: the key that shows it) }.
 function hint(l, ctx) {
   if (l.screen === "categories") return ctx.categoriesHint
   if (l.pickIds.length) return "j k move   enter in or out   esc close   "
@@ -179,6 +188,7 @@ function hint(l, ctx) {
   if (l.note) return l.note + "   "
   if (l.armed === "remove") return "x again to remove " + count(ctx.targets) + " from the library   d also delete the downloads   esc keep   "
   if (l.armed === "delete") return "X again to delete the downloads of " + count(ctx.targets) + ", any other key keeps them   "
+  if (ctx.upNext) return (l.error ? l.error + "   " : "") + "h l move   enter open   space resume   j covers   " + (ctx.pane === "docked" ? "i pane   " : ctx.pane === "drawer" ? "p pane   " : "")
   return (l.error ? l.error + "   " : "") + (l.selected.length
     ? l.selected.length + " selected   v select   V range   A all   I invert   R read   U unread   d download   X delete downloads   C categories   M migrate   x remove   esc clear   "
     : (ctx.noHits ? "enter search every source   " : "enter open   space read   v select   V range   M migrate   x remove   ") + (l.query ? "esc clear search   " : "/ search   ") + "F sort & filter   " + (ctx.prefs.libraryDisplay === "list" ? "L grid   " : "L list   ") + (ctx.tabs ? "tab category   " : "") + "g group   " + (ctx.hidden ? (ctx.showHidden ? "H hide hidden   " : "H show hidden   ") : "") + "u update   c categories   e feed   D queue   s sync   " + (ctx.pane === "docked" ? "i pane   " : ctx.pane === "drawer" ? "p pane   " : ""))
@@ -869,6 +879,7 @@ if (typeof module !== "undefined") {
     reduce: reduce,
     rangeSelect: rangeSelect,
     migrationList: migrationList,
+    ON_COVER: ON_COVER,
     acts: acts,
     escapes: escapes,
     scope: scope,

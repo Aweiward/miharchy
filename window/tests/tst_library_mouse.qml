@@ -140,6 +140,7 @@ Item {
       library.reduce({ type: "deselect" })
       library.showCategory({ type: "tab", id: -1 })
       library.reduce({ type: "point", index: 0 })
+      library.upNextList = []
       library.show()
       downloads.close()
       under.visible = false
@@ -361,6 +362,108 @@ Item {
       compare(play(), null)
       library.keyed(null)
       library.run("library.display")
+    }
+
+    function upNext() {
+      library.upNextList = [7, 8, 9, 10].map(function(id) { return { mangaId: id, chapterId: id * 10, tier: 1, title: "", chapter: "Chapter " + id, unread: 3 } })
+      tryVerify(function() { return card(2) !== null })
+      wait(50)
+    }
+
+    function card(index) {
+      return find(library, function(i) { return i.entry !== undefined && i.index === index })
+    }
+
+    function type(key, text) {
+      const id = win.handle({ key: key, text: text, modifiers: 0 })
+      wait(30)
+      return id
+    }
+
+    function test_up_next_shows_over_the_covers_and_hides() {
+      compare(card(0), null)
+      upNext()
+      compare(card(3), null)
+      verify(card(0).mapToItem(library, 0, 0).y < cell(0).mapToItem(library, 0, 0).y)
+      library.run("library.search")
+      tryVerify(function() { return card(0) === null })
+      library.searchField.text = "Manga"
+      library.closeSearch()
+      wait(50)
+      compare(card(0), null)
+      library.reduce({ type: "query", query: "" })
+      tryVerify(function() { return card(0) !== null })
+      library.run("library.display")
+      wait(100)
+      verify(card(0) && card(0).mapToItem(library, 0, 0).y >= 0, "in view over the list too")
+      library.run("library.display")
+      wait(100)
+      verify(card(0).mapToItem(library, 0, 0).y >= 0)
+      library.upNextList = []
+      tryVerify(function() { return card(0) === null })
+    }
+
+    function test_an_up_next_card_opens_its_manga_and_its_button_the_chapter() {
+      upNext()
+      const opened = [], read = []
+      const onOpen = function(id) { opened.push(id) }, onRead = function(manga, chapters, id) { read.push([manga.id, id]) }
+      library.openManga.connect(onOpen)
+      library.read.connect(onRead)
+      win.paneKeys = true
+      mouseClick(card(1), 100, 50)
+      compare(opened, [8])
+      compare(win.paneKeys, false)
+      compare(library.upNextCursor, 1)
+      const play = control("library.continue", card(2))
+      mouseClick(play)
+      tryVerify(function() { return read.length === 1 })
+      compare(read, [[9, 90]])
+      compare(opened, [8])
+
+      type(Qt.Key_J, "j")
+      compare(library.upNextCursor, -1)
+      compare(library.cursor, 0)
+      type(Qt.Key_K, "k")
+      compare(library.upNextCursor, 0)
+      type(Qt.Key_L, "l")
+      type(Qt.Key_Return, "\r")
+      compare(opened, [8, 8])
+      type(Qt.Key_Space, " ")
+      tryVerify(function() { return read.length === 2 })
+      compare(read[1], [8, 80])
+      library.openManga.disconnect(onOpen)
+      library.read.disconnect(onRead)
+    }
+
+    // The manga are in categories 1 to 12, so 13 shows a notice for the covers.
+    function test_a_notice_leaves_no_up_next_card_to_the_keys() {
+      const connection = library.connection
+      library.connection = Object.assign({}, connection, { categories: connection.categories.concat([{ id: 13, name: "Empty" }]) })
+      // The new connection asks core for Up next, which has none here.
+      wait(200)
+      upNext()
+      library.showCategory({ type: "tab", id: 13 })
+      wait(50)
+      verify(library.notice !== null)
+      compare(card(0), null)
+      type(Qt.Key_K, "k")
+      compare(library.upNextCursor, -1)
+      library.showCategory({ type: "tab", id: -1 })
+      library.connection = connection
+    }
+
+    function test_the_cover_keys_do_nothing_on_an_up_next_card() {
+      upNext()
+      type(Qt.Key_K, "k")
+      compare(library.upNextCursor, 0)
+      for (const key of [[Qt.Key_X, "x"], [Qt.Key_V, "v"], [Qt.Key_C, "C"]]) {
+        type(key[0], key[1])
+        compare(library.scope, "library")
+        compare(library.selected.length, 0)
+        verify(library.hint.indexOf("j goes back") !== -1)
+      }
+      const banner = find(library, function(i) { return i.labels !== undefined && i.command === "library.continue" })
+      compare(banner, null)
     }
 
     function test_the_bar_holds_its_buttons_data() {
