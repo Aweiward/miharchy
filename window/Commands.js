@@ -252,7 +252,7 @@ var commands = [
   { id: "manga.read", title: "Read chapter", keys: ["Enter"], view: "manga", hidden: true },
   { id: "manga.categories", title: "Categories", keys: ["c"], view: "manga", hidden: true },
   { id: "manga.download", title: "Download chapters", keys: ["d"], view: ["manga", "manga-select"], hidden: true },
-  { id: "manga.deleteDownload", title: "Delete downloads", keys: ["x"], view: ["manga", "manga-select"], hidden: true },
+  { id: "manga.deleteDownload", title: "Delete downloads", keys: ["x"], view: ["manga", "manga-select", "manga-remove"], hidden: true },
   { id: "manga.select", title: "Select chapters", keys: ["v"], view: "manga", hidden: true },
   { id: "manga.selectAll", title: "Select every shown chapter", keys: ["A"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.invert", title: "Invert the chapter selection", keys: ["I"], view: ["manga", "manga-select"], hidden: true },
@@ -634,8 +634,8 @@ function dispatch(state, ev) {
     if (ev.key === KEY.Down || (ev.ctrl && ev.key === KEY.N)) return "palette.down"
     return null
   }
-  // An armed manga remove takes only the keys of its own rows: no global
-  // command runs, and any other key just keeps the manga.
+  // An armed manga remove or downloads delete takes only the keys of its own
+  // rows: no global command runs, and any other key just keeps them.
   var armed = state.view === "manga-remove"
   var here = commandsIn(state.view)
   if (armed) here = here.filter(function(c) { return c.view })

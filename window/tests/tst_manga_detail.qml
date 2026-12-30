@@ -130,6 +130,70 @@ Item {
       compare(routes(), "download.delete manga.update")
     }
 
+    // The first chapter of manga 1 is the downloaded one, shown last.
+    function armDelete() {
+      for (var i = 0; i < detail.shown.length; i++) if (detail.shown[i].id === 100) detail.cursor = i
+      detail.run("manga.deleteDownload")
+      wait(300)
+      compare(routes(), "", "one x deletes nothing")
+    }
+
+    function test_x_deletes_a_download_on_the_second_press() {
+      armDelete()
+      verify(detail.hint.indexOf("x again to delete the download") === 0, detail.hint)
+      detail.run("manga.deleteDownload")
+      tryVerify(function() { return detail.deleting === null })
+      wait(300)
+      var sent = writes()
+      compare(sent.length, 1)
+      compare(sent[0].route, "download.delete")
+      compare(sent[0].body.ids, [100])
+    }
+
+    // a and d confirm the library remove, which shares the scope.
+    function test_any_other_command_keeps_the_download_data() {
+      return ["manga.disarm", "manga.library", "manga.removeWithDownloads", "manga.down"].map(function(id) { return { tag: id } })
+    }
+
+    function test_any_other_command_keeps_the_download(data) {
+      armDelete()
+      detail.run(data.tag)
+      wait(300)
+      compare(routes(), "")
+      verify(detail.manga.inLibrary)
+      detail.run("manga.deleteDownload")
+      wait(300)
+      compare(routes(), "", "x arms again")
+    }
+
+    function test_x_keeps_the_manga_an_armed_remove_asks_about() {
+      arm()
+      detail.run("manga.deleteDownload")
+      wait(300)
+      verify(!detail.removing)
+      compare(routes(), "")
+    }
+
+    function test_an_armed_delete_ends_on_a_click_the_focus_and_the_next_manga() {
+      armDelete()
+      mouseClick(detail, 400, 500)
+      compare(detail.deleting, null)
+      detail.focused = true
+      armDelete()
+      detail.focused = false
+      compare(detail.deleting, null)
+      armDelete()
+      load(2)
+      compare(detail.deleting, null)
+      compare(routes(), "")
+    }
+
+    function test_x_arms_nothing_with_no_download() {
+      detail.cursor = 0
+      detail.run("manga.deleteDownload")
+      compare(detail.deleting, null)
+    }
+
     function test_remove_keeps_the_manga_when_delete_fails() {
       mode({ failDelete: true })
       detail.removeFromLibrary(true)

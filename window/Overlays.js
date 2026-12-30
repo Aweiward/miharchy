@@ -17,7 +17,7 @@ function own(text) {
 
 // The manga scope of a MangaDetail (the full page or the pane).
 function mangaScope(m) {
-  return m.removing ? "manga-remove" : m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
+  return m.removing || m.deleting ? "manga-remove" : m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
 }
 
 // Top first, in the order Main.qml draws them.
@@ -128,6 +128,7 @@ function editHint(s, e) {
 var always = function() { return true }
 var ARMED = {
   "library-remove": always,
+  // MangaDetail's two, on the page and in the pane: a, the library remove, and x, the downloads delete.
   "manga-remove": always,
   // Enter both opens and confirms these three.
   "check-merge": always,

@@ -125,6 +125,9 @@ Rectangle {
   property var picked: null
   // a on a manga in the library waits here, as the Library's remove confirm.
   property bool removing: false
+  // The ids of the chapters whose downloads x waits to delete, in the same
+  // scope, or null. Ids, so a reload under the confirm changes nothing.
+  property var deleting: null
   // The download queue's items, for each chapter's marker.
   property var queue: []
   // Only the latest detail request may update it.
@@ -188,7 +191,8 @@ Rectangle {
   readonly property string resume: detail ? Chapters.resumeLabel(detail.chapters, next) : ""
   readonly property var optionRows: optionsOpen ? Chapters.rows(prefs, detail ? Chapters.scanlators(detail.chapters) : []) : []
   readonly property var notice: detail ? Browse.notice(detail, configPath) : null
-  readonly property string hint: removing ? "a again to remove from the library   " + (offered ? "d also delete the downloads   " : "") + "esc keep   "
+  readonly property string hint: deleting ? "x again to delete " + (deleting.length === 1 ? "the download" : deleting.length + " downloads") + "   esc keep   "
+    : removing ? "a again to remove from the library   " + (offered ? "d also delete the downloads   " : "") + "esc keep   "
     : dupesOpen ? "j k move   enter open   M migrate to this   a add anyway   esc cancel   "
     : picking ? "j k move   space in or out   esc close   "
     : optionsOpen ? "j k move   enter change   esc close   "
@@ -235,8 +239,13 @@ Rectangle {
   }
 
   // An armed remove never outlives the look at it.
-  onFocusedChanged: if (!focused) removing = false
-  onVisibleChanged: if (!visible) removing = false
+  onFocusedChanged: if (!focused) disarm()
+  onVisibleChanged: if (!visible) disarm()
+
+  function disarm() {
+    removing = false
+    deleting = null
+  }
 
   PrefStore {
     id: chapterPrefs
@@ -277,7 +286,7 @@ Rectangle {
   // fromSource: opened while browsing a source, so it refreshes once.
   function openManga(mangaId, fromSource) {
     dupes = []
-    removing = false
+    disarm()
     endSelect()
     detail = Browse.detail(mangaId, fromSource)
     related = Browse.related(mangaId)
@@ -300,7 +309,7 @@ Rectangle {
     picking = false
     optionsOpen = false
     downloadsOpen = false
-    removing = false
+    disarm()
     endEdit()
     endSelect()
     detailSeq++
@@ -655,8 +664,14 @@ Rectangle {
 
   function run(id) {
     note = ""
-    // The confirm (scope manga-remove) takes a to remove and d to remove with
-    // downloads; any other command only keeps the manga.
+    // The confirms (scope manga-remove): x deletes the downloads it armed on;
+    // a removes and d removes with downloads. Any other command only keeps them.
+    if (deleting) {
+      const doomed = deleting
+      disarm()
+      if (id === "manga.deleteDownload") sendDownloads(Downloads.removePayload(detail.chapters.filter(function(c) { return doomed.indexOf(c.id) !== -1 }), queue))
+      return
+    }
     if (removing) {
       removing = false
       if (id === "manga.library") removeFromLibrary(false)
@@ -827,7 +842,9 @@ Rectangle {
         break
       case "manga.deleteDownload":
         if (!offered) break
-        sendDownloads(Downloads.removePayload(markedChapters(), queue))
+        const held = Downloads.removePayload(markedChapters(), queue)
+        if (held) deleting = held.body.ids
+        else endSelect()
         break
       case "manga.markRead":
       case "manga.markUnread":
@@ -1360,10 +1377,10 @@ Rectangle {
   // Under an open panel: a click outside it never reaches a chapter.
   MouseArea {
     anchors.fill: parent
-    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.intervalEditing || view.dupesOpen || view.removing
-    // An armed remove takes every button, so a right click opens no menu.
-    acceptedButtons: view.removing ? Qt.AllButtons : Qt.LeftButton
-    onClicked: view.removing = false
+    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.intervalEditing || view.dupesOpen || view.removing || view.deleting !== null
+    // An armed confirm takes every button, so a right click opens no menu.
+    acceptedButtons: view.removing || view.deleting !== null ? Qt.AllButtons : Qt.LeftButton
+    onClicked: view.disarm()
   }
 
   // The cover path field (e): an image file's path, as Settings takes a folder's.
