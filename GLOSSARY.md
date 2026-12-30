@@ -236,6 +236,18 @@ _Avoid_: raw mode, uncropped view
 The page the reader shows between two chapters: the finished chapter and the next one, with a warning when chapters are missing or cannot load.
 _Avoid_: interstitial, chapter break
 
+**Brand look**:
+Miharchy's own colors and the Inter font. The **window** shows it by default, whatever the OS provides (ADR 0011).
+_Avoid_: dark theme, default theme
+
+**Omarchy theme**:
+The active color theme of Omarchy. The **window** takes its colors, never its font, only when "Follow the Omarchy theme" is on.
+_Avoid_: system theme, OS theme
+
+**Any-OS rule**:
+The **window** looks the same on any OS: it ships its colors and its font, and depends on the OS for neither (ADR 0011).
+_Avoid_: portable mode
+
 ## Relationships
 
 - An **extension** provides one or more **sources**. A **source** serves many **manga**.

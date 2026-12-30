@@ -119,6 +119,7 @@ one() { # <dir> <size> <group>
     sqlite3 "$MIHARCHY_VERIFY_DIR/core/data/core.db" "INSERT INTO metas VALUES ('global', 0, 'miharchy.syncFolder', '$home/Phone')"
   fi
   if [ "$group" = themed ]; then
+    sqlite3 "$MIHARCHY_VERIFY_DIR/core/data/core.db" "INSERT INTO metas VALUES ('global', 0, 'miharchy.followOmarchyTheme', 'true')"
     mkdir -p "$home/.local/state/omarchy/current/theme"
     printf '%s = "%s"\n' background '#1a1b26' foreground '#a9b1d6' accent '#7aa2f7' muted '#414868' red '#f7768e' color2 '#9ece6a' color3 '#e0af68' > "$home/.local/state/omarchy/current/theme/colors.toml"
     printf '[menu]\nbackground = "#24283b"\nborder = "#7aa2f7"\n' > "$home/.local/state/omarchy/current/theme/shell.toml"

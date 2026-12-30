@@ -1,8 +1,22 @@
 .pragma library
 
-// Reads the active Omarchy theme the way the shell does
+// The window's colors: the brand table, or the active Omarchy theme's (ADR
+// 0011). The theme is read the way the shell reads it
 // (~/.local/share/omarchy/shell/Commons/Color.qml), since the window runs
 // outside the shell and cannot import qs.Commons (ADR 0003).
+
+// Every color role in the brand look. "#aarrggbb" where it is see-through.
+var BRAND = {
+  canvas: "#111216", rail: "#0c0d11", surface: "#171920", elevated: "#20232c", activeFill: "#292d38", scrim: "#b80c0d11",
+  borderSubtle: "#14f4f4f6", borderStrong: "#2ef4f4f6",
+  textPrimary: "#f4f4f6", textSecondary: "#a4a8b6", textMuted: "#868b9e",
+  accent: "#e53935", accentFill: "#d32f2f", accentFillHover: "#da3532", accentFillPressed: "#b32626", accentWash: "#29e53935",
+  accentText: "#ff6b66", accentOn: "#ffffff",
+  download: "#2fb380", bookmark: "#f0b44c", urgent: "#ff6b66"
+}
+
+// The brand look as a palette, the shape parseColors gives.
+var BRAND_PALETTE = { foreground: BRAND.textPrimary, background: BRAND.canvas, accent: BRAND.accent, urgent: BRAND.urgent, muted: BRAND.textMuted }
 
 var DEFAULT_PALETTE = { foreground: "#cacccc", background: "#101315", accent: "#cacccc", urgent: "#a55555" }
 
@@ -111,58 +125,95 @@ function contrast(a, b) {
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)
 }
 
+// "#rrggbb" a share `t` of the way from `a` to `b`, 0 to 1.
+function mix(a, b, t) {
+  var mixed = "#"
+  for (var i = 1; i < 7; i += 2) {
+    var from = parseInt(a.substr(i, 2), 16)
+    var v = Math.round(from + (parseInt(b.substr(i, 2), 16) - from) * t).toString(16)
+    mixed += v.length < 2 ? "0" + v : v
+  }
+  return mixed
+}
+
 // Moves `color` toward `foreground` until it has `ratio` against `on`, all
 // "#rrggbb". A foreground that falls short of the ratio is the answer.
 function lift(color, on, ratio, foreground) {
   for (var step = 0; step < 100; step++) {
-    var mixed = "#"
-    for (var i = 1; i < 7; i += 2) {
-      var from = parseInt(color.substr(i, 2), 16)
-      var to = parseInt(foreground.substr(i, 2), 16)
-      var v = Math.round(from + (to - from) * step / 100).toString(16)
-      mixed += v.length < 2 ? "0" + v : v
-    }
+    var mixed = mix(color, foreground, step / 100)
     if (contrast(mixed, on) >= ratio) return mixed
   }
   return foreground
 }
 
-// Every color role, from source = { palette, shell }. Each takes the color the
-// window shows today; a role nothing draws yet takes the nearest one.
+// Qt.lighter(color, factor) for "#rrggbb", which node does not have: HSV
+// value times factor, and what passes full value comes off the saturation.
+// Below 1 it is Qt.darker(color, 1 / factor).
+function shade(color, factor) {
+  var rgb = [1, 3, 5].map(function(i) { return parseInt(color.substr(i, 2), 16) / 255 })
+  var v = Math.max(rgb[0], rgb[1], rgb[2])
+  if (v === 0) return color
+  var s = (v - Math.min(rgb[0], rgb[1], rgb[2])) / v
+  var value = v * factor
+  var saturation = value > 1 ? Math.max(0, s - (value - 1)) : s
+  value = Math.min(1, value)
+  return "#" + rgb.map(function(c) {
+    var k = s === 0 ? 0 : (v - c) / (v * s) // 0 for the largest channel, 1 for the smallest
+    var h = Math.round(value * (1 - saturation * k) * 255).toString(16)
+    return h.length < 2 ? "0" + h : h
+  }).join("")
+}
+
+// Every color role. source is BRAND, or { palette, shell, ansi } as
+// parseColors, parseShell and parseAnsi read the Omarchy theme.
 function roles(source) {
+  if (!source.palette) return source
   var p = source.palette
+  var fg = p.foreground, bg = p.background, accent = p.accent
+  var ansi = source.ansi || {}
   function menu(key, fallbackRole, alpha) {
     return surface(source.shell, p, "menu." + key, "menu." + key + "-alpha", fallbackRole, alpha)
   }
-  var border = menu("border", "foreground", 0.2)
+  function has(key) { return flatColor(source.shell["menu." + key], p) !== null }
+  function faded(role, alpha) { return surface({}, p, "", null, role, alpha) }
+  var elevated = has("background") ? menu("background", "background", 1) : mix(bg, fg, 0.08)
+  // Contrast is against the opaque color: "#aarrggbb" loses its alpha.
+  var behind = "#" + elevated.slice(-6)
+  function readable(color) { return lift(color, behind, 4.5, fg) }
+  // Text of any color keeps 3:1 on the row highlight and the panels, the two
+  // fills farthest from the background. A light theme's accent can lack it.
+  var activeFill = mix(bg, fg, 0.12)
+  function visible(color) { return lift(lift(color, activeFill, 3, fg), behind, 3, fg) }
   return {
-    canvas: p.background,
-    rail: p.background,
-    surface: p.background,
-    elevated: menu("background", "background", 1),
-    activeFill: menu("selected-background", "foreground", 0.08),
+    canvas: bg,
+    rail: shade(bg, 1 / 1.18),
+    surface: mix(bg, fg, 0.04),
+    elevated: elevated,
+    activeFill: activeFill,
     scrim: menu("scrim", "background", 0.5),
-    borderSubtle: border,
-    borderStrong: border,
-    textPrimary: p.foreground,
-    textSecondary: p.muted,
-    textMuted: p.muted,
-    accent: p.accent,
-    accentFill: p.accent,
-    accentFillHover: p.accent,
-    accentFillPressed: p.accent,
-    accentWash: surface({}, p, "", null, "accent", 0.16),
-    accentText: p.accent,
-    accentOn: p.background,
-    download: p.foreground,
-    bookmark: p.accent,
-    urgent: p.urgent
+    borderSubtle: faded("foreground", 0.08),
+    borderStrong: has("border") ? menu("border", "foreground", 1) : faded("foreground", 0.18),
+    textPrimary: fg,
+    textSecondary: visible(mix(fg, bg, 0.35)),
+    textMuted: readable(p.muted),
+    accent: visible(accent),
+    accentFill: accent,
+    accentFillHover: shade(accent, 1.12),
+    accentFillPressed: shade(accent, 1 / 1.15),
+    accentWash: faded("accent", 0.16),
+    accentText: readable(accent),
+    accentOn: contrast(accent, "#000000") > contrast(accent, "#ffffff") ? "#000000" : "#ffffff",
+    download: visible(ansi.color2 || BRAND.download),
+    bookmark: visible(ansi.color3 || BRAND.bookmark),
+    urgent: readable(p.urgent)
   }
 }
 
 if (typeof module !== "undefined") {
   module.exports = {
     DEFAULT_PALETTE: DEFAULT_PALETTE,
+    BRAND: BRAND,
+    BRAND_PALETTE: BRAND_PALETTE,
     parseColors: parseColors,
     parseShell: parseShell,
     mergeShell: mergeShell,
@@ -170,7 +221,10 @@ if (typeof module !== "undefined") {
     surface: surface,
     fontSize: fontSize,
     parseAnsi: parseAnsi,
+    contrast: contrast,
+    mix: mix,
     lift: lift,
+    shade: shade,
     roles: roles
   }
 }

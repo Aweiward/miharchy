@@ -115,7 +115,7 @@ function summaryResult(summary) {
 }
 
 // The lines the window shows for a held or done sync, above the
-// unreachable list. The window's font is monospace, so spaces indent.
+// unreachable list. Two leading spaces indent a change line.
 function report(s) {
   if (s.state === "held") return ["The phone backup " + s.backup + " would change much, so the sync stopped before it changed anything:"]
     .concat(s.changes.map(function(l) { return "  " + l }), ["y applies it. Esc keeps the library as it is."])

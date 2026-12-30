@@ -2357,7 +2357,7 @@ Rectangle {
     anchors.topMargin: view.hudShown ? view.topBarHeight + view.theme.fontSize : view.theme.fontSize * 2
     width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 32)
     readonly property real maxHeight: Math.max(view.theme.fontSize * 6, parent.height - anchors.topMargin - view.bottomBarHeight - view.theme.fontSize * 2)
-    height: Math.min(maxHeight, panelTabs.implicitHeight + panel.implicitHeight + panelHint.implicitHeight + view.theme.fontSize * 3.4)
+    height: Math.min(maxHeight, panelTabs.implicitHeight + panel.implicitHeight + panelHint.implicitHeight + view.theme.fontSize * 3.6)
     visible: view.panelOpen
     clip: true
     color: Qt.alpha(view.theme.panel, 1)

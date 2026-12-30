@@ -153,7 +153,10 @@ Scope {
   // (UpNext.after); in memory only.
   property var upNextOrder: []
 
-  Theme { id: theme }
+  Theme {
+    id: theme
+    followOmarchy: root.settingsState.values.followOmarchyTheme === true
+  }
 
   // keys.json (#449): action ids to keys, read once at start. keyProblems
   // is null until then; the bars in view wait for it.
