@@ -120,6 +120,11 @@ Rectangle {
   property int pickCursor: 0
   // -1, or the chapter where v started a selection.
   property int anchor: -1
+  // null while v's range is the selection; else the chapter ids A or I chose.
+  // An inverted selection is not always one contiguous range.
+  property var picked: null
+  // a on a manga in the library waits here, as the Library's remove confirm.
+  property bool removing: false
   // The download queue's items, for each chapter's marker.
   property var queue: []
   // Only the latest detail request may update it.
@@ -172,7 +177,7 @@ Rectangle {
   readonly property var manga: detail ? detail.manga : null
   // A local manga has nothing to download or delete.
   readonly property bool offered: Downloads.offered(manga)
-  readonly property bool selecting: anchor >= 0
+  readonly property bool selecting: anchor >= 0 || picked !== null
   // The chapters as listed; cursor and anchor index it. detail.chapters
   // stays in source order, newest first, for the reader.
   // The chapter choices and the excluded scanlators, as Chapters.js takes them.
@@ -183,13 +188,14 @@ Rectangle {
   readonly property string resume: detail ? Chapters.resumeLabel(detail.chapters, next) : ""
   readonly property var optionRows: optionsOpen ? Chapters.rows(prefs, detail ? Chapters.scanlators(detail.chapters) : []) : []
   readonly property var notice: detail ? Browse.notice(detail, configPath) : null
-  readonly property string hint: dupesOpen ? "j k move   enter open   M migrate to this   a add anyway   esc cancel   "
+  readonly property string hint: removing ? "a again to remove from the library   " + (offered ? "d also delete the downloads   " : "") + "esc keep   "
+    : dupesOpen ? "j k move   enter open   M migrate to this   a add anyway   esc cancel   "
     : picking ? "j k move   space in or out   esc close   "
     : optionsOpen ? "j k move   enter change   esc close   "
     : downloadsOpen ? "j k move   enter download   esc close   "
     : relatedFocus ? "h l move   enter open   esc chapters   "
-    : selecting ? "j k extend   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
-    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc " + (pane ? paneBack : "back") + "   "
+    : selecting ? (picked ? "j k move" : "j k extend") + "   A all   I invert   R read   u unread   b bookmark   " + (offered ? "d download   x delete download   " : "") + "esc end   "
+    : (note ? note + "   " : "") + "j k chapters   enter read   R read   u unread   P read before   b bookmark   F filter & sort   " + (offered ? "d download   " : "") + "v select   A all   I invert   " + (offered ? "U download menu   x delete   " : "") + "D queue   " + (manga && manga.inLibrary ? "M migrate   " : "") + (manga && manga.inLibrary && releasePeriod ? "i interval   " : "") + (relatedShown ? "s related   " : "") + "c categories   t tracking   n notes   e cover   E reset cover   S save cover   C copy cover   o browser   y copy link   Y copy title   / search title   r refresh   esc " + (pane ? paneBack : "back") + "   "
 
   // A click in the pane: Main.qml gives it the keys.
   signal poked()
@@ -222,7 +228,15 @@ Rectangle {
   onRelatedShownChanged: if (!relatedShown) relatedFocus = false
   onConfigChanged: close()
   // A mark or a filter change can take rows away under the cursor.
-  onShownChanged: cursor = Math.max(0, Math.min(shown.length - 1, cursor))
+  onShownChanged: {
+    if (!shown.length) endSelect()
+    else if (anchor >= 0) anchor = Math.min(anchor, shown.length - 1)
+    cursor = Math.max(0, Math.min(shown.length - 1, cursor))
+  }
+
+  // An armed remove never outlives the look at it.
+  onFocusedChanged: if (!focused) removing = false
+  onVisibleChanged: if (!visible) removing = false
 
   PrefStore {
     id: chapterPrefs
@@ -263,6 +277,8 @@ Rectangle {
   // fromSource: opened while browsing a source, so it refreshes once.
   function openManga(mangaId, fromSource) {
     dupes = []
+    removing = false
+    endSelect()
     detail = Browse.detail(mangaId, fromSource)
     related = Browse.related(mangaId)
     relatedFocus = false
@@ -274,6 +290,7 @@ Rectangle {
       if (reply.state === "ok") view.releasePeriod = Browse.releaseOn(reply.data.metas)
     })
     cursor = 0
+    optionsCursor = 0
     detailSeq++
     advance()
   }
@@ -283,11 +300,23 @@ Rectangle {
     picking = false
     optionsOpen = false
     downloadsOpen = false
+    removing = false
     endEdit()
-    anchor = -1
+    endSelect()
     detailSeq++
     detail = null
     related = Browse.related(0)
+  }
+
+  function endSelect() {
+    anchor = -1
+    picked = null
+  }
+
+  // The chapters mark, bookmark, download and delete act on: the set A or I
+  // made, else the v range, else the cursor. Hidden chapters never join.
+  function markedChapters() {
+    return Chapters.marked(shown, cursor, anchor, picked)
   }
 
   // After the reader: show what it marked read, on the chapter it left.
@@ -361,7 +390,7 @@ Rectangle {
   }
 
   function sendDownloads(payload) {
-    anchor = -1
+    endSelect()
     if (!payload) return
     var mangaId = detail.mangaId
     send(payload, function(reply) {
@@ -371,19 +400,69 @@ Rectangle {
   }
 
   function sendMark(list, action) {
-    anchor = -1
+    endSelect()
+    if (!list.length) return
     mark(list, action, detail.mangaId)
   }
 
   function chooseOption() {
     var row = optionRows[optionsCursor]
     optionsNote = ""
+    if (!row) return
+    if (row.kind === "reset") {
+      resetChapterPrefs()
+      return
+    }
     if (row.kind !== "default") {
       (row.kind === "scanlator" ? scanlatorPrefs : chapterPrefs).set(Chapters.choose(prefs, row))
       return
     }
     chapterPrefs.saveDefault(row.id === "defaultAll" ? libraryIds : [])
     optionsNote = row.id === "defaultAll" ? "Saved as the default for every manga" : "Saved as the default"
+  }
+
+  // Drops this manga's filter, sort, direction and label choices, so it
+  // follows the global defaults again, a later Save as default too. Excluded
+  // scanlators stay.
+  function resetChapterPrefs() {
+    if (!detail) return
+    var mangaId = detail.mangaId
+    var cfg = config
+    send(Prefs.loadPayload(Chapters.PREFS), function(reply) {
+      if (!view.detail || view.detail.mangaId !== mangaId || view.config !== cfg) return
+      if (reply.state !== "ok") {
+        view.optionsNote = reply.message || reply.state
+        return
+      }
+      // Through the store's queue, after the saves already sent; one still
+      // waiting for this manga would undo the reset.
+      var scope = Prefs.scope(mangaId)
+      chapterPrefs.queue = chapterPrefs.queue.filter(function(e) { return e.scope !== scope })
+      chapterPrefs.save(scope, "reset", Prefs.resetPayload(Chapters.PREFS, [mangaId]))
+      chapterPrefs.values = Prefs.read(Chapters.PREFS, reply.data, Prefs.defaults(Chapters.PREFS))
+      chapterPrefs.pump()
+      view.optionsNote = "Reset to the defaults"
+    })
+  }
+
+  // Remove, and when asked take the downloads off the disk first, as the
+  // Library's remove confirm does.
+  function removeFromLibrary(withDownloads) {
+    removing = false
+    if (!manga || !manga.inLibrary || detail.busy) return
+    var payload = withDownloads && offered ? Downloads.removePayload(detail.chapters, queue) : null
+    if (!payload) {
+      toggleLibrary(false)
+      return
+    }
+    var mangaId = detail.mangaId
+    var cfg = config
+    send(payload, function(reply) {
+      view.downloads(reply)
+      if (!view.detail || view.detail.mangaId !== mangaId || view.config !== cfg) return
+      view.detail = Browse.reduceDetail(view.detail, { type: "downloads-reply", reply: reply })
+      if (reply.state === "ok" && view.manga.inLibrary) view.toggleLibrary(false)
+    })
   }
 
   function endEdit() {
@@ -576,6 +655,14 @@ Rectangle {
 
   function run(id) {
     note = ""
+    // The confirm (scope manga-remove) takes a to remove and d to remove with
+    // downloads; any other command only keeps the manga.
+    if (removing) {
+      removing = false
+      if (id === "manga.library") removeFromLibrary(false)
+      else if (id === "manga.removeWithDownloads" && offered) removeFromLibrary(true)
+      return
+    }
     switch (id) {
       case "manga.openWeb":
       case "manga.copyLink":
@@ -621,6 +708,7 @@ Rectangle {
         break
       case "manga.options":
         optionsOpen = true
+        optionsCursor = Math.max(0, Math.min(optionRows.length - 1, optionsCursor))
         optionsNote = ""
         break
       case "manga.optionsClose":
@@ -634,6 +722,10 @@ Rectangle {
         chooseOption()
         break
       case "manga.library":
+        if (manga && manga.inLibrary) {
+          removing = true
+          break
+        }
         toggleLibrary(false)
         break
       case "manga.addAnyway":
@@ -651,14 +743,26 @@ Rectangle {
         openManga(dupes[dupesCursor].id, false)
         break
       case "manga.select":
+        if (!shown.length) break
+        picked = null
         anchor = cursor
         break
+      case "manga.selectAll":
+        if (!shown.length) break
+        picked = Chapters.selectAll(shown)
+        if (anchor < 0) anchor = cursor
+        break
+      case "manga.invert":
+        if (!shown.length) break
+        picked = Chapters.invertShown(shown, cursor, anchor, picked, selecting)
+        if (anchor < 0) anchor = cursor
+        break
       case "manga.selectEnd":
-        anchor = -1
+        endSelect()
         break
       case "manga.download":
         if (!offered) break
-        sendDownloads(Downloads.enqueuePayload(Downloads.marked(shown, cursor, anchor)))
+        sendDownloads(Downloads.enqueuePayload(markedChapters()))
         break
       case "manga.downloads":
         if (!offered) break
@@ -723,14 +827,14 @@ Rectangle {
         break
       case "manga.deleteDownload":
         if (!offered) break
-        sendDownloads(Downloads.removePayload(Downloads.marked(shown, cursor, anchor), queue))
+        sendDownloads(Downloads.removePayload(markedChapters(), queue))
         break
       case "manga.markRead":
       case "manga.markUnread":
-        sendMark(Downloads.marked(shown, cursor, anchor), id === "manga.markRead" ? "read" : "unread")
+        sendMark(markedChapters(), id === "manga.markRead" ? "read" : "unread")
         break
       case "manga.bookmark":
-        sendMark(Downloads.marked(shown, cursor, anchor), "bookmark")
+        sendMark(markedChapters(), "bookmark")
         break
       case "manga.markPrevious":
         sendMark(Chapters.previous(shown, cursor, prefs), "read")
@@ -889,17 +993,37 @@ Rectangle {
       font.pixelSize: view.theme.fontSmall
     }
 
-    Text {
-      textFormat: Text.PlainText
+    // Six lines until a click; then whole, and scrolled once past a third of
+    // the view, so the chapters stay.
+    Flickable {
       width: parent.width
-      wrapMode: Text.Wrap
-      maximumLineCount: 6
-      elide: Text.ElideRight
-      visible: !view.pane
-      text: view.manga ? view.manga.description : ""
-      color: view.theme.foreground
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
+      height: Math.min(fullDesc.implicitHeight, view.descOpen ? view.height * 0.35 : fullDesc.implicitHeight)
+      visible: !view.pane && fullDesc.text !== ""
+      clip: true
+      contentHeight: fullDesc.implicitHeight
+      interactive: view.descOpen
+      boundsBehavior: Flickable.StopAtBounds
+      onContentHeightChanged: contentY = 0
+
+      Text {
+        id: fullDesc
+        textFormat: Text.PlainText
+        width: parent.width
+        wrapMode: Text.Wrap
+        maximumLineCount: view.descOpen ? 2147483647 : 6
+        elide: Text.ElideRight
+        text: view.manga ? view.manga.description : ""
+        color: view.theme.foreground
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.fontSmall
+
+        MouseArea {
+          anchors.fill: parent
+          enabled: fullDesc.truncated || view.descOpen
+          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+          onClicked: view.descOpen = !view.descOpen
+        }
+      }
     }
 
     // Mihon's notes section, Markdown. maximumLineCount does not cap
@@ -1146,11 +1270,25 @@ Rectangle {
       required property var modelData
       required property int index
       readonly property bool current: index === view.cursor
-      readonly property bool inRange: view.selecting && index >= Math.min(view.cursor, view.anchor) && index <= Math.max(view.cursor, view.anchor)
+      readonly property bool inRange: {
+        if (!view.selecting) return false
+        if (!view.picked) return index >= Math.min(view.cursor, view.anchor) && index <= Math.max(view.cursor, view.anchor)
+        for (let i = 0; i < view.picked.length; i++) if (view.picked[i] === modelData.id) return true
+        return false
+      }
       readonly property string marker: Downloads.marker(modelData, view.queue)
       width: chapters.width
       height: view.theme.fontSize * 2
-      color: current || inRange ? view.theme.selected : "transparent"
+      // While selecting, the background marks the cursor and the bar the
+      // selected rows, as in the Library.
+      color: current ? view.theme.selected : "transparent"
+
+      Rectangle {
+        visible: row.inRange
+        width: view.theme.fontSize * 0.25
+        height: parent.height
+        color: view.accent
+      }
 
       MouseArea {
         anchors.fill: parent
@@ -1170,7 +1308,7 @@ Rectangle {
       TapHandler {
         acceptedButtons: Qt.RightButton
         onTapped: function(eventPoint) {
-          view.anchor = -1
+          view.endSelect()
           view.cursor = row.index
           view.poked()
           view.menuRequested(eventPoint.scenePosition.x, eventPoint.scenePosition.y)
@@ -1222,7 +1360,10 @@ Rectangle {
   // Under an open panel: a click outside it never reaches a chapter.
   MouseArea {
     anchors.fill: parent
-    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.intervalEditing || view.dupesOpen
+    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.intervalEditing || view.dupesOpen || view.removing
+    // An armed remove takes every button, so a right click opens no menu.
+    acceptedButtons: view.removing ? Qt.AllButtons : Qt.LeftButton
+    onClicked: view.removing = false
   }
 
   // The cover path field (e): an image file's path, as Settings takes a folder's.
@@ -1419,7 +1560,7 @@ Rectangle {
           textFormat: Text.PlainText
           visible: option.index === 0 || !view.optionRows[option.index - 1] || option.modelData.kind !== view.optionRows[option.index - 1].kind
           topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-          text: ({ filter: "Filter", scanlator: "Scanlators (exclude)", sort: "Sort", display: "Chapter label", "default": "Default" })[option.modelData.kind]
+          text: ({ filter: "Filter", scanlator: "Scanlators (exclude)", sort: "Sort", display: "Chapter label", "default": "Default", reset: "Reset" })[option.modelData.kind]
           color: view.theme.muted
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.fontSmall

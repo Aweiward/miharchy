@@ -89,7 +89,7 @@ test("apply never reorders the chapters it is given, which the reader reads in s
 test("choosing a filter row moves it to the next state; a new sort starts ascending, the same sort flips (Mihon)", () => {
   const rows = Ch.rows(prefs(), []);
   const row = (id) => rows.find((r) => r.id === id);
-  assert.deepEqual(rows.map((r) => r.kind), ["filter", "filter", "filter", "sort", "sort", "sort", "display", "display", "default", "default"]);
+  assert.deepEqual(rows.map((r) => r.kind), ["filter", "filter", "filter", "sort", "sort", "sort", "sort", "display", "display", "default", "default", "reset"]);
   assert.equal(row("source").state, "desc");
   assert.equal(row("number").state, "");
   assert.deepEqual(Ch.choose(prefs(), row("unread")), [{ key: "chapterFilterUnread", value: "include" }]);
@@ -286,4 +286,60 @@ test("display mode: one row per mode in the panel, Enter picks it, and it saves 
   assert.equal(read({ metas: [{ scope: "global", key: "miharchy.chapterDisplay", value: "number" }] }), "number");
   assert.equal(read({ metas: [{ scope: "global", key: "miharchy.chapterDisplay", value: "number" }, { scope: "manga", owner: 9, key: "miharchy.chapterDisplay", value: "title" }] }), "title", "the manga's own wins");
   assert.equal(read({ metas: [{ scope: "manga", key: "miharchy.chapterDisplay", value: "bogus" }] }), "title", "a stored value outside the options reads as unset");
+});
+
+// Alphabet order is neither source order nor number order, and two names tie.
+const named = [
+  { id: 4, sourceOrder: 4, number: 3, uploadDate: 400, name: "Chapter 2", read: false, lastPage: 0, downloaded: false, bookmarked: false },
+  { id: 3, sourceOrder: 3, number: 4, uploadDate: 100, name: "chapter 10", read: false, lastPage: 7, downloaded: true, bookmarked: true },
+  { id: 2, sourceOrder: 2, number: 1, uploadDate: 300, name: "Chapter 10", read: true, lastPage: 0, downloaded: false, bookmarked: false },
+  { id: 1, sourceOrder: 1, number: 2, uploadDate: 200, name: "Chapter 1", read: true, lastPage: 0, downloaded: false, bookmarked: false }
+];
+
+test("alphabet sorts by name, counting numbers and ignoring case and accents, source order breaking ties", () => {
+  assert.deepEqual(ids(Ch.apply(named, prefs({ chapterSort: "alphabet", chapterSortDirection: "asc" }))), [1, 4, 2, 3]);
+  assert.deepEqual(ids(Ch.apply(named, prefs({ chapterSort: "alphabet", chapterSortDirection: "desc" }))), [3, 2, 4, 1]);
+  assert.deepEqual(ids(Ch.apply(named, prefs({ chapterSort: "alphabet", chapterFilterUnread: "include", chapterSortDirection: "asc" }))), [4, 3], "a filter still hides chapters");
+  assert.deepEqual(ids(Ch.apply([], prefs({ chapterSort: "alphabet" }))), [], "an empty list stays empty");
+  const names = (list) => Ch.apply(list.map((name, i) => ({ id: i, sourceOrder: i, name })), prefs({ chapterSort: "alphabet", chapterSortDirection: "asc" })).map((c) => c.name);
+  assert.deepEqual(names(["Vol.2 Ch.1.5", "Vol.10 Ch.1", "Vol.2 Ch.1", "Épilogue", "Extra", "Epilogue 2"]), ["Épilogue", "Epilogue 2", "Extra", "Vol.2 Ch.1", "Vol.2 Ch.1.5", "Vol.10 Ch.1"]);
+  // The same list and order as tst_manga_detail.qml: QML's localeCompare is its own.
+  assert.equal(names(["Extra", "Vol.10 Ch.1", "Ch.71", "Ch.70.5 - B", "Vol.9 Ch.47", "Ch.70 - A", "extra: After", "Ch.7", "Omake"]).join("|"), "Ch.7|Ch.70 - A|Ch.70.5 - B|Ch.71|Extra|extra: After|Omake|Vol.9 Ch.47|Vol.10 Ch.1");
+});
+
+test("a stored alphabet sort loads; an unknown id still falls back to source order", () => {
+  const read = (value) => P.read(Ch.PREFS, { metas: [{ scope: "manga", key: "miharchy.chapterSort", value }] }, P.defaults(Ch.PREFS)).chapterSort;
+  assert.equal(read("alphabet"), "alphabet");
+  assert.equal(read("bogus"), "source");
+  assert.ok(Ch.rows(prefs(), []).some((r) => r.kind === "sort" && r.id === "alphabet" && r.label === "By alphabet"));
+});
+
+test("the reader follows an alphabetical sort, oldest first, like Mihon", () => {
+  assert.deepEqual(ids(Ch.readingOrder(named, prefs({ chapterSort: "alphabet" }), 4, noSkip)), [3, 2, 4, 1]);
+});
+
+test("Reset is the panel's last row; it drops the manga's choices and leaves its scanlators", () => {
+  const rows = Ch.rows(prefs(), []);
+  assert.equal(rows[rows.length - 1].kind, "reset");
+  assert.equal(rows[rows.length - 1].label, "Reset");
+  const made = P.resetPayload(Ch.PREFS, [9]);
+  assert.equal(made.route, "meta.delete");
+  assert.deepEqual(made.body.keys, ["chapterFilterUnread", "chapterFilterDownloaded", "chapterFilterBookmarked", "chapterSort", "chapterSortDirection", "chapterDisplay"].map((k) => "miharchy." + k));
+});
+
+test("select all and invert take only the chapters shown, and an empty list selects nothing", () => {
+  const shown = Ch.apply(list, prefs({ chapterFilterUnread: "include" }));
+  assert.deepEqual(Ch.selectAll(shown), [4, 3]);
+  assert.deepEqual(Ch.selectAll([]), []);
+  assert.deepEqual(Ch.invert(shown, [4]), [3]);
+  assert.deepEqual(Ch.invert(shown, [4, 3]), []);
+  assert.deepEqual(Ch.invert(shown, []), [4, 3], "invert of nothing selects every shown chapter");
+  assert.deepEqual(Ch.invert([], [1]), []);
+  assert.deepEqual(Ch.invertShown(shown, 0, 0, null, true), [3], "invert of a v range uses the shown chapters");
+  assert.deepEqual(Ch.invertShown(shown, 0, -1, Ch.selectAll(shown), true), []);
+  assert.deepEqual(Ch.invertShown(shown, 0, -1, null, false), [4, 3], "invert with no selection selects every shown chapter");
+  assert.deepEqual(ids(Ch.marked(shown, 0, -1, Ch.selectAll(shown))), [4, 3], "mark read acts on the shown set");
+  assert.deepEqual(ids(Ch.marked(shown, 0, -1, [4, 1])), [4], "a hidden chapter never rides along");
+  assert.deepEqual(Ch.marked([], 0, -1, null), []);
+  assert.deepEqual(ids(Ch.marked(shown, 1, 0, null)), [4, 3], "v still starts a range");
 });

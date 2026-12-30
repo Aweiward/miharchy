@@ -17,7 +17,7 @@ function own(text) {
 
 // The manga scope of a MangaDetail (the full page or the pane).
 function mangaScope(m) {
-  return m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
+  return m.removing ? "manga-remove" : m.dupesOpen ? "manga-duplicates" : m.picking ? "manga-categories" : m.optionsOpen ? "manga-options" : m.downloadsOpen ? "manga-download" : m.selecting ? "manga-select" : m.relatedFocus ? "manga-related" : "manga"
 }
 
 // Top first, in the order Main.qml draws them.

@@ -135,6 +135,9 @@ var commands = [
   // keeps the manga.
   { id: "library.disarm", title: "Keep the manga", keys: ["Esc"], view: "library-remove", hidden: true },
   { id: "library.removeWithDownloads", title: "Remove from library and delete downloads", keys: ["d"], view: "library-remove", hidden: true },
+  // The same confirm on a manga; dispatch() turns every other key into disarm.
+  { id: "manga.disarm", title: "Keep the manga", keys: ["Esc", "Backspace"], view: "manga-remove", hidden: true },
+  { id: "manga.removeWithDownloads", title: "Remove from library and delete downloads", keys: ["d"], view: "manga-remove", hidden: true },
   { id: "library.optionsClose", title: "Close sort and filter", keys: ["Esc", "Backspace", "F"], view: "library-options", hidden: true },
   { id: "updates.filterClose", title: "Close the filters", keys: ["Esc", "Backspace", "F"], view: "updates-filter", hidden: true },
   { id: "updates.filterUp", title: "Previous row", keys: ["k", "Up"], view: "updates-filter", hidden: true },
@@ -245,12 +248,14 @@ var commands = [
   { id: "manga.menu", title: "Menu for the chapter", keys: ["Shift+F10", "Menu"], view: "manga", hidden: true },
   { id: "manga.up", title: "Previous chapter", keys: ["k", "Up"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.down", title: "Next chapter", keys: ["j", "Down"], view: ["manga", "manga-select"], hidden: true },
-  { id: "manga.library", title: "Add to or remove from library", keys: ["a"], view: "manga", hidden: true },
+  { id: "manga.library", title: "Add to or remove from library", keys: ["a"], view: ["manga", "manga-remove"], hidden: true },
   { id: "manga.read", title: "Read chapter", keys: ["Enter"], view: "manga", hidden: true },
   { id: "manga.categories", title: "Categories", keys: ["c"], view: "manga", hidden: true },
   { id: "manga.download", title: "Download chapters", keys: ["d"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.deleteDownload", title: "Delete downloads", keys: ["x"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.select", title: "Select chapters", keys: ["v"], view: "manga", hidden: true },
+  { id: "manga.selectAll", title: "Select every shown chapter", keys: ["A"], view: ["manga", "manga-select"], hidden: true },
+  { id: "manga.invert", title: "Invert the chapter selection", keys: ["I"], view: ["manga", "manga-select"], hidden: true },
   // Mihon's download menu: the next 1, 5, 10, 25 or a typed number of
   // unread chapters, all unread, or the bookmarked ones.
   { id: "manga.downloads", title: "Download next, unread or bookmarked chapters", keys: ["U"], view: "manga", hidden: true },
@@ -629,13 +634,17 @@ function dispatch(state, ev) {
     if (ev.key === KEY.Down || (ev.ctrl && ev.key === KEY.N)) return "palette.down"
     return null
   }
+  // An armed manga remove takes only the keys of its own rows: no global
+  // command runs, and any other key just keeps the manga.
+  var armed = state.view === "manga-remove"
   var here = commandsIn(state.view)
+  if (armed) here = here.filter(function(c) { return c.view })
   for (var i = 0; i < here.length; i++) {
     for (var j = 0; j < here[i].keys.length; j++) {
       if (matches(here[i].keys[j], ev)) return here[i].id
     }
   }
-  return null
+  return armed ? "manga.disarm" : null
 }
 
 // The Enter key as handleKey takes it. A double click on an item puts the

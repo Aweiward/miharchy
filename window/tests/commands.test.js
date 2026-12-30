@@ -498,6 +498,19 @@ test("an armed remove takes x to keep the downloads and d to delete them; Esc ke
   assert.equal(C.dispatch(screen("library"), text("d")), "library.download", "unarmed, d downloads");
 });
 
+test("an armed manga remove takes a and d; every other key only keeps the manga", () => {
+  const armed = screen("manga-remove");
+  assert.equal(C.dispatch(armed, text("a")), "manga.library");
+  assert.equal(C.dispatch(armed, text("d")), "manga.removeWithDownloads");
+  assert.equal(C.dispatch(armed, key(C.KEY.Escape)), "manga.disarm");
+  assert.equal(C.dispatch(armed, key(C.KEY.Backspace)), "manga.disarm");
+  for (const t of ["q", "f", ":", "1", "r", "Q", "t", "M", "D", "j", "z"]) assert.equal(C.dispatch(armed, text(t)), "manga.disarm", t);
+  assert.equal(C.dispatch(armed, key(C.KEY.F10, 0x02000000)), "manga.disarm", "Shift+F10");
+  assert.equal(C.dispatch(armed, key(C.KEY.Menu)), "manga.disarm", "Menu");
+  assert.equal(C.dispatch(armed, key(C.KEY.Left, CTRL)), "manga.disarm", "Ctrl+Left");
+  assert.equal(C.dispatch(screen("manga"), text("d")), "manga.download", "unarmed, d downloads");
+});
+
 test("on a manga, d downloads, U opens the download menu, x deletes downloads and v starts a selection", () => {
   const m = screen("manga");
   assert.equal(C.dispatch(m, text("d")), "manga.download");
@@ -601,6 +614,16 @@ test("in a selection, j/k extend it, d and x act on it, and v or Esc ends it wit
   assert.equal(C.dispatch(s, key(C.KEY.Escape)), "manga.selectEnd");
   for (const t of ["a", "c", "U"]) assert.equal(C.dispatch(s, text(t)), null, t);
   assert.equal(C.dispatch(s, key(C.KEY.Return)), null, "Enter does not read a range");
+});
+
+test("on a manga and in a chapter selection, A selects every shown chapter and I inverts", () => {
+  const m = screen("manga");
+  assert.equal(C.dispatch(m, text("A")), "manga.selectAll");
+  assert.equal(C.dispatch(m, text("I")), "manga.invert");
+  const s = screen("manga-select");
+  assert.equal(C.dispatch(s, text("A")), "manga.selectAll");
+  assert.equal(C.dispatch(s, text("I")), "manga.invert");
+  assert.equal(C.dispatch(s, text("v")), "manga.selectEnd", "v still ends the selection");
 });
 
 test("the download queue opens from the palette or D on the Library and a manga; there j/k move, x dequeues, Space starts or stops, Esc or D closes", () => {
