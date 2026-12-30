@@ -71,7 +71,10 @@ var PREFS = [
   // the backup (ADR 0004); a Feed reads the same list.
   { key: "savedSearches", default: "[]" },
   // The Feed's rows, a JSON list of { source, savedSearch } (Feed.js).
-  { key: "feed", default: "[]" }
+  { key: "feed", default: "[]" },
+  // Mihon's hideInLibraryItems and sourceDisplayMode, for every source.
+  { key: "hideInLibrary", default: "off", options: ["off", "on"] },
+  { key: "sourceDisplay", default: "comfortable", options: ["comfortable", "compact", "list"] }
 ]
 
 function idList(json) {
@@ -616,29 +619,64 @@ function markInLibrary(l, mangaId, inLibrary) {
   return copy(l, { items: l.items.map(function(m) { return m.id === mangaId ? copy(m, { inLibrary: inLibrary }) : m }) })
 }
 
+// The listing's manga the grid shows, in the source's order. The listing
+// keeps every manga, so turning the choice off brings them back in place.
+function visible(l, prefs) {
+  if (!l) return []
+  return prefs.hideInLibrary === "on" ? l.items.filter(function(m) { return !m.inLibrary }) : l.items
+}
+
+// Where the cursor goes when the grid shows after instead of before: with
+// its manga; from one now hidden, to the next one still shown, else to the
+// one before.
+function follow(before, after, cursor) {
+  var at = {}
+  after.forEach(function(m, i) { at[m.id] = i })
+  for (var i = cursor; i < before.length; i++) if (before[i].id in at) return at[before[i].id]
+  for (var j = Math.min(cursor, before.length) - 1; j >= 0; j--) if (before[j].id in at) return at[before[j].id]
+  return 0
+}
+
+// A cell of the source grid in pixels, as the library's cells: the cover is
+// the cell less one font size, at 2:3. The list is a grid of one column.
+function cellSize(display, width, fontSize) {
+  if (display === "list") return { width: Math.max(1, width), height: fontSize * 4 }
+  var cell = fontSize * 13
+  return { width: cell, height: display === "compact" ? (cell - fontSize) * 1.5 + fontSize : cell * 1.5 + fontSize * 3 }
+}
+
+function columns(display, width, fontSize) {
+  return Math.max(1, Math.floor(width / cellSize(display, width, fontSize).width))
+}
+
+// Whether hide in library leaves a page due: the cursor near the end, or
+// rows that do not fill the grid's height, where no wheel can reach the end.
+function pageDue(l, shown, cursor, columns, cellHeight, height) {
+  if (!l || !l.hasNext || !l.items.length) return false
+  return nearEnd(shown, cursor, columns) || Math.ceil(shown.length / columns) * cellHeight <= height
+}
+
 // Whether the grid cursor sits in the last two rows: the next page loads.
 function nearEnd(items, cursor, columns) {
   return cursor >= items.length - columns * 2
 }
 
-// Whether a page reply should load the next page at once: the cursor is
-// near the end, or the page added nothing (all duplicates) while the grid
-// shows its end, where no wheel can reach the end again.
-// ponytail: a source that answers duplicates with hasNext forever keeps
-// loading while the grid sits at its end; cap the empty pages in a row if
-// one shows up.
-function loadAgain(before, after, hasNext, cursor, columns, atEnd) {
-  if (!hasNext || !after.length) return false
-  return nearEnd(after, cursor, columns) || (after.length === before.length && atEnd)
+// Whether a page reply should load the next page at once: it added manga
+// and the cursor is still near the end. A page that added nothing never asks
+// for another: a source may repeat it forever.
+function loadAgain(before, after, hasNext, cursor, columns) {
+  if (!hasNext || after.length === before.length) return false
+  return nearEnd(after, cursor, columns)
 }
 
 // How the grid's model goes from the items it shows to the listing's:
-// reset (clear it first: a new listing), append (the rows to add) and
-// marks ([index, inLibrary] rows to update in place). A page more or a
-// library mark leaves the rows shown alone, so their covers, the scroll
-// place and a click in progress stay.
+// reset (clear it first: a new listing, or manga hidden or shown again
+// among the rows), append (the rows to add) and marks ([index, inLibrary]
+// rows to update in place). A page more or a library mark leaves the rows
+// shown alone, so their covers, the scroll place and a click in progress
+// stay.
 function gridChanges(shown, items) {
-  var reset = shown.length > 0 && (items.length < shown.length || items[0].id !== shown[0].id)
+  var reset = items.length < shown.length || shown.some(function(m, i) { return items[i].id !== m.id })
   var marks = []
   if (!reset) shown.forEach(function(m, i) { if (items[i].inLibrary !== m.inLibrary) marks.push([i, items[i].inLibrary]) })
   return { reset: reset, append: items.slice(reset ? 0 : shown.length), marks: marks }
@@ -646,13 +684,15 @@ function gridChanges(shown, items) {
 
 // { title, detail } for a listing or detail that failed or came back empty,
 // else null. localFolder: where the local source reads, for its how-to.
-function notice(s, configPath, localFolder) {
+// shown: the listing's visible() manga.
+function notice(s, configPath, localFolder, shown) {
   var p = Model.again(Model.problem(s, configPath), s)
   if (p) return p
   if (s.state === "ok" && s.items && s.items.length === 0 && s.mode !== "search" && s.source && s.source.id === LOCAL_SOURCE) {
     return { title: "No local manga", detail: "Put a folder per manga in " + localFolder + ", holding a folder of images or a .cbz per chapter. Then press p. Settings sets the folder." }
   }
   if (s.state === "ok" && s.items && s.items.length === 0) return { title: "No manga found", detail: s.mode !== "search" ? "" : s.filters.length ? "Try other filters: F." : "Try another search." }
+  if (s.state === "ok" && s.items && s.items.length && shown && !shown.length) return { title: "Every manga here is in your library", detail: s.hasNext ? "Scroll, press r or click here to load more pages." : "Click \u201chide in library\u201d above to show them." }
   return null
 }
 
@@ -665,6 +705,11 @@ if (typeof module !== "undefined") {
     gridChanges: gridChanges,
     toChapters: toChapters,
     nearEnd: nearEnd,
+    visible: visible,
+    follow: follow,
+    cellSize: cellSize,
+    columns: columns,
+    pageDue: pageDue,
     loadAgain: loadAgain,
     sourcesPayload: sourcesPayload,
     libraryReply: libraryReply,

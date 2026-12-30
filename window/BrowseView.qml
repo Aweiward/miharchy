@@ -40,7 +40,12 @@ Item {
   property int languagesCursor: 0
   readonly property var languageRows: Browse.languageRows(src.sources, prefs)
   property var listing: null
+  // The listing's manga the grid shows; gridCursor counts these.
+  readonly property var gridItems: Browse.visible(listing, prefs)
+  property var gridBefore: []
   property int gridCursor: 0
+  // The pages asked for with no action of the user's since the last one.
+  property int autoPages: 0
   property var global: null
   property var globalCursor: ({ row: 0, col: 0 })
   // Mihon's global search filters: pinned sources only, for the window's
@@ -131,6 +136,11 @@ Item {
     src = config ? { state: "idle", message: "", sources: [] } : { state: "no-config", message: "", sources: [] }
     if (active && config) loadSources()
   }
+  onGridItemsChanged: {
+    gridCursor = Browse.follow(gridBefore, gridItems, gridCursor)
+    gridBefore = gridItems
+  }
+  onPrefsChanged: Qt.callLater(fillGrid)
   onShowNsfwChanged: if (src.state !== "idle") loadSources()
   // Frees the connections a dropped search still holds.
   onGlobalSeqChanged: {
@@ -181,7 +191,7 @@ Item {
       view.webviewNote = "Saved " + reply.data.stored + " cookies for " + source.name + "."
       if (view.screen === "source" && view.listing && view.listing.source.id === source.id) {
         view.listing = Browse.reduceListing(view.listing, { type: "retry" })
-        view.moreManga()
+        view.userMore()
       }
     })
   }
@@ -234,6 +244,21 @@ Item {
     listingSeq++
     listing = Browse.listing(listing.source, mode, query, filters, filterCount)
     gridCursor = 0
+    userMore()
+  }
+
+  // A page the user asked for starts a new burst.
+  function userMore() {
+    autoPages = 0
+    moreManga()
+  }
+
+  // A page the grid asks for on its own. Hide in library can empty page
+  // after page, so it asks for three at most, and none from another view.
+  function autoMore() {
+    if (prefs.hideInLibrary === "on" && (!active || autoPages >= 3)) return
+    if (!listing || !Browse.listingPayload(listing)) return
+    autoPages++
     moreManga()
   }
 
@@ -247,12 +272,23 @@ Item {
       if (seq !== view.listingSeq) return
       var before = view.listing.items
       view.listing = Browse.reduceListing(view.listing, { type: "reply", reply: reply, config: cfg })
-      if (Browse.loadAgain(before, view.listing.items, view.listing.hasNext, view.gridCursor, grid.columns, grid.atEnd)) view.moreManga()
+      // A page that added nothing never asks for another: a source may repeat it forever.
+      if (view.prefs.hideInLibrary !== "on") {
+        if (Browse.loadAgain(before, view.listing.items, view.listing.hasNext, view.gridCursor, grid.columns)) view.autoMore()
+      } else if (view.listing.items.length > before.length) view.fillGrid()
     })
   }
 
+  function fillGrid() {
+    if (!active || screen !== "source" || prefs.hideInLibrary !== "on") return
+    if (Browse.pageDue(listing, gridItems, gridCursor, grid.columns, grid.cellHeight, grid.viewHeight)) autoMore()
+  }
+
   function markInLibrary(mangaId, inLibrary) {
-    if (listing) listing = Browse.markInLibrary(listing, mangaId, inLibrary)
+    if (listing) {
+      listing = Browse.markInLibrary(listing, mangaId, inLibrary)
+      fillGrid()
+    }
     if (global) global = GlobalSearch.markInLibrary(global, mangaId, inLibrary)
   }
 
@@ -292,9 +328,9 @@ Item {
   }
 
   function moveGrid(delta) {
-    if (!listing || !listing.items.length) return
-    gridCursor = Math.max(0, Math.min(listing.items.length - 1, gridCursor + delta))
-    if (Browse.nearEnd(listing.items, gridCursor, grid.columns)) moreManga()
+    if (!gridItems.length) return
+    gridCursor = Math.max(0, Math.min(gridItems.length - 1, gridCursor + delta))
+    if (Browse.nearEnd(gridItems, gridCursor, grid.columns)) userMore()
   }
 
   function closeSearch() {
@@ -575,10 +611,10 @@ Item {
         break
       case "source.retry":
         listing = Browse.reduceListing(listing, { type: "retry" })
-        moreManga()
+        userMore()
         break
       case "source.open":
-        var m = listing && listing.items[gridCursor]
+        var m = gridItems[gridCursor]
         if (m) openManga(m.id)
         break
       case "feed.add":
@@ -791,12 +827,20 @@ Item {
     theme: view.theme
     config: view.config
     listing: view.listing
+    items: view.gridItems
+    display: view.prefs.sourceDisplay
+    hideInLibrary: view.prefs.hideInLibrary === "on"
     cursor: view.gridCursor
     editing: view.editing === "source"
     prompt: view.saving ? "save as " : "search "
-    notice: view.listing ? Browse.notice(view.listing, view.configPath, view.localFolder) : null
+    notice: view.listing ? Browse.notice(view.listing, view.configPath, view.localFolder, view.gridItems) : null
     onKey: function(event) { view.key(event) }
-    onNearEnd: view.moreManga()
+    onNearEnd: view.autoMore()
+    onMore: view.userMore()
+    onChosen: function(key, value) {
+      view.autoPages = 0
+      store.set([{ key: key, value: value }])
+    }
     onPicked: function(index, twice) { view.point(function() { view.moveGrid(index - view.gridCursor) }, twice) }
   }
 
