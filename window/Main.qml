@@ -626,6 +626,7 @@ Scope {
   // The one key path: the window and the palette field both land here.
   // Returns whether a command took the key.
   function handleKey(event) {
+    if (event.isAutoRepeat && !paletteOpen && !overlay.editing && Overlays.armed(overlay.scope, { libraryView: libraryView, updatesView: updatesView, historyView: historyView, downloadsView: downloadsView, categoriesView: categoriesView, extensionsView: extensionsView, settingsView: settingsView })) return true
     var id = Commands.dispatch({ palette: paletteOpen, view: overlay.scope, editing: overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers))
     // Every key, even one no command takes, clears the Library's note; all
     // but x and X also disarm and clear its error (Library.reduce "key").

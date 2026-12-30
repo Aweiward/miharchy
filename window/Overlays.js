@@ -122,6 +122,31 @@ function editHint(s, e) {
   return s.setupView.confirming ? "y run   n cancel" : ""
 }
 
+// Whether a two-press confirm can be waiting in scope: its own scope, or the
+// armed flag of the view under that scope. Main.qml drops auto-repeat then, so
+// a held key never confirms. A new confirm is one row here.
+var always = function() { return true }
+var ARMED = {
+  "library-remove": always,
+  "manga-remove": always,
+  // Enter both opens and confirms these three.
+  "check-merge": always,
+  "restore-confirm": always,
+  "migrate-confirm": always,
+  library: function(s) { return s.libraryView.armed !== "" },
+  updates: function(s) { return s.updatesView.armed },
+  history: function(s) { return s.historyView.armed !== "" },
+  downloads: function(s) { return s.downloadsView.armed },
+  categories: function(s) { return s.categoriesView.armed !== -1 },
+  extensions: function(s) { return s.extensionsView.armed !== "" },
+  extension: function(s) { return s.extensionsView.armed !== "" },
+  settings: function(s) { return s.settingsView.armedAction !== -1 }
+}
+
+function armed(scope, s) {
+  return !!ARMED[scope] && ARMED[scope](s)
+}
+
 // { scope, editing, hint } for the window state s.
 function top(s) {
   var e = editor(s)
@@ -144,6 +169,7 @@ function top(s) {
 if (typeof module !== "undefined") {
   module.exports = {
     ROWS: ROWS,
+    armed: armed,
     top: top
   }
 }
