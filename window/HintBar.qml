@@ -25,9 +25,14 @@ Item {
 
   signal key(var event)
 
-  // visible too: keys.json binds after the bars are made, and a bar hidden
-  // then reads it when it shows.
-  readonly property var parts: Commands.hintParts(Commands.hintText(text, visible ? scope : ""))
+  // Only a bar that shows makes its parts: most bars sit in closed overlays,
+  // and start-up would build them all. visible is true in every item until the
+  // window is made, so ready waits for that. keys.json binds after the bars are
+  // made, and a bar hidden then reads it when it shows.
+  property bool ready: false
+  Component.onCompleted: ready = true
+
+  readonly property var parts: ready && visible ? Commands.hintParts(Commands.hintText(text, scope)) : []
   // The parts before the first one with a key are a note or an error.
   readonly property int noteCount: {
     const first = parts.findIndex(function(p) { return Hints.split(p.text).keys !== "" })
@@ -41,11 +46,19 @@ Item {
   readonly property real gap: plain && metrics.font ? metrics.advanceWidth("   ") : theme.px(6)
   readonly property real lineGap: theme.px(2)
 
-  // Bumped when the repeater's items change, which a binding does not see.
+  // A new hint keeps the parts it has and sets their texts: it changes a few
+  // times before the first frame, and with every move between views.
+  onPartsChanged: {
+    while (slots.count < parts.length) slots.append({ slot: slots.count })
+    if (slots.count > parts.length) slots.remove(parts.length, slots.count - parts.length)
+    made = slots.count
+  }
+  // How many parts are made. Set once they all are: a step per part would
+  // place every part again for each one.
   property int made: 0
   readonly property var widths: {
     const all = []
-    for (let i = 0; made >= 0 && i < items.count; i++) all.push(items.itemAt(i) ? items.itemAt(i).implicitWidth : 0)
+    for (let i = 0; i < made; i++) all.push(items.itemAt(i) ? items.itemAt(i).implicitWidth : 0)
     return all
   }
   readonly property var placed: Hints.fold(widths, width, gap, more.implicitWidth, expanded)
@@ -121,13 +134,11 @@ Item {
 
   Repeater {
     id: items
-    model: bar.parts
-    onItemAdded: bar.made++
-    onItemRemoved: bar.made++
+    model: ListModel { id: slots }
 
     Part {
-      required property var modelData
       required property int index
+      readonly property var modelData: bar.parts[index] || { text: "", key: null }
       readonly property var halves: bar.plain ? { keys: "", label: modelData.text } : Hints.split(modelData.text)
       keys: halves.keys
       label: halves.label

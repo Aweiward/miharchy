@@ -91,7 +91,12 @@ Item {
     if (twice) key(Commands.enter())
   }
 
+  // The setting rows are made when the view first shows, and kept: start-up
+  // would build all of them behind the Library.
+  property bool seen: false
+  Component.onCompleted: if (visible) seen = true
   onVisibleChanged: if (visible) {
+    seen = true
     armedAction = -1
     healthWanted()
     checkWanted()
@@ -221,6 +226,7 @@ Item {
   // to keep the cursor's row in view. The Columns place an item they just
   // showed only on the next frame, so the layout runs first.
   function reveal(item) {
+    mainRows.forceLayout()
     trackerRows.forceLayout()
     content.forceLayout()
     var y = item.mapToItem(content, 0, 0).y
@@ -388,10 +394,11 @@ Item {
       }
 
       Column {
+        id: mainRows
         width: Math.min(parent.width, view.theme.fontSize * 60)
 
         Repeater {
-          model: Settings.MAIN
+          model: view.seen ? Settings.MAIN : []
           delegate: settingRow
         }
       }
@@ -526,7 +533,7 @@ Item {
         }
 
         Repeater {
-          model: Settings.TRACKER
+          model: view.seen ? Settings.TRACKER : []
           delegate: settingRow
         }
 
