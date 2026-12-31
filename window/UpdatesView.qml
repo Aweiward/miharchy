@@ -74,13 +74,104 @@ Item {
   // A double click sends Enter, as typed.
   signal key(var event)
 
+  // The window's command scope, and whether a field, the palette or Setup's
+  // confirm has the keys. A click acts only while the keys are here, so it
+  // never skips one of those, the tracker question or an overlay.
+  readonly property string scope: filterOpen ? "updates-filter" : "updates"
+  property string keyScope: scope
+  property bool blocked: false
+  readonly property bool live: !blocked && keyScope === scope
+  // The pane or an overlay has the keys: the cursor's ring goes quiet.
+  readonly property color ring: keyScope === scope ? theme.accent : theme.cursorIdle
+
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
+  readonly property bool compact: width < theme.px(760)
+  readonly property bool barShown: selected.length > 0
+  readonly property bool busy: updates.running || updates.checking
+  readonly property bool deletable: Downloads.removePayload(targets, queue) !== null
+  readonly property string order: rows.map(function(r) { return r.id }).join()
+  readonly property string targetKey: targets.map(function(r) { return r.id }).join()
+
+  // What a waiting x was asked about changed: it is not asked about the rest.
+  onTargetKeyChanged: armed = false
+  // Other controls may now be under the pointer: the second press of a double
+  // click must not act on them.
+  onOrderChanged: settle.restart()
+  onBarShownChanged: settle.restart()
+  onBusyChanged: settle.restart()
+  onArmedChanged: if (armed) settle.restart()
+
+  Timer {
+    id: settle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  property string lastPress: ""
+  property real lastAt: 0
+
+  // A click on a control: its command's key. rowKey: the row it is on, where
+  // the cursor goes first. A checkbox (steady) stays where it is, so only its
+  // own double click is dropped.
+  function press(id, rowKey, steady) {
+    if (blocked) return
+    // A click while the pane asks to remove its manga is that question's cancel.
+    const asking = keyScope === "manga-remove"
+    poked()
+    if (asking || !live || (!steady && settle.running)) return
+    const what = id + "/" + rowKey
+    const now = Date.now()
+    if (what === lastPress && now - lastAt < settle.interval) return
+    lastPress = what
+    lastAt = now
+    // Esc with no selection quits the window.
+    if (id === "updates.clearSelection" && !selected.length) return
+    if (rowKey !== undefined) cursorId = rowKey
+    const event = Commands.press(id, scope)
+    if (event) key(event)
+    else run(id)
+  }
+
+  // Any key but x keeps what x asked to delete, and so does Keep. Not the
+  // key Esc, which quits from here.
+  function keep() {
+    if (live && !settle.running) armed = false
+  }
+
+  // A click moves the cursor as j and k do; a double click then sends Enter.
+  function point(rowKey, twice) {
+    if (blocked) return
+    poked()
+    if (!live) return
+    armed = false
+    cursorId = rowKey
+    if (twice) key(Commands.enter())
+  }
+
+  // The menu at x, y (window coordinates) for the clicked row.
+  function context(rowKey, x, y) {
+    if (blocked) return
+    poked()
+    if (!live) return
+    armed = false
+    if (Menus.clears(selected, rowKey)) selected = []
+    cursorId = rowKey
+    menuRequested(x, y)
+  }
+
   function problem(reply) {
     return reply.message || Model.problem(reply, configPath).title
   }
 
   onCursorChanged: list.positionViewAtIndex(cursor, ListView.Contain)
-  onActiveChanged: load()
-  onRowsChanged: selected = Updates.keep(selected, rows)
+  onActiveChanged: {
+    armed = false
+    load()
+  }
+  // Only when a row left: a new array while the hint reads this one is a binding loop.
+  onRowsChanged: {
+    const kept = Updates.keep(selected, rows)
+    if (kept.length !== selected.length) selected = kept
+  }
   onPrefsChanged: updates = Updates.reduce(updates, { type: "filter", config: config, now: Date.now(), prefs: prefs })
   onConfigChanged: {
     listSeq++
@@ -312,25 +403,175 @@ Item {
     onResult: function(data) { view.follow(data) }
   }
 
-  Text {
-    id: progress
-    textFormat: Text.PlainText
-    x: view.theme.fontSize * 2
-    y: view.theme.fontSize
-    text: Updates.progress(view.updates, Date.now()) + (view.error ? "   " + view.error : "") + (view.paneNote ? "   " + view.paneNote : "")
-    color: view.error ? view.theme.urgent : view.updates.running || view.updates.checking ? view.theme.accent : view.theme.muted
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+  component Act: Button {
+    property var row
+    theme: view.theme
+    height: view.theme.px(34)
+    width: text === "" ? height : implicitWidth
+    onRun: function(id) { view.press(id, row) }
+    onKey: view.press(command, row)
+  }
+
+  component Tool: IconButton {
+    property var row
+    theme: view.theme
+    onRun: function(id) { view.press(id, row) }
+    onKey: view.press(command, row)
+  }
+
+  // The two answers to x, where the click that asked for them was.
+  component Confirm: Row {
+    property var row
+    spacing: view.theme.px(6)
+
+    Act {
+      variant: "danger"
+      height: view.theme.px(32)
+      icon: "trash"
+      text: "Delete downloads"
+      command: "updates.deleteDownload"
+      row: parent.row
+    }
+
+    Act {
+      height: view.theme.px(32)
+      text: "Keep"
+      onClicked: view.keep()
+    }
+  }
+
+  Item {
+    id: head
+    x: view.pad
+    y: view.theme.px(16)
+    width: parent.width - x * 2
+    height: view.theme.px(34)
+
+    Text {
+      textFormat: Text.PlainText
+      visible: !view.barShown
+      anchors.left: parent.left
+      anchors.right: tools.left
+      anchors.rightMargin: view.theme.px(12)
+      anchors.verticalCenter: parent.verticalCenter
+      elide: Text.ElideRight
+      text: Updates.progress(view.updates, Date.now()) + (view.error ? "   " + view.error : "") + (view.paneNote ? "   " + view.paneNote : "")
+      color: view.error ? view.theme.urgent : view.busy ? view.theme.accentText : view.theme.textMuted
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(12)
+    }
+
+    // A press between the toolbar's buttons does nothing.
+    MouseArea {
+      anchors.fill: view.barShown ? bar : tools
+    }
+
+    Loader {
+      id: tools
+      active: view.visible
+      visible: !view.barShown
+      anchors.right: parent.right
+      sourceComponent: Row {
+        spacing: view.theme.px(6)
+
+        Act {
+          visible: !view.busy
+          icon: "reload"
+          text: view.compact ? "" : "Check"
+          tip: "Check for new chapters"
+          command: "updates.check"
+        }
+
+        Act {
+          visible: view.busy
+          icon: "close"
+          text: view.compact ? "" : "Stop"
+          tip: "Stop the library update"
+          command: "updates.stop"
+        }
+
+        Act {
+          icon: "filter"
+          text: view.compact ? "" : "Filter"
+          tip: "Filter updates"
+          selected: view.filterOpen
+          command: view.filterOpen ? "updates.filterClose" : "updates.filter"
+        }
+
+        Act {
+          icon: "history"
+          text: view.compact ? "" : "Upcoming"
+          tip: "Manga expected to get chapters soon"
+          command: "view.upcoming"
+        }
+
+        Tool {
+          visible: view.paneMode !== "none"
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          icon: "pane"
+          tip: "Show the pane"
+          command: view.paneMode === "drawer" ? "updates.paneDrawer" : "updates.paneToggle"
+        }
+      }
+    }
+
+    Loader {
+      id: bar
+      active: view.visible && view.barShown
+      visible: view.barShown
+      width: parent.width
+      sourceComponent: Row {
+        spacing: view.theme.px(6)
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.verticalCenter: parent.verticalCenter
+          width: Math.max(implicitWidth, view.theme.px(90))
+          text: view.selected.length + " selected"
+          color: view.theme.textPrimary
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.DemiBold
+        }
+
+        Confirm { visible: view.armed }
+
+        Repeater {
+          model: view.armed ? [] : [
+            { id: "updates.markRead", label: "Read", icon: "check", tip: "Mark read" },
+            { id: "updates.markUnread", label: "Unread", icon: "unread", tip: "Mark unread" },
+            { id: "updates.bookmark", label: "Bookmark", icon: "bookmark", tip: "Bookmark or unbookmark" },
+            { id: "updates.download", label: "Download", icon: "downloads", tip: "Download the chapters" },
+            { id: "updates.deleteDownload", label: "Delete", icon: "trash", tip: "Delete downloads" },
+            { id: "updates.selectAll", label: "All", icon: "selectAll", tip: "Select all" },
+            { id: "updates.invert", label: "Invert", icon: "invert", tip: "Invert the selection" },
+            { id: "updates.clearSelection", label: "Clear", icon: "close", tip: "Clear the selection" }
+          ]
+
+          Act {
+            required property var modelData
+            readonly property bool delete_: modelData.id === "updates.deleteDownload"
+            variant: delete_ ? "danger" : "secondary"
+            disabled: delete_ && !view.deletable
+            reason: "No download to delete"
+            icon: view.compact || delete_ ? modelData.icon : ""
+            text: view.compact ? "" : modelData.label
+            tip: modelData.tip
+            command: modelData.id
+          }
+        }
+      }
+    }
   }
 
   ListView {
     id: list
-    anchors.top: progress.bottom
+    anchors.top: head.bottom
+    anchors.topMargin: view.theme.px(8)
     anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    anchors.topMargin: view.theme.fontSize
+    x: view.pad - view.theme.px(8)
+    width: parent.width - x * 2
     visible: view.notice === null
     clip: true
     model: RowModel { items: view.rows }
@@ -341,74 +582,104 @@ Item {
       required property int index
       readonly property bool current: index === view.cursor
       readonly property bool chosen: view.selected.indexOf(modelData.id) !== -1
+      readonly property bool failed: !!modelData.failed
       readonly property string marker: Downloads.marker(modelData, view.queue)
+      // With a selection, the bar asks.
+      readonly property bool asked: view.armed && current && !view.barShown
       width: list.width
+      spacing: view.theme.px(2)
 
       Text {
         textFormat: Text.PlainText
         visible: entry.modelData.header !== ""
-        topPadding: entry.index ? view.theme.fontSize : 0
-        bottomPadding: view.theme.fontSize * 0.5
+        x: view.theme.px(8)
+        height: view.theme.px(entry.index ? 38 : 26)
+        verticalAlignment: Text.AlignBottom
+        bottomPadding: view.theme.px(6)
         text: entry.modelData.header
-        color: view.theme.accent
+        color: entry.failed ? view.theme.urgent : view.theme.textPrimary
         font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+        font.pixelSize: view.theme.px(15)
+        font.weight: Font.DemiBold
       }
 
       Rectangle {
         width: parent.width
-        height: view.theme.fontSize * 4
-        color: entry.current || entry.chosen ? view.theme.selected : "transparent"
+        height: view.theme.px(56)
+        radius: view.theme.px(8)
+        color: entry.chosen ? view.theme.accentWash : over.hovered ? view.theme.surface : "transparent"
+        border.width: entry.current ? 2 : 0
+        border.color: view.ring
+
+        HoverHandler { id: over }
 
         MouseArea {
           anchors.fill: parent
           acceptedButtons: Qt.LeftButton | Qt.RightButton
           onPressed: function(mouse) {
             if (mouse.button !== Qt.RightButton) return
-            view.poked()
-            if (Menus.clears(view.selected, entry.modelData.id)) view.selected = []
-            view.cursorId = entry.modelData.id
             const pt = mapToItem(null, mouse.x, mouse.y)
-            view.menuRequested(pt.x, pt.y)
+            view.context(entry.modelData.id, pt.x, pt.y)
           }
-          onClicked: function(mouse) {
-            if (mouse.button !== Qt.LeftButton) return
-            view.poked()
-            view.cursorId = entry.modelData.id
-          }
-          onDoubleClicked: function(mouse) {
-            if (mouse.button !== Qt.LeftButton) return
-            view.poked()
-            view.cursorId = entry.modelData.id
-            view.key(Commands.enter())
-          }
+          onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(entry.modelData.id, false) }
+          onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(entry.modelData.id, true) }
         }
 
-        Rectangle {
-          visible: entry.chosen
-          width: view.theme.fontSize * 0.25
-          height: parent.height
-          color: view.theme.accent
+        Loader {
+          active: !entry.failed && (over.hovered || view.barShown)
+          x: view.theme.px(4)
+          anchors.verticalCenter: parent.verticalCenter
+          width: view.theme.px(32)
+          sourceComponent: OptionRow {
+            theme: view.theme
+            mark: "check"
+            value: entry.chosen ? "on" : "off"
+            onClicked: view.press("updates.select", entry.modelData.id, true)
+          }
         }
 
         Cover {
           id: coverBox
-          x: view.theme.fontSize * 0.5
+          x: view.theme.px(40)
           anchors.verticalCenter: parent.verticalCenter
-          height: parent.height - view.theme.fontSize * 0.6
-          width: height / 1.5
+          height: view.theme.px(46)
+          width: view.theme.px(31)
+          visible: !entry.failed
           theme: view.theme
           config: view.config
           source: entry.modelData.cover
           title: entry.modelData.title
         }
 
+        // A failed update has no cover: a mark that says so.
+        Rectangle {
+          anchors.centerIn: coverBox
+          visible: entry.failed
+          width: view.theme.px(24)
+          height: width
+          radius: width / 2
+          color: "transparent"
+          border.width: 2
+          border.color: view.theme.urgent
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            text: "!"
+            color: view.theme.urgent
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+            font.weight: Font.Bold
+          }
+        }
+
         Column {
           anchors.left: coverBox.right
-          anchors.leftMargin: view.theme.fontSize
-          anchors.right: downloadMark.left
-          anchors.rightMargin: view.theme.fontSize
+          anchors.leftMargin: view.theme.px(12)
+          anchors.right: entry.asked ? confirm.left : status.left
+          anchors.rightMargin: view.theme.px(12)
           anchors.verticalCenter: parent.verticalCenter
+          spacing: view.theme.px(3)
 
           Text {
             textFormat: Text.PlainText
@@ -416,45 +687,116 @@ Item {
             elide: Text.ElideRight
             text: entry.modelData.title
             // Mihon dims a read update.
-            color: entry.current ? view.theme.selectedText : entry.modelData.read ? view.theme.muted : view.theme.foreground
+            color: entry.modelData.read ? view.theme.textMuted : view.theme.textPrimary
             font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSize
+            font.pixelSize: view.theme.px(13)
+            font.weight: Font.Medium
           }
 
           Text {
             textFormat: Text.PlainText
             width: parent.width
             elide: Text.ElideRight
-            // Mihon marks a bookmark with an icon and the accent color.
-            text: (entry.modelData.bookmarked ? "★ " : "") + entry.modelData.chapter
-            color: entry.current ? view.theme.selectedText : entry.modelData.failed ? view.theme.urgent : entry.modelData.bookmarked ? view.theme.accent : view.theme.muted
+            text: entry.modelData.chapter
+            color: entry.failed ? view.theme.urgent : entry.modelData.read ? view.theme.textMuted : view.theme.textSecondary
             font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
+            font.pixelSize: view.theme.px(12)
           }
         }
 
-        Text {
-          id: downloadMark
-          textFormat: Text.PlainText
-          anchors.right: date.left
-          anchors.rightMargin: text ? view.theme.fontSize * 1.5 : 0
+        Row {
+          id: status
+          visible: !entry.asked
+          anchors.right: acts.left
+          anchors.rightMargin: view.theme.px(12)
           anchors.verticalCenter: parent.verticalCenter
-          text: entry.marker
-          color: entry.marker === "failed" ? view.theme.urgent : view.theme.accent
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          spacing: view.theme.px(10)
+
+          Icon {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: entry.modelData.bookmarked
+            name: "bookmark"
+            color: view.theme.bookmark
+            size: view.theme.px(15)
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.verticalCenter: parent.verticalCenter
+            visible: text !== ""
+            text: entry.marker
+            color: entry.marker === "failed" ? view.theme.urgent : view.theme.download
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(12)
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.verticalCenter: parent.verticalCenter
+            visible: text !== "" && !view.compact
+            text: entry.modelData.date
+            color: view.theme.textMuted
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(12)
+          }
         }
 
-        Text {
-          id: date
-          textFormat: Text.PlainText
+        // A press between the buttons does nothing; a double click on one is
+        // no double click on the row.
+        MouseArea {
+          anchors.fill: entry.asked ? confirm : acts
+          onDoubleClicked: function() {}
+        }
+
+        Item {
+          id: acts
           anchors.right: parent.right
-          anchors.rightMargin: view.theme.fontSize * 0.5
+          anchors.rightMargin: view.theme.px(8)
           anchors.verticalCenter: parent.verticalCenter
-          text: entry.modelData.date
-          color: view.theme.muted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          width: view.theme.px(66)
+          height: view.theme.px(30)
+          visible: !entry.asked
+
+          Loader {
+            active: !entry.asked && (over.hovered || entry.current)
+            sourceComponent: Row {
+              spacing: view.theme.px(6)
+
+              Tool {
+                width: view.theme.px(30)
+                height: width
+                icon: "play"
+                tip: entry.failed ? "Open the manga" : "Read the chapter"
+                command: "updates.read"
+                row: entry.modelData.id
+              }
+
+              IconButton {
+                id: more
+                theme: view.theme
+                width: view.theme.px(30)
+                height: width
+                icon: "more"
+                tip: "Menu"
+                onClicked: {
+                  const pt = more.mapToItem(null, 0, more.height + 4)
+                  view.context(entry.modelData.id, pt.x, pt.y)
+                }
+              }
+            }
+          }
+        }
+
+        Loader {
+          id: confirm
+          active: entry.asked
+          visible: entry.asked
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(8)
+          anchors.verticalCenter: parent.verticalCenter
+          sourceComponent: Confirm {
+            row: entry.modelData.id
+          }
         }
       }
     }
@@ -462,8 +804,8 @@ Item {
 
   Column {
     anchors.centerIn: parent
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 50)
-    spacing: view.theme.fontSize
+    width: Math.min(parent.width - view.pad * 2, view.theme.px(600))
+    spacing: view.theme.px(12)
     visible: view.notice !== null
 
     Text {
@@ -471,9 +813,10 @@ Item {
       width: parent.width
       horizontalAlignment: Text.AlignHCenter
       text: view.notice ? view.notice.title : ""
-      color: view.theme.foreground
+      color: view.theme.textPrimary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontHeading
+      font.pixelSize: view.theme.px(20)
+      font.weight: Font.DemiBold
     }
 
     Text {
@@ -482,34 +825,45 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
       text: view.notice ? view.notice.detail : ""
-      color: view.theme.muted
+      color: view.theme.textMuted
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      font.pixelSize: view.theme.px(13)
     }
   }
 
-  // Under the filter panel: a click outside it never reaches an update,
-  // where a double click's Enter would change the filter under the cursor.
+  // Under the filter panel: nothing beneath it takes a click or the wheel.
+  // The toolbar stays above: its Filter button closes the panel.
   MouseArea {
     anchors.fill: parent
+    anchors.topMargin: head.y + head.height
     visible: view.filterOpen
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
   }
 
-  WidgetPanel {
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: view.theme.fontSize * 24
-    height: Math.min(parent.height - view.theme.fontSize * 4, view.theme.fontSize * (4 + view.filterRows.length * 2))
+  Loader {
+    anchors.top: head.bottom
+    anchors.topMargin: view.theme.px(8)
+    anchors.right: head.right
+    width: view.theme.px(288)
+    height: Math.min(parent.height - y - view.theme.px(16), view.theme.px(64 + view.filterRows.length * 32))
+    active: view.visible && view.filterOpen
     visible: view.filterOpen
-    theme: view.theme
-    title: "Filter updates"
-    rows: view.filterRows
-    cursor: view.filterCursor
-    onKey: function(event) { view.key(event) }
-    onPicked: function(index, twice) {
-      view.filterCursor = index
-      if (twice) view.key(Commands.enter())
+    sourceComponent: WidgetPanel {
+      theme: view.theme
+      title: "Filter updates"
+      closeCommand: "updates.filterClose"
+      scope: "updates-filter"
+      rows: view.filterRows
+      cursor: view.filterCursor
+      onKey: function(event) { if (view.live) view.key(event) }
+      // One click changes a filter; the second press of a double click is dropped.
+      onPicked: function(index, twice) {
+        if (twice || !view.live) return
+        view.filterCursor = index
+        view.key(Commands.enter())
+      }
     }
   }
 }

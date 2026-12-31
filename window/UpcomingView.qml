@@ -31,6 +31,19 @@ Item {
   signal key(var event)
   signal openManga(int mangaId)
 
+  // As the other lists: a click acts only while the keys are here.
+  property string keyScope: "upcoming"
+  property bool blocked: false
+  readonly property bool live: !blocked && keyScope === "upcoming"
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
+
+  // A click moves the cursor as j and k do; a double click then sends Enter.
+  function point(index, twice) {
+    if (!live) return
+    cursor = index
+    if (twice) key(Commands.enter())
+  }
+
   onActiveChanged: if (active) load()
   Component.onCompleted: if (!config) upcoming = Upcoming.reduce(upcoming, { type: "config-missing" })
   onConfigChanged: {
@@ -65,30 +78,57 @@ Item {
     }
   }
 
-  Text {
-    id: head
-    textFormat: Text.PlainText
-    anchors.top: parent.top
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    wrapMode: Text.Wrap
-    visible: view.notice === null && text !== ""
-    text: view.headText
-    color: view.upcoming.state === "ok" || view.upcoming.state === "loading" ? view.theme.muted : view.theme.urgent
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+  Item {
+    id: bar
+    x: view.pad
+    y: view.theme.px(16)
+    width: parent.width - x * 2
+    height: view.theme.px(56)
+
+    IconButton {
+      id: back
+      theme: view.theme
+      restFill: theme.surface
+      restBorder: theme.borderSubtle
+      icon: "back"
+      tip: "Back to Updates"
+      command: "upcoming.back"
+      scope: "upcoming"
+      onKey: function(event) { if (view.live) view.key(event) }
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      anchors.left: back.right
+      anchors.leftMargin: view.theme.px(12)
+      anchors.verticalCenter: back.verticalCenter
+      text: "Upcoming"
+      color: view.theme.textPrimary
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(20)
+      font.weight: Font.DemiBold
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      anchors.bottom: parent.bottom
+      width: parent.width
+      elide: Text.ElideRight
+      visible: view.notice === null
+      text: view.headText
+      color: view.upcoming.state === "ok" || view.upcoming.state === "loading" ? view.theme.textMuted : view.theme.urgent
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(12)
+    }
   }
 
   ListView {
     id: list
-    anchors.top: head.visible ? head.bottom : parent.top
+    anchors.top: bar.bottom
+    anchors.topMargin: view.theme.px(4)
     anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: view.theme.fontSize * 2
-    anchors.rightMargin: view.theme.fontSize * 2
-    anchors.topMargin: head.visible ? view.theme.fontSize : view.theme.fontSize * 2
+    x: view.pad - view.theme.px(8)
+    width: parent.width - x * 2
     visible: view.notice === null
     clip: true
     model: RowModel {
@@ -104,39 +144,44 @@ Item {
       // While the rows catch up with entries, index - 1 may be past its end.
       readonly property bool firstOfDay: index === 0 || !view.entries[index - 1] || view.entries[index - 1].day !== modelData.day
       width: list.width
+      spacing: view.theme.px(2)
 
       Text {
         textFormat: Text.PlainText
         visible: entry.firstOfDay
-        topPadding: entry.index === 0 ? 0 : view.theme.fontSize
-        bottomPadding: view.theme.fontSize * 0.5
+        x: view.theme.px(8)
+        height: view.theme.px(entry.index ? 38 : 26)
+        verticalAlignment: Text.AlignBottom
+        bottomPadding: view.theme.px(6)
         text: Upcoming.dayLabel(entry.modelData.day, view.now)
-        color: view.theme.accent
+        color: view.theme.textPrimary
         font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+        font.pixelSize: view.theme.px(15)
+        font.weight: Font.DemiBold
       }
 
       Rectangle {
         width: parent.width
-        height: view.theme.fontSize * 5
-        color: entry.current ? view.theme.selected : "transparent"
+        height: view.theme.px(62)
+        radius: view.theme.px(8)
+        color: over.hovered ? view.theme.surface : "transparent"
+        border.width: entry.current ? 2 : 0
+        border.color: view.keyScope === "upcoming" ? view.theme.accent : view.theme.cursorIdle
+
+        HoverHandler { id: over }
 
         MouseArea {
           anchors.fill: parent
-          onClicked: view.cursor = entry.index
-          onDoubleClicked: {
-            view.cursor = entry.index
-            view.key(Commands.enter())
-          }
+          onClicked: view.point(entry.index, false)
+          onDoubleClicked: view.point(entry.index, true)
         }
 
         Cover {
           id: coverBox
-          anchors.left: parent.left
-          anchors.leftMargin: view.theme.fontSize * 0.5
+          x: view.theme.px(8)
           anchors.verticalCenter: parent.verticalCenter
-          height: parent.height - view.theme.fontSize * 0.5
-          width: height / 1.5
+          height: view.theme.px(52)
+          width: view.theme.px(35)
           theme: view.theme
           config: view.config
           source: entry.modelData.cover
@@ -147,15 +192,16 @@ Item {
         Text {
           textFormat: Text.PlainText
           anchors.left: coverBox.right
-          anchors.leftMargin: view.theme.fontSize
+          anchors.leftMargin: view.theme.px(12)
           anchors.right: parent.right
-          anchors.rightMargin: view.theme.fontSize
+          anchors.rightMargin: view.theme.px(12)
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           text: entry.modelData.title
-          color: entry.current ? view.theme.selectedText : view.theme.foreground
+          color: view.theme.textPrimary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.Medium
         }
       }
     }
@@ -163,8 +209,8 @@ Item {
 
   Column {
     anchors.centerIn: parent
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 50)
-    spacing: view.theme.fontSize
+    width: Math.min(parent.width - view.pad * 2, view.theme.px(600))
+    spacing: view.theme.px(12)
     visible: view.notice !== null
 
     Text {
@@ -172,9 +218,10 @@ Item {
       width: parent.width
       horizontalAlignment: Text.AlignHCenter
       text: view.notice ? view.notice.title : ""
-      color: view.theme.foreground
+      color: view.theme.textPrimary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontHeading
+      font.pixelSize: view.theme.px(20)
+      font.weight: Font.DemiBold
     }
 
     Text {
@@ -183,9 +230,9 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
       text: view.notice ? view.notice.detail : ""
-      color: view.theme.muted
+      color: view.theme.textMuted
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      font.pixelSize: view.theme.px(13)
     }
   }
 }

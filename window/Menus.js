@@ -33,7 +33,11 @@ var SELECTION = ["library.deleteDownloads"]
 // The "…" of the manga page and the pane: what has no button there.
 var MANGA = ["manga.migrate", "manga.related", "manga.searchTitle", "manga.interval", SEP, "manga.copyTitle", SEP, "manga.setCover", "manga.resetCover", "manga.saveCover", "manga.copyCover"]
 
-var TABLES = { cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION, manga: MANGA }
+// The "…" of a download row and its right click, and the queue's "Sort".
+var DOWNLOAD = ["downloads.startNow", SEP, "downloads.top", "downloads.bottom", "downloads.mangaTop", "downloads.mangaBottom", SEP, "downloads.retry", "downloads.dequeue", "downloads.dequeueManga"]
+var DOWNLOAD_SORT = ["downloads.sortNumber", "downloads.sortDate"]
+
+var TABLES = { download: DOWNLOAD, downloadSort: DOWNLOAD_SORT, cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION, manga: MANGA }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -79,6 +83,16 @@ var LABELS = {
   "updates.bookmark": "Bookmark",
   "updates.download": "Download",
   "updates.deleteDownload": "Delete download",
+  "downloads.startNow": "Start downloading now",
+  "downloads.top": "Move to the top",
+  "downloads.bottom": "Move to the bottom",
+  "downloads.mangaTop": "Move the manga to the top",
+  "downloads.mangaBottom": "Move the manga to the bottom",
+  "downloads.retry": "Try again",
+  "downloads.dequeue": "Take out of the queue",
+  "downloads.dequeueManga": "Take the manga out",
+  "downloads.sortNumber": "Sort by chapter number",
+  "downloads.sortDate": "Sort by upload date",
   "history.resume": "Resume",
   "history.open": "Open full page",
   "history.remove": "Remove from history"
@@ -129,7 +143,8 @@ var ENABLED = {
   "updates.deleteDownload": function(c) { return c.config && c.downloaded },
   "history.resume": function(c) { return c.config },
   "history.open": function(c) { return c.config },
-  "history.remove": function(c) { return c.config }
+  "history.remove": function(c) { return c.config },
+  "downloads.retry": function(c) { return c.failed }
 }
 
 function label(id, ctx) {
@@ -194,6 +209,8 @@ if (typeof module !== "undefined") {
     CHAPTER: CHAPTER,
     UPDATE: UPDATE,
     HISTORY: HISTORY,
+    DOWNLOAD: DOWNLOAD,
+    DOWNLOAD_SORT: DOWNLOAD_SORT,
     PAGE: PAGE,
     LIBRARY: LIBRARY,
     SELECTION: SELECTION,

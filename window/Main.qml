@@ -1097,6 +1097,8 @@ Scope {
 
         CategoriesView {
           id: categoriesView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           anchors.fill: parent
           visible: root.view === "library" && libraryView.screen === "categories"
           theme: theme
@@ -1173,6 +1175,8 @@ Scope {
 
         HistoryView {
           id: historyView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           anchors.left: parent.left
@@ -1195,6 +1199,8 @@ Scope {
 
         UpdatesView {
           id: updatesView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           anchors.top: parent.top
           anchors.bottom: parent.bottom
           anchors.left: parent.left
@@ -1256,6 +1262,8 @@ Scope {
 
         UpcomingView {
           id: upcomingView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           anchors.fill: parent
           visible: root.view === "upcoming"
           // Off under the manga detail, so closing it shows a changed interval.
@@ -1584,6 +1592,8 @@ Scope {
 
       DownloadsView {
         id: downloadsView
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
         anchors.fill: parent
         theme: theme
         config: root.config
