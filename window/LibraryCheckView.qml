@@ -4,6 +4,7 @@ import QtQuick
 import "Commands.js" as Commands
 import "Extensions.js" as Extensions
 import "LibraryCheck.js" as LibraryCheck
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 
@@ -18,6 +19,12 @@ Item {
   property var config: null
   property string configPath: ""
   property bool active: false
+  property string keyScope: merging ? "check-merge" : "check"
+  property bool blocked: false
+  property Item tipLayer: null
+  readonly property bool live: active && !blocked && keyScope === "check"
+  readonly property bool mergeLive: active && !blocked && keyScope === "check-merge"
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
 
   // state: the connection states (Model.problem words a failure), "idle"
   // before the first load.
@@ -49,12 +56,31 @@ Item {
   // The copy chosen to stay: LibraryCheck.mergeJob().
   signal mergeChosen(var job)
 
+  property var presses: Menus.presses()
+
   onActiveChanged: {
     merge = null
     if (active) load()
   }
   onConfigChanged: if (active) load()
   onCursorChanged: list.positionViewAtIndex(cursor, ListView.Contain)
+  onMergingChanged: if (merging) mergeSettle.restart()
+
+  Timer {
+    id: mergeSettle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
 
   function send(payload, done) {
     return Session.send(config, payload, done)
@@ -87,10 +113,46 @@ Item {
     return LibraryCheck.migrateList(LibraryCheck.targets(rows, selected, cursor), check.problems)
   }
 
+  function groupSelected(index) {
+    var total = 0, picked = 0
+    for (var i = index + 1; i < rows.length && rows[i].type === "problem"; i++) {
+      total++
+      if (selected[rows[i].key] === true) picked++
+    }
+    return total > 0 && picked === total ? "on" : picked > 0 ? "some" : "off"
+  }
+
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function point(index, twice) {
+    if (!live) return
+    const keyId = rows[index] ? rows[index].key : index
+    const same = Menus.takes(presses, "row", keyId)
     cursor = index
-    if (twice) key(Commands.enter())
+    if (twice && same) {
+      if (!Menus.takes(presses, "check.activate", keyId, true)) return
+      key(Commands.enter())
+    }
+  }
+
+  function press(id, index, once) {
+    const scope = merging ? "check-merge" : "check"
+    if (merging ? !mergeLive : !live) return
+    const rowKey = index !== undefined && rows[index] ? rows[index].key : index
+    if (!Menus.takes(presses, id, rowKey, once === true)) return
+    if (index !== undefined && !merging) cursor = index
+    const event = Commands.press(id, scope)
+    if (event) key(event)
+    else run(id)
+  }
+
+  function pointMerge(index, twice) {
+    if (!mergeLive || !merge) return
+    const same = Menus.takes(presses, "mergeRow", index)
+    merge = { copies: merge.copies, cursor: index }
+    if (twice && same && !mergeSettle.running) {
+      if (!Menus.takes(presses, "check.mergeKeep", index, true)) return
+      key(Commands.enter())
+    }
   }
 
   function run(id) {
@@ -121,7 +183,7 @@ Item {
         break
       case "check.mergeKeep":
         if (merge.cursor === -1) break
-        var job = LibraryCheck.mergeJob(merge.copies, merge.cursor)
+        const job = LibraryCheck.mergeJob(merge.copies, merge.cursor)
         merge = null
         mergeChosen(job)
         break
@@ -144,31 +206,93 @@ Item {
     })
   }
 
-  Text {
+  Item {
     id: head
-    textFormat: Text.PlainText
-    anchors.top: parent.top
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    wrapMode: Text.Wrap
-    text: view.error ? view.error
-      : view.problem ? view.problem.title
-      : (view.showDismissed ? "Dismissed problems. x brings one back." : "Problems in the library, found from what the server knows.")
-        + (view.selectedIds.length ? "   " + view.selectedIds.length + " selected" : "")
-    color: view.error || view.problem ? view.theme.urgent : view.theme.muted
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+    x: view.pad
+    y: view.theme.px(16)
+    width: parent.width - x * 2
+    height: view.theme.px(64)
+
+    Text {
+      id: title
+      textFormat: Text.PlainText
+      anchors.left: parent.left
+      anchors.top: parent.top
+      text: "Library check"
+      color: view.theme.textPrimary
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(20)
+      font.weight: Font.DemiBold
+    }
+
+    Row {
+      id: tools
+      anchors.right: parent.right
+      anchors.verticalCenter: title.verticalCenter
+      spacing: view.theme.px(8)
+
+      Chip {
+        theme: view.theme
+        kind: "filter"
+        selected: view.showDismissed
+        text: "Dismissed"
+        command: "check.dismissed"
+        tipLayer: view.tipLayer || view
+        onKey: view.press("check.dismissed")
+        onRun: view.press("check.dismissed")
+      }
+
+      Button {
+        visible: view.selectedIds.length > 0
+        theme: view.theme
+        height: view.theme.px(32)
+        text: view.showDismissed ? "Bring back" : "Dismiss"
+        command: "check.dismiss"
+        tipLayer: view.tipLayer || view
+        onKey: view.press("check.dismiss", undefined, true)
+        onRun: view.press("check.dismiss", undefined, true)
+      }
+
+      Button {
+        theme: view.theme
+        height: view.theme.px(32)
+        variant: "primary"
+        icon: "migrate"
+        disabled: !view.rows.length
+        reason: "Nothing to migrate"
+        text: "Migrate"
+        command: "check.migrate"
+        tipLayer: view.tipLayer || view
+        onKey: view.press("check.migrate", undefined, true)
+        onRun: view.press("check.migrate", undefined, true)
+      }
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      anchors.left: parent.left
+      anchors.right: parent.right
+      anchors.bottom: parent.bottom
+      elide: Text.ElideRight
+      text: view.error ? view.error
+        : view.problem ? view.problem.title
+        : (view.showDismissed ? "Dismissed problems. Bring one back to track it again." : "Problems in the library, found from what the server knows.")
+          + (view.selectedIds.length ? "   " + view.selectedIds.length + " selected" : "")
+      color: view.error || view.problem ? view.theme.urgent : view.theme.textMuted
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(12)
+    }
   }
 
   Text {
     textFormat: Text.PlainText
-    anchors.centerIn: parent
+    anchors.centerIn: list
     visible: view.check.state === "ok" && !view.rows.length
     text: view.showDismissed ? "No dismissed problems" : "No problems found"
-    color: view.theme.foreground
+    color: view.theme.textSecondary
     font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontHeading
+    font.pixelSize: view.theme.px(15)
+    font.weight: Font.Medium
   }
 
   ListView {
@@ -177,10 +301,11 @@ Item {
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right
-    anchors.leftMargin: view.theme.fontSize * 2
-    anchors.rightMargin: view.theme.fontSize * 2
-    anchors.topMargin: view.theme.fontSize
+    anchors.leftMargin: view.pad - view.theme.px(8)
+    anchors.rightMargin: view.pad - view.theme.px(8)
+    anchors.topMargin: view.theme.px(8)
     clip: true
+    spacing: view.theme.px(2)
     model: RowModel {
       items: view.rows
       key: function(r) { return r.key }
@@ -193,9 +318,15 @@ Item {
       readonly property bool current: index === view.cursor
       readonly property bool group: modelData.type === "group"
       readonly property bool picked: !group && view.selected[modelData.key] === true
+      readonly property string groupState: group ? view.groupSelected(index) : "off"
       width: list.width
-      height: view.theme.fontSize * (group ? 2.6 : 3.4)
-      color: current ? view.theme.selected : "transparent"
+      height: view.theme.px(group ? 38 : 54)
+      radius: view.theme.px(8)
+      color: picked ? view.theme.accentWash : over.hovered ? view.theme.surface : "transparent"
+      border.width: current ? 2 : 0
+      border.color: view.live ? view.theme.accent : view.theme.cursorIdle
+
+      HoverHandler { id: over }
 
       MouseArea {
         anchors.fill: parent
@@ -203,35 +334,81 @@ Item {
         onDoubleClicked: view.point(row.index, true)
       }
 
-      Text {
-        textFormat: Text.PlainText
+      // Checkbox for group or problem row.
+      Rectangle {
+        id: checkBox
+        x: view.theme.px(row.group ? 10 : 24)
+        anchors.verticalCenter: parent.verticalCenter
+        width: view.theme.px(16)
+        height: width
+        radius: view.theme.px(4)
+        readonly property string markState: row.group ? row.groupState : (row.picked ? "on" : "off")
+        color: markState !== "off" ? view.theme.accentFill : "transparent"
+        border.width: markState !== "off" ? 0 : 1
+        border.color: view.theme.textMuted
+
+        Icon {
+          anchors.centerIn: parent
+          visible: checkBox.markState !== "off"
+          name: checkBox.markState === "some" ? "minus" : "check"
+          color: view.theme.accentOn
+          size: view.theme.px(12)
+        }
+
+        MouseArea {
+          anchors.fill: parent
+          anchors.margins: -view.theme.px(6)
+          cursorShape: Qt.PointingHandCursor
+          onClicked: view.press("check.select", row.index)
+        }
+      }
+
+      Row {
         visible: row.group
-        anchors.left: parent.left
-        anchors.leftMargin: view.theme.fontSize * 0.5
-        anchors.bottom: parent.bottom
-        anchors.bottomMargin: view.theme.fontSize * 0.4
-        text: row.modelData.label || ""
-        color: row.current ? view.theme.selectedText : view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
+        anchors.left: checkBox.right
+        anchors.leftMargin: view.theme.px(10)
+        anchors.right: parent.right
+        anchors.rightMargin: view.theme.px(12)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.px(8)
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.verticalCenter: parent.verticalCenter
+          text: (row.modelData.label || "").replace(/ \(\d+\)$/, "")
+          color: view.theme.textPrimary
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.DemiBold
+        }
+
+        Badge {
+          anchors.verticalCenter: parent.verticalCenter
+          theme: view.theme
+          text: row.modelData.size ? String(row.modelData.size) : ""
+          color: view.theme.elevated
+          ink: view.theme.textSecondary
+        }
       }
 
       Column {
         visible: !row.group
-        anchors.left: parent.left
-        anchors.leftMargin: view.theme.fontSize * 1.5
-        anchors.right: parent.right
-        anchors.rightMargin: view.theme.fontSize * 0.75
+        anchors.left: checkBox.right
+        anchors.leftMargin: view.theme.px(12)
+        anchors.right: rowActs.left
+        anchors.rightMargin: view.theme.px(12)
         anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.px(2)
 
         Text {
           textFormat: Text.PlainText
           width: parent.width
           elide: Text.ElideRight
-          text: (row.picked ? "● " : "") + (row.modelData.title || "")
-          color: row.current ? view.theme.selectedText : row.picked ? view.theme.accent : view.theme.foreground
+          text: row.modelData.title || ""
+          color: view.theme.textPrimary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.Medium
         }
 
         Text {
@@ -239,95 +416,182 @@ Item {
           width: parent.width
           elide: Text.ElideRight
           text: row.modelData.reason || ""
-          color: view.theme.muted
+          color: view.theme.textMuted
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(12)
+        }
+      }
+
+      MouseArea {
+        anchors.fill: rowActs
+        visible: !row.group
+        onDoubleClicked: function() {}
+      }
+
+      Row {
+        id: rowActs
+        visible: !row.group
+        anchors.right: parent.right
+        anchors.rightMargin: view.theme.px(10)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.px(6)
+
+        Button {
+          visible: row.modelData.kind === "extension" || row.modelData.kind === "duplicate"
+          theme: view.theme
+          height: view.theme.px(28)
+          text: row.modelData.kind === "extension" ? "Update" : "Merge"
+          command: "check.activate"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("check.activate", row.index, true)
+          onRun: view.press("check.activate", row.index, true)
+        }
+
+        IconButton {
+          theme: view.theme
+          width: view.theme.px(28)
+          height: width
+          hoverFill: view.theme.activeFill
+          icon: view.showDismissed ? "reload" : "close"
+          tip: view.showDismissed ? "Bring back" : "Dismiss"
+          command: "check.dismiss"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("check.dismiss", row.index, true)
+          onRun: view.press("check.dismiss", row.index, true)
         }
       }
     }
   }
 
-  // Under the merge prompt: a click outside it never reaches a row.
-  MouseArea {
+  // Merge prompt: lazy Panel over scrim, blocking all clicks beneath.
+  Loader {
     anchors.fill: parent
-    visible: view.merging
-  }
+    active: view.merging
+    sourceComponent: Rectangle {
+      color: view.theme.scrim
 
-  Rectangle {
-    anchors.centerIn: parent
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 50)
-    height: mergeColumn.height + view.theme.fontSize * 2
-    visible: view.merging
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
-
-    Column {
-      id: mergeColumn
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
-      spacing: view.theme.fontSize * 0.5
-
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        wrapMode: Text.Wrap
-        bottomPadding: view.theme.fontSize * 0.5
-        text: view.merge && view.merge.cursor === -1 ? "No copy can be kept: both sources are missing. Install one, then merge."
-          : "Merge the duplicates. Pick the copy that stays; the other migrates into it and leaves the library. A copy whose source is missing cannot stay."
-        color: view.merge && view.merge.cursor === -1 ? view.theme.urgent : view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(wheel) { wheel.accepted = true }
       }
 
-      Repeater {
-        model: view.merge ? view.merge.copies : []
+      Panel {
+        anchors.centerIn: parent
+        width: Math.min(parent.width - view.theme.px(48), view.theme.px(560))
+        height: view.theme.px(48 + 16) + mergeColumn.implicitHeight
+        implicitHeight: 0
+        theme: view.theme
+        title: "Merge duplicates"
+        tipLayer: view.tipLayer || view
+        onClosed: view.press("check.mergeClose")
 
-        Rectangle {
-          id: copyRow
-          required property var modelData
-          required property int index
-          readonly property bool current: view.merge !== null && index === view.merge.cursor
-          width: mergeColumn.width
-          height: copyText.implicitHeight + view.theme.fontSize * 0.6
-          color: current ? view.theme.selected : "transparent"
+        Column {
+          id: mergeColumn
+          width: parent.width
+          spacing: view.theme.px(10)
 
-          MouseArea {
-            anchors.fill: parent
-            enabled: !copyRow.modelData.missing
-            onClicked: view.merge = { copies: view.merge.copies, cursor: copyRow.index }
-            onDoubleClicked: {
-              view.merge = { copies: view.merge.copies, cursor: copyRow.index }
-              view.key(Commands.enter())
-            }
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: view.merge && view.merge.cursor === -1 ? "No copy can be kept: both sources are missing. Install one, then merge."
+              : "Pick the copy that stays; the other migrates into it and leaves the library. A copy whose source is missing cannot stay."
+            color: view.merge && view.merge.cursor === -1 ? view.theme.urgent : view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
           }
 
           Column {
-            id: copyText
-            anchors.left: parent.left
-            anchors.leftMargin: view.theme.fontSize * 0.5
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width
+            spacing: view.theme.px(6)
 
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              elide: Text.ElideRight
-              text: copyRow.modelData.title
-              color: copyRow.current ? view.theme.selectedText : view.theme.foreground
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSize
+            Repeater {
+              model: view.merge ? view.merge.copies : []
+
+              Rectangle {
+                id: copyRow
+                required property var modelData
+                required property int index
+                readonly property bool current: view.merge !== null && index === view.merge.cursor
+                width: parent.width
+                height: copyText.implicitHeight + view.theme.px(16)
+                radius: view.theme.px(8)
+                color: current ? view.theme.activeFill : copyOver.hovered && !modelData.missing ? view.theme.surface : "transparent"
+                border.width: current ? 2 : 1
+                border.color: current ? (view.mergeLive ? view.theme.accent : view.theme.cursorIdle) : view.theme.borderSubtle
+                opacity: modelData.missing ? 0.45 : 1
+
+                HoverHandler { id: copyOver }
+
+                MouseArea {
+                  anchors.fill: parent
+                  enabled: !copyRow.modelData.missing
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: view.pointMerge(copyRow.index, false)
+                  onDoubleClicked: view.pointMerge(copyRow.index, true)
+                }
+
+                Column {
+                  id: copyText
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.leftMargin: view.theme.px(12)
+                  anchors.rightMargin: view.theme.px(12)
+                  anchors.verticalCenter: parent.verticalCenter
+                  spacing: view.theme.px(2)
+
+                  Text {
+                    textFormat: Text.PlainText
+                    width: parent.width
+                    elide: Text.ElideRight
+                    text: copyRow.modelData.title
+                    color: view.theme.textPrimary
+                    font.family: view.theme.fontFamily
+                    font.pixelSize: view.theme.px(13)
+                    font.weight: Font.Medium
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    width: parent.width
+                    wrapMode: Text.Wrap
+                    text: LibraryCheck.copyText(copyRow.modelData)
+                    color: view.theme.textSecondary
+                    font.family: view.theme.fontFamily
+                    font.pixelSize: view.theme.px(12)
+                  }
+                }
+              }
+            }
+          }
+
+          Row {
+            anchors.right: parent.right
+            spacing: view.theme.px(8)
+
+            Button {
+              theme: view.theme
+              height: view.theme.px(34)
+              text: "Cancel"
+              command: "check.mergeClose"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("check.mergeClose")
+              onRun: view.press("check.mergeClose")
             }
 
-            Text {
-              textFormat: Text.PlainText
-              width: parent.width
-              wrapMode: Text.Wrap
-              text: LibraryCheck.copyText(copyRow.modelData)
-              color: copyRow.current ? view.theme.selectedText : view.theme.muted
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.fontSmall
+            Button {
+              theme: view.theme
+              height: view.theme.px(34)
+              variant: "primary"
+              disabled: !view.merge || view.merge.cursor === -1
+              holdOff: mergeSettle.running
+              text: "Keep this one"
+              command: "check.mergeKeep"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("check.mergeKeep", undefined, true)
+              onRun: view.press("check.mergeKeep", undefined, true)
             }
           }
         }

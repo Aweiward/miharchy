@@ -1,6 +1,8 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Sync.js" as Sync
 import "Session.js" as Session
 
@@ -21,6 +23,12 @@ Rectangle {
   property bool coreHealthBusy: false
   readonly property var report: healthMode ? (health.state === "ready" ? [Sync.healthSummary(health.health, Date.now())] : [])
     : sync.state === "done" || sync.state === "held" ? Sync.report(sync) : []
+  readonly property string ownScope: sync.state === "held" && !healthMode ? "sync-held" : "sync"
+  property string keyScope: ownScope
+  property bool blocked: false
+  property Item tipLayer: null
+  readonly property bool live: open && !blocked && keyScope === ownScope
+  property var presses: Menus.presses()
 
   // A sync finished and changed the desktop library.
   signal synced()
@@ -29,6 +37,20 @@ Rectangle {
 
   visible: open
   color: theme.scrim
+
+  onSyncChanged: if (sync.state === "held" && !healthMode) heldSettle.restart()
+
+  Timer {
+    id: heldSettle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  function press(id, once) {
+    if (!live || !Menus.takes(presses, id, undefined, once === true)) return
+    const event = Commands.press(id, ownScope)
+    if (event) key(event)
+    else run(id)
+  }
 
   function run(id) {
     switch (id) {
@@ -82,89 +104,161 @@ Rectangle {
     })
   }
 
+  // Sees each press first and leaves it to what is under the pointer.
   MouseArea {
     anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
   }
 
-  Rectangle {
-    anchors.horizontalCenter: parent.horizontalCenter
-    y: parent.height * 0.12
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 56)
-    height: Math.min(parent.height * 0.76, content.implicitHeight + view.theme.fontSize * 3)
-    color: view.theme.panel
-    border.color: view.theme.panelBorder
-    border.width: 1
+  // Over the whole window: clicks, right-clicks and wheel never reach beneath.
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
+  }
 
-    Column {
-      id: content
-      anchors.fill: parent
-      anchors.margins: view.theme.fontSize * 1.5
-      spacing: view.theme.fontSize * 0.75
-
-      Text {
-        textFormat: Text.PlainText
-        text: view.healthMode ? "Phone sync" : "Sync"
-        color: view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontHeading
-      }
-
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        visible: !view.report.length
-        wrapMode: Text.Wrap
-        text: view.healthMode ? (view.health.state === "failed" ? view.health.message : "Reading the newest phone backup.")
-          : view.sync.state === "running" ? "Syncing with the sync folder. This takes a few seconds." : view.sync.message || ""
-        color: (view.healthMode ? view.health.state : view.sync.state) === "failed" ? view.theme.urgent : view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-      }
-
-      Repeater {
-        model: view.report
-
-        Text {
-          textFormat: Text.PlainText
-          required property string modelData
-          width: content.width
-          wrapMode: Text.Wrap
-          text: modelData
-          color: view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-        }
-      }
-
-      ListView {
-        id: list
-        width: parent.width
-        height: Math.min(contentHeight, view.height * 0.76 - y - hint.height - view.theme.fontSize * 4)
-        visible: model.length > 0
-        clip: true
-        model: view.healthMode ? (view.health.state === "ready" ? Sync.healthLines(view.health.health) : [])
-          : view.sync.state === "done" ? view.sync.unreachable.map(function(u) {
-            return { text: "  " + u.manga + (u.chapter ? ", " + u.chapter : "") + ": " + u.change, urgent: true }
-          }) : []
-
-        delegate: Text {
-          textFormat: Text.PlainText
-          required property var modelData
-          width: list.width
-          wrapMode: Text.Wrap
-          text: modelData.text
-          color: modelData.urgent ? view.theme.urgent : view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-        }
-      }
-
-      HintBar {
-        id: hint
+  Loader {
+    anchors.fill: parent
+    active: view.open
+    sourceComponent: Item {
+      Panel {
+        id: panel
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(view.theme.px(24), parent.height * 0.12)
+        width: Math.min(parent.width - view.theme.px(48), view.theme.px(560))
+        readonly property real maxBody: Math.max(view.theme.px(160), parent.height - y * 2 - view.theme.px(64))
+        readonly property real listSpace: Math.max(0, maxBody - summaryColumn.implicitHeight - buttons.height - hint.height - view.theme.px(32))
+        readonly property real listHeight: list.count > 0 ? Math.min(list.contentHeight, listSpace) : 0
+        height: view.theme.px(48 + 16) + summaryColumn.implicitHeight + (listHeight > 0 ? listHeight + view.theme.px(8) : 0) + buttons.height + hint.height + view.theme.px(24)
+        implicitHeight: 0
         theme: view.theme
-        scope: view.sync.state === "held" && !view.healthMode ? "sync-held" : "sync"
-        text: view.healthMode ? "esc close" : view.sync.state === "running" ? "esc hide (the sync goes on)" : view.sync.state === "held" ? "y apply   esc keep" : "esc close"
-        onKey: function(event) { view.key(event) }
+        title: view.healthMode ? "Phone sync" : "Sync"
+        tipLayer: view.tipLayer || view
+        onClosed: view.press("sync.close")
+
+        Column {
+          id: summaryColumn
+          width: parent.width
+          spacing: view.theme.px(6)
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            visible: !view.report.length
+            wrapMode: Text.Wrap
+            text: view.healthMode ? (view.health.state === "failed" ? view.health.message : "Reading the newest phone backup.")
+              : view.sync.state === "running" ? "Syncing with the sync folder. This takes a few seconds." : view.sync.message || ""
+            color: (view.healthMode ? view.health.state : view.sync.state) === "failed" ? view.theme.urgent : view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+          }
+
+          Repeater {
+            model: view.report
+
+            Text {
+              textFormat: Text.PlainText
+              required property string modelData
+              width: summaryColumn.width
+              wrapMode: Text.Wrap
+              text: modelData
+              color: view.theme.textPrimary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(13)
+            }
+          }
+        }
+
+        ListView {
+          id: list
+          anchors.top: summaryColumn.bottom
+          anchors.topMargin: view.theme.px(8)
+          width: parent.width
+          height: panel.listHeight
+          visible: count > 0
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          spacing: view.theme.px(3)
+          model: view.healthMode ? (view.health.state === "ready" ? Sync.healthLines(view.health.health) : [])
+            : view.sync.state === "done" ? view.sync.unreachable.map(function(u) {
+              return { text: "  " + u.manga + (u.chapter ? ", " + u.chapter : "") + ": " + u.change, urgent: true }
+            }) : []
+
+          delegate: Text {
+            textFormat: Text.PlainText
+            required property var modelData
+            width: list.width
+            wrapMode: Text.Wrap
+            text: modelData.text
+            color: modelData.urgent ? view.theme.urgent : view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+          }
+        }
+
+        Row {
+          id: buttons
+          anchors.bottom: hint.top
+          anchors.bottomMargin: view.theme.px(10)
+          anchors.right: parent.right
+          spacing: view.theme.px(8)
+
+          Button {
+            visible: view.sync.state === "held" && !view.healthMode
+            theme: view.theme
+            height: view.theme.px(34)
+            variant: "danger"
+            icon: "sync"
+            holdOff: heldSettle.running
+            text: "Apply"
+            command: "sync.apply"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("sync.apply", true)
+            onRun: view.press("sync.apply", true)
+          }
+
+          Button {
+            visible: view.sync.state === "held" && !view.healthMode
+            theme: view.theme
+            height: view.theme.px(34)
+            text: "Keep"
+            command: "sync.close"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("sync.close")
+            onRun: view.press("sync.close")
+          }
+
+          Button {
+            visible: !(view.sync.state === "held" && !view.healthMode)
+            theme: view.theme
+            height: view.theme.px(34)
+            variant: view.sync.state === "running" && !view.healthMode ? "secondary" : "primary"
+            text: view.sync.state === "running" && !view.healthMode ? "Hide" : "Close"
+            command: "sync.close"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("sync.close")
+            onRun: view.press("sync.close")
+          }
+        }
+
+        HintBar {
+          id: hint
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          theme: view.theme
+          maxWidth: parent.width
+          scope: view.ownScope
+          text: view.healthMode ? "esc close" : view.sync.state === "running" ? "esc hide (the sync goes on)" : view.sync.state === "held" ? "y apply   esc keep" : "esc close"
+          confirming: view.sync.state === "held" && !view.healthMode
+          commandOf: function(event) { return Commands.dispatch({ view: view.ownScope }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
+          onKey: function(event) { if (view.live) view.key(event) }
+        }
       }
     }
   }

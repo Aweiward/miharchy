@@ -1,12 +1,13 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import "Browse.js" as Browse
 import "Commands.js" as Commands
+import "GlobalSearch.js" as GlobalSearch
+import "Menus.js" as Menus
+import "Migrate.js" as Migrate
 import "Model.js" as Model
 import "Session.js" as Session
-import "Browse.js" as Browse
-import "GlobalSearch.js" as GlobalSearch
-import "Migrate.js" as Migrate
 
 // Migrate over the view that opened it: one manga from its detail (search
 // every other source for its title, pick the match, confirm), or a batch:
@@ -60,10 +61,17 @@ Rectangle {
   // The compare panel's reads by key (Migrate.compare()); a new batch starts over.
   property var cmp: ({})
 
+  property string keyScope: "migrate-" + step
+  property bool blocked: false
+  property Item tipLayer: null
   readonly property bool open: step !== ""
+  readonly property bool live: open && !blocked && keyScope === "migrate-" + step
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
   readonly property var job: jobs.length ? jobs[0] : null
   readonly property int downloads: !batchMode && job && job.oldNode ? Migrate.downloaded(job.oldNode).length : 0
   readonly property var tracks: !batchMode && job && job.oldNode ? Migrate.movingTracks(job.oldNode, job.merge) : []
+  readonly property bool anyFailed: (step === "search" && !!search && search.groups.some(function(g) { return ["idle", "loading", "ok", "unavailable"].indexOf(g.state) === -1 }))
+    || (step === "match" && !!batch && batch.search.groups.some(function(g) { return ["idle", "loading", "ok", "unavailable"].indexOf(g.state) === -1 }))
   readonly property string hint: ({
     search: "hjkl move   enter choose   / search   r retry   esc cancel   ",
     from: "j k move   enter choose   esc cancel   ",
@@ -75,10 +83,10 @@ Rectangle {
   })[step] || ""
 
   readonly property var rows: {
-    if (step === "from") return froms.map(function(s) { return { left: s.name, right: s.manga.length + " manga" } })
-    if (step === "to") return tos.map(function(s) { return { left: s.name, right: s.lang } })
-    if (step === "match" && batch) return batch.manga.map(function(m, i) { return { left: m.title, right: Migrate.matchStatus(view.batch, i, view.configPath) } })
-    if (step === "done") return jobs.map(function(j) { return { left: j.old.title + "   to   " + j.target.title, right: j.result } })
+    if (step === "from") return froms.map(function(s) { return { id: "from:" + s.id, left: s.name, right: s.manga.length + " manga" } })
+    if (step === "to") return tos.map(function(s) { return { id: "to:" + s.id, left: s.name, right: s.lang } })
+    if (step === "match" && batch) return batch.manga.map(function(m, i) { return { id: "match:" + m.id, left: m.title, right: Migrate.matchStatus(view.batch, i, view.configPath) } })
+    if (step === "done") return jobs.map(function(j) { return { id: "done:" + j.old.id, left: j.old.title + "   to   " + j.target.title, right: j.result } })
     return []
   }
 
@@ -86,11 +94,13 @@ Rectangle {
   readonly property var compared: step === "match" && batch ? Migrate.compare(cmp, batch, cursor) : null
 
   readonly property string heading: {
-    if (step === "search" && old) return "Migrate " + old.title + " from " + old.source + ": pick its match"
-    if (step === "from") return "Migrate a source: the source to move manga from"
+    if (step === "search" && old) return "Migrate " + old.title + " from " + old.source
+    if (step === "from") return "Migrate a source"
     if (step === "to") return "Move " + manga.length + " manga" + (from ? " from " + from.name : "") + " to"
-    if (step === "match") return to ? "Matches on " + to.name : "Matches on each manga's same-named source, then the pinned ones"
-    if (step === "done") return "Done"
+    if (step === "match") return to ? "Matches on " + to.name : "Matches"
+    if (step === "confirm") return "Confirm migration"
+    if (step === "busy") return running ? "Migrating" : "Migration"
+    if (step === "done") return "Migration complete"
     return ""
   }
 
@@ -102,7 +112,17 @@ Rectangle {
   signal migrated(int mangaId)
 
   visible: open
-  color: theme.background
+  color: theme.canvas
+
+  readonly property var bodyItem: bodyLoader.item
+  property var presses: Menus.presses()
+
+  onStepChanged: if (step === "confirm") confirmSettle.restart()
+
+  Timer {
+    id: confirmSettle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
 
   onConfigChanged: close()
   // Frees the connections a dropped search still holds.
@@ -112,7 +132,7 @@ Rectangle {
     batchXhrs = []
   }
   onCursorChanged: {
-    list.positionViewAtIndex(cursor, ListView.Contain)
+    if (bodyItem) bodyItem.revealCursor(cursor)
     loadCompare()
   }
   onBatchChanged: loadCompare()
@@ -402,10 +422,23 @@ Rectangle {
 
   // A click moves the cursor as the keys do (move() makes the change); a
   // double click then sends Enter. Not while the search field types.
-  function point(move, twice) {
-    if (editing) return
+  function point(move, twice, rowKey) {
+    if (!live || editing) return
+    const same = Menus.takes(presses, "row", rowKey)
     move()
-    if (twice) key(Commands.enter())
+    if (twice && same) {
+      if (!Menus.takes(presses, "migrate.open", rowKey, true)) return
+      key(Commands.enter())
+    }
+  }
+
+  function press(id, rowIndex, once) {
+    if (!live || editing) return
+    if (!Menus.takes(presses, id, rowIndex, once === true)) return
+    if (rowIndex !== undefined) cursor = rowIndex
+    const event = Commands.press(id, "migrate-" + step)
+    if (event) key(event)
+    else run(id)
   }
 
   function moveList(delta) {
@@ -460,12 +493,14 @@ Rectangle {
         break
       case "migrate.search":
         editing = true
-        globalView.searchField.text = search.query
-        globalView.searchField.selectAll()
-        globalView.searchField.forceActiveFocus()
+        if (bodyItem) {
+          bodyItem.searchField.text = search.query
+          bodyItem.searchField.selectAll()
+          bodyItem.searchField.forceActiveFocus()
+        }
         break
       case "migrate.commit":
-        var q = globalView.searchField.text.trim()
+        var q = bodyItem ? bodyItem.searchField.text.trim() : ""
         endEdit()
         if (!q) break
         seq++
@@ -519,209 +554,551 @@ Rectangle {
     onTriggered: view.expire()
   }
 
-  // Over the whole window: a click never reaches the view below.
+  // Sees each press first and leaves it to what is under the pointer.
   MouseArea {
     anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
   }
 
-  Text {
-    id: head
-    textFormat: Text.PlainText
-    anchors.top: parent.top
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    visible: text !== ""
-    wrapMode: Text.Wrap
-    text: view.heading
-    color: view.theme.accent
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSize
+  // Over the whole window: clicks, right-clicks and wheel never reach beneath.
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
   }
 
-  GlobalSearchView {
-    id: globalView
-    anchors.top: head.bottom
-    anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    visible: view.step === "search"
-    theme: view.theme
-    config: view.config
-    search: view.search
-    cursor: view.searchCursor
-    editing: view.editing
-    configPath: view.configPath
-    onKey: function(event) { view.key(event) }
-    onPicked: function(row, col, twice) { view.point(function() { view.searchCursor = { row: row, col: Math.max(0, col) } }, twice) }
-  }
+  Loader {
+    id: bodyLoader
+    anchors.fill: parent
+    active: view.open
 
-  ListView {
-    id: list
-    anchors.top: head.bottom
-    anchors.bottom: compare.visible ? compare.top : parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    visible: ["from", "to", "match", "done"].indexOf(view.step) !== -1
-    clip: true
-    model: view.rows
+    sourceComponent: Item {
+      id: body
+      readonly property alias searchField: searchEntry.field
 
-    delegate: Rectangle {
-      id: row
-      required property var modelData
-      required property int index
-      readonly property bool current: index === view.cursor
-      width: list.width
-      height: view.theme.fontSize * 2.2
-      color: current ? view.theme.selected : "transparent"
-
-      MouseArea {
-        anchors.fill: parent
-        onClicked: view.point(function() { view.cursor = row.index }, false)
-        onDoubleClicked: view.point(function() { view.cursor = row.index }, true)
+      function revealCursor(idx) {
+        list.positionViewAtIndex(idx, ListView.Contain)
       }
 
-      Text {
-        id: left
-        textFormat: Text.PlainText
+      Item {
+        id: head
+        x: view.pad
+        y: view.theme.px(16)
+        width: parent.width - x * 2
+        height: view.theme.px(40)
+
+        IconButton {
+          id: backIcon
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          theme: view.theme
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          icon: "back"
+          tip: "Back"
+          disabled: view.step === "busy" && view.running
+          command: "migrate.back"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("migrate.back")
+          onRun: view.press("migrate.back")
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.left: backIcon.right
+          anchors.leftMargin: view.theme.px(12)
+          anchors.right: headTools.left
+          anchors.rightMargin: view.theme.px(12)
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          text: view.heading
+          color: view.theme.textPrimary
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(18)
+          font.weight: Font.DemiBold
+        }
+
+        Row {
+          id: headTools
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          spacing: view.theme.px(8)
+
+          WidgetPanel.Entry {
+            id: searchEntry
+            visible: view.step === "search"
+            width: view.theme.px(240)
+            theme: view.theme
+            typing: view.editing
+            shown: view.search ? view.search.query : ""
+            doneTip: "Search"
+            placeholder: "Search title"
+            command: "migrate.search"
+            tipLayer: view.tipLayer || view
+            onOpened: view.press("migrate.search")
+            onSent: function(event) { view.key(event) }
+          }
+
+          Button {
+            visible: view.anyFailed
+            theme: view.theme
+            height: view.theme.px(32)
+            icon: "reload"
+            text: "Try again"
+            command: "migrate.retry"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("migrate.retry", undefined, true)
+            onRun: view.press("migrate.retry", undefined, true)
+          }
+        }
+      }
+
+      // Clipped container hides GlobalSearchView's legacy search line; MigrateView owns the search Entry above.
+      Item {
+        id: searchHost
+        anchors.top: head.bottom
+        anchors.topMargin: view.theme.px(8)
+        anchors.bottom: foot.top
         anchors.left: parent.left
-        anchors.leftMargin: view.theme.fontSize * 0.5
-        anchors.verticalCenter: parent.verticalCenter
-        width: Math.min(implicitWidth, parent.width * 0.55)
-        elide: Text.ElideRight
-        text: row.modelData.left
-        color: row.current ? view.theme.selectedText : view.theme.foreground
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-      }
-
-      Text {
-        textFormat: Text.PlainText
-        anchors.left: left.right
-        anchors.leftMargin: view.theme.fontSize * 1.5
         anchors.right: parent.right
-        anchors.rightMargin: view.theme.fontSize * 0.5
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        text: row.modelData.right
-        color: /Failed|^skip|^No manga|^No source|needs|error|not running|rejected/.test(row.modelData.right) ? view.theme.urgent : row.current ? view.theme.selectedText : view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-    }
-  }
+        visible: view.step === "search"
+        clip: true
 
-  // The cursor's manga next to its chosen match, and a flag when the match
-  // has fewer chapters.
-  Column {
-    id: compare
-    anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    spacing: view.theme.fontSize * 0.3
-    visible: view.compared !== null
-
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      elide: Text.ElideRight
-      text: !view.compared ? "" : view.compared.state === "loading" ? "Reading the match to compare" : view.compared.state === "failed" ? "The comparison could not be read. Choosing and skipping still work." : "Current entry   against   chosen match"
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    Repeater {
-      model: view.compared ? view.compared.rows : []
-
-      Row {
-        id: line
-        required property var modelData
-        width: compare.width
-        spacing: view.theme.fontSize
-
-        Text {
-          textFormat: Text.PlainText
-          width: view.theme.fontSize * 12
-          text: line.modelData.label
-          color: view.theme.muted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-        }
-        Text {
-          textFormat: Text.PlainText
-          width: (line.width - view.theme.fontSize * 14) / 2
-          elide: Text.ElideRight
-          text: line.modelData.cur
-          color: view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-        }
-        Text {
-          textFormat: Text.PlainText
-          width: (line.width - view.theme.fontSize * 14) / 2
-          elide: Text.ElideRight
-          text: line.modelData.next
-          color: view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+        GlobalSearchView {
+          id: globalView
+          readonly property real lineOffset: view.theme.px(24) + view.theme.fontSize * 1.6
+          x: 0
+          y: -lineOffset
+          width: parent.width
+          height: parent.height + lineOffset
+          theme: view.theme
+          config: view.config
+          search: view.search
+          cursor: view.searchCursor
+          editing: view.editing
+          configPath: view.configPath
+          onKey: function(event) { view.key(event) }
+          onPicked: function(row, col, twice) { view.point(function() { view.searchCursor = { row: row, col: Math.max(0, col) } }, twice, row + ":" + col) }
         }
       }
-    }
 
-    Text {
-      textFormat: Text.PlainText
-      visible: !!view.compared && view.compared.state === "ok" && (view.compared.downgrade || view.compared.unknown)
-      width: parent.width
-      wrapMode: Text.Wrap
-      text: !view.compared ? "" : view.compared.downgrade ? "Fewer chapters than the current entry: " + view.compared.drop + " fewer." : "A chapter count is unknown, so the two cannot be compared."
-      color: !view.compared || !view.compared.downgrade ? view.theme.muted : view.theme.urgent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
-    }
-  }
-
-  Column {
-    anchors.centerIn: parent
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 50)
-    spacing: view.theme.fontSize * 0.6
-    visible: view.step === "confirm" || view.step === "busy"
-
-    Repeater {
-      model: {
-        if (view.step === "busy") return [{ text: view.busyText, strong: true }]
-        if (view.step !== "confirm" || !view.job) return []
-        var j = view.job
-        var lines = []
-        if (view.batchMode) {
-          lines.push({ text: "Migrate " + view.jobs.length + " of " + view.batch.manga.length + " manga" + (view.from ? " from " + view.from.name : "") + (view.to ? " to " + view.to.name : " to their matches") + ".", strong: true })
-          lines.push({ text: "Each keeps its read chapters, bookmarks and categories, matched by chapter number." })
-          lines.push({ text: "d   Delete the old manga's downloads: " + (view.deleteDownloads ? "yes" : "no") })
-          lines.push({ text: "t   Take the old manga's tracks along: " + (view.withTracks ? "yes" : "no") })
-        } else {
-          var names = view.categories.filter(function(c) { return j.oldNode.categories.nodes.some(function(n) { return n.id === c.id }) }).map(function(c) { return c.name })
-          lines.push({ text: (j.merge ? "Merge " : "Migrate ") + view.old.title + " from " + view.old.source + (j.merge ? " into " : " to ") + j.target.title + " on " + j.target.source + ".", strong: true })
-          lines.push({ text: Migrate.planText(j.plan, j.chapters.length) })
-          lines.push({ text: j.merge ? "Keeps its own categories and adds: " + (names.join(", ") || "none") : "Categories: " + (names.join(", ") || "Default") })
-          if (view.downloads) lines.push({ text: "d   Delete its " + view.downloads + " downloaded chapters: " + (view.deleteDownloads ? "yes" : "no") })
-          if (view.tracks.length) lines.push({ text: "t   Take its tracks along (" + view.tracks.map(function(t) { return t.tracker }).join(", ") + "): " + (view.withTracks ? "yes" : "no") })
+      ListView {
+        id: list
+        anchors.top: head.bottom
+        anchors.topMargin: view.theme.px(12)
+        anchors.bottom: compare.visible ? compare.top : foot.top
+        anchors.bottomMargin: view.theme.px(12)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: view.pad - view.theme.px(8)
+        anchors.rightMargin: view.pad - view.theme.px(8)
+        visible: ["from", "to", "match", "done"].indexOf(view.step) !== -1
+        clip: true
+        spacing: view.theme.px(2)
+        model: RowModel {
+          items: view.rows
+          key: function(r) { return r.id }
         }
-        lines.push({ text: "enter   Migrate: the old manga leaves the library." })
-        lines.push({ text: "c   Copy: the old manga stays in the library." })
-        return lines
+
+        delegate: Rectangle {
+          id: row
+          required property var modelData
+          required property int index
+          readonly property bool current: index === view.cursor
+          readonly property bool matchStep: view.step === "match"
+          width: list.width
+          height: view.theme.px(42)
+          radius: view.theme.px(8)
+          color: over.hovered ? view.theme.surface : "transparent"
+          border.width: current ? 2 : 0
+          border.color: view.live ? view.theme.accent : view.theme.cursorIdle
+
+          HoverHandler { id: over }
+
+          MouseArea {
+            anchors.fill: parent
+            onClicked: view.point(function() { view.cursor = row.index }, false, row.index)
+            onDoubleClicked: view.point(function() { view.cursor = row.index }, true, row.index)
+          }
+
+          Text {
+            id: left
+            textFormat: Text.PlainText
+            anchors.left: parent.left
+            anchors.leftMargin: view.theme.px(12)
+            anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, parent.width * 0.48)
+            elide: Text.ElideRight
+            text: row.modelData && row.modelData.left ? row.modelData.left : ""
+            color: view.theme.textPrimary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+            font.weight: Font.Medium
+          }
+
+          MouseArea {
+            anchors.fill: matchNav
+            visible: row.matchStep
+            onDoubleClicked: function() {}
+          }
+
+          Row {
+            id: matchNav
+            anchors.right: parent.right
+            anchors.rightMargin: view.theme.px(8)
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: view.theme.px(6)
+
+            IconButton {
+              visible: row.matchStep
+              theme: view.theme
+              width: view.theme.px(28)
+              height: width
+              hoverFill: view.theme.activeFill
+              icon: "back"
+              tip: "Previous match"
+              command: "migrate.left"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.left", row.index)
+              onRun: view.press("migrate.left", row.index)
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.min(implicitWidth, row.width * 0.42 - (row.matchStep ? view.theme.px(72) : 0))
+              horizontalAlignment: Text.AlignRight
+              elide: Text.ElideRight
+              text: row.modelData && row.modelData.right ? row.modelData.right : ""
+              color: row.modelData && row.modelData.right && /Failed|^skip|^No manga|^No source|needs|error|not running|rejected/.test(row.modelData.right) ? view.theme.urgent : view.theme.textSecondary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(12)
+            }
+
+            IconButton {
+              visible: row.matchStep
+              theme: view.theme
+              width: view.theme.px(28)
+              height: width
+              hoverFill: view.theme.activeFill
+              tip: "Next match"
+              command: "migrate.right"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.right", row.index)
+              onRun: view.press("migrate.right", row.index)
+
+              Icon {
+                anchors.centerIn: parent
+                name: "back"
+                rotation: 180
+                color: parent.ink
+                size: view.theme.px(16)
+              }
+            }
+          }
+        }
       }
 
-      Text {
-        textFormat: Text.PlainText
-        required property var modelData
-        width: parent.width
-        wrapMode: Text.Wrap
-        text: modelData.text
-        color: modelData.strong ? view.theme.foreground : view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: modelData.strong ? view.theme.fontHeading : view.theme.fontSize
+      // Two-column compare card under the match list.
+      Rectangle {
+        id: compare
+        anchors.bottom: foot.top
+        anchors.bottomMargin: view.theme.px(12)
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.leftMargin: view.pad
+        anchors.rightMargin: view.pad
+        height: visible ? compareCol.implicitHeight + view.theme.px(24) : 0
+        visible: view.compared !== null
+        radius: view.theme.px(12)
+        color: view.theme.surface
+        border.width: 1
+        border.color: view.theme.borderSubtle
+
+        Column {
+          id: compareCol
+          x: view.theme.px(16)
+          y: view.theme.px(12)
+          width: parent.width - view.theme.px(32)
+          spacing: view.theme.px(6)
+
+          Row {
+            width: parent.width
+            spacing: view.theme.px(12)
+            visible: !!view.compared && view.compared.state === "ok"
+
+            Item { width: view.theme.px(130); height: 1 }
+
+            Text {
+              textFormat: Text.PlainText
+              width: (parent.width - view.theme.px(154)) / 2
+              text: "Current entry"
+              color: view.theme.textMuted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(11)
+              font.weight: Font.DemiBold
+              font.capitalization: Font.AllUppercase
+              font.letterSpacing: 0.6
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              width: (parent.width - view.theme.px(154)) / 2
+              text: "Chosen match"
+              color: view.theme.textMuted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(11)
+              font.weight: Font.DemiBold
+              font.capitalization: Font.AllUppercase
+              font.letterSpacing: 0.6
+            }
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            visible: !!view.compared && view.compared.state !== "ok"
+            elide: Text.ElideRight
+            text: !view.compared ? "" : view.compared.state === "loading" ? "Reading the match to compare" : "The comparison could not be read. Choosing and skipping still work."
+            color: view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(12)
+          }
+
+          Repeater {
+            model: view.compared ? view.compared.rows : []
+
+            Row {
+              id: line
+              required property var modelData
+              width: compareCol.width
+              spacing: view.theme.px(12)
+
+              Text {
+                textFormat: Text.PlainText
+                width: view.theme.px(130)
+                elide: Text.ElideRight
+                text: line.modelData.label
+                color: view.theme.textMuted
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(12)
+                font.weight: Font.Medium
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                width: (line.width - view.theme.px(154)) / 2
+                elide: Text.ElideRight
+                text: line.modelData.cur
+                color: view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                width: (line.width - view.theme.px(154)) / 2
+                elide: Text.ElideRight
+                text: line.modelData.next
+                color: view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+              }
+            }
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            visible: !!view.compared && view.compared.state === "ok" && (view.compared.downgrade || view.compared.unknown)
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: !view.compared ? "" : view.compared.downgrade ? "Fewer chapters than the current entry: " + view.compared.drop + " fewer." : "A chapter count is unknown, so the two cannot be compared."
+            color: !view.compared || !view.compared.downgrade ? view.theme.textSecondary : view.theme.urgent
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(12)
+            font.weight: Font.Medium
+          }
+        }
+      }
+
+      // Confirm and busy cards.
+      Rectangle {
+        anchors.centerIn: parent
+        width: Math.min(parent.width - view.pad * 2, view.theme.px(580))
+        height: confirmCol.implicitHeight + view.theme.px(32)
+        visible: view.step === "confirm" || view.step === "busy"
+        radius: view.theme.px(12)
+        color: view.theme.surface
+        border.width: 1
+        border.color: view.theme.borderSubtle
+
+        Column {
+          id: confirmCol
+          x: view.theme.px(20)
+          y: view.theme.px(16)
+          width: parent.width - view.theme.px(40)
+          spacing: view.theme.px(10)
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: view.step === "busy" ? view.busyText
+              : view.batchMode && view.batch ? "Migrate " + view.jobs.length + " of " + view.batch.manga.length + " manga" + (view.from ? " from " + view.from.name : "") + (view.to ? " to " + view.to.name : " to their matches") + "."
+              : !view.batchMode && view.job && view.old ? (view.job.merge ? "Merge " : "Migrate ") + view.old.title + " from " + view.old.source + (view.job.merge ? " into " : " to ") + view.job.target.title + " on " + view.job.target.source + "."
+              : ""
+            color: view.theme.textPrimary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(15)
+            font.weight: Font.DemiBold
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            wrapMode: Text.Wrap
+            visible: view.step === "confirm" && text !== ""
+            text: !view.job ? "" : view.batchMode ? "Each keeps its read chapters, bookmarks and categories, matched by chapter number."
+              : Migrate.planText(view.job.plan, view.job.chapters.length)
+            color: view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            width: parent.width
+            wrapMode: Text.Wrap
+            visible: view.step === "confirm" && !view.batchMode && !!view.job
+            text: {
+              if (!view.job || !view.job.oldNode) return ""
+              var names = view.categories.filter(function(c) { return view.job.oldNode.categories.nodes.some(function(n) { return n.id === c.id }) }).map(function(c) { return c.name })
+              return view.job.merge ? "Keeps its own categories and adds: " + (names.join(", ") || "none") : "Categories: " + (names.join(", ") || "Default")
+            }
+            color: view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+          }
+
+          Column {
+            width: parent.width
+            visible: view.step === "confirm"
+            spacing: view.theme.px(4)
+
+            OptionRow {
+              width: parent.width
+              visible: view.batchMode || view.downloads > 0
+              theme: view.theme
+              mark: "check"
+              value: view.deleteDownloads ? "on" : "off"
+              text: view.batchMode ? "Delete the old manga's downloads" : "Delete its " + view.downloads + " downloaded chapters"
+              command: "migrate.downloads"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.downloads")
+              onRun: view.press("migrate.downloads")
+            }
+
+            OptionRow {
+              width: parent.width
+              visible: view.batchMode || view.tracks.length > 0
+              theme: view.theme
+              mark: "check"
+              value: view.withTracks ? "on" : "off"
+              text: view.batchMode ? "Take the old manga's tracks along" : "Take its tracks along (" + view.tracks.map(function(t) { return t.tracker }).join(", ") + ")"
+              command: "migrate.tracks"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.tracks")
+              onRun: view.press("migrate.tracks")
+            }
+          }
+
+          Row {
+            visible: view.step === "confirm"
+            anchors.right: parent.right
+            spacing: view.theme.px(8)
+
+            Button {
+              theme: view.theme
+              height: view.theme.px(34)
+              text: "Back"
+              command: "migrate.back"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.back")
+              onRun: view.press("migrate.back")
+            }
+
+            Button {
+              theme: view.theme
+              height: view.theme.px(34)
+              holdOff: confirmSettle.running
+              text: "Copy"
+              command: "migrate.copy"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.copy", undefined, true)
+              onRun: view.press("migrate.copy", undefined, true)
+            }
+
+            Button {
+              theme: view.theme
+              height: view.theme.px(34)
+              variant: "primary"
+              holdOff: confirmSettle.running
+              text: "Migrate"
+              command: "migrate.open"
+              tipLayer: view.tipLayer || view
+              onKey: view.press("migrate.open", undefined, true)
+              onRun: view.press("migrate.open", undefined, true)
+            }
+          }
+        }
+      }
+
+      // Bottom bar: Back and Continue / Choose / Close.
+      Item {
+        id: foot
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: view.theme.px(14)
+        x: view.pad
+        width: parent.width - x * 2
+        height: visible ? view.theme.px(36) : 0
+        visible: view.step !== "confirm" && !(view.step === "busy" && view.running)
+
+        Button {
+          anchors.left: parent.left
+          anchors.verticalCenter: parent.verticalCenter
+          visible: view.step !== "done"
+          theme: view.theme
+          height: view.theme.px(34)
+          text: view.step === "search" || view.step === "from" ? "Cancel" : view.step === "busy" ? "Close" : "Back"
+          command: "migrate.back"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("migrate.back")
+          onRun: view.press("migrate.back")
+        }
+
+        Button {
+          anchors.right: parent.right
+          anchors.verticalCenter: parent.verticalCenter
+          visible: view.step !== "busy"
+          theme: view.theme
+          height: view.theme.px(34)
+          variant: "primary"
+          disabled: view.step === "search" ? (!view.search || !GlobalSearch.current(view.search, view.searchCursor))
+            : view.step === "match" ? (!view.batch || !Migrate.jobs(view.batch).length)
+            : (view.step === "from" || view.step === "to") ? !view.rows.length
+            : false
+          text: view.step === "done" ? "Close" : view.step === "search" ? "Choose" : "Continue"
+          command: "migrate.open"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("migrate.open", undefined, true)
+          onRun: view.press("migrate.open", undefined, true)
+        }
       }
     }
   }

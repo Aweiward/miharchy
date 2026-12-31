@@ -41,7 +41,7 @@ var DOWNLOAD_SORT = ["downloads.sortNumber", "downloads.sortDate"]
 // first one put there (a confirm, what Keep brings back, the chips under a
 // closed field): takes() drops that, and a quick repeat of a one-shot action.
 // Chips, toggles and arrows take every click.
-var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true }
+var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "migrate.copy": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true, "check.dismiss": true, "check.mergeKeep": true, "restore.confirm": true, "sync.apply": true, "setup.confirm": true, "trackAsk.yes": true, "trackAsk.no": true }
 // The row moves away under the pointer, so the next press is on another row's.
 var MOVES = { "categories.moveUp": true, "categories.moveDown": true, "downloads.moveUp": true, "downloads.moveDown": true }
 // Row controls that also take a click right after the rows changed.
@@ -188,6 +188,84 @@ var ENABLED = {
   "downloads.retry": function(c) { return c.failed }
 }
 
+var ICONS = {
+  "library.continue": "play",
+  "library.open": "external",
+  "library.select": "selectAll",
+  "library.markRead": "check",
+  "library.markUnread": "unread",
+  "library.download": "downloads",
+  "library.setCategories": "tag",
+  "library.migrate": "migrate",
+  "library.remove": "trash",
+  "library.update": "reload",
+  "library.group": "grid",
+  "library.showHidden": "list",
+  "library.categories": "tag",
+  "library.deleteDownloads": "trash",
+  "feed.open": "browse",
+  "manga.read": "play",
+  "manga.markRead": "check",
+  "manga.markUnread": "unread",
+  "manga.markPrevious": "check",
+  "manga.bookmark": "bookmark",
+  "manga.download": "downloads",
+  "manga.categories": "tag",
+  "manga.migrate": "migrate",
+  "manga.library": "trash",
+  "manga.related": "library",
+  "manga.searchTitle": "search",
+  "manga.interval": "history",
+  "manga.copyTitle": "link",
+  "manga.setCover": "notes",
+  "manga.resetCover": "reload",
+  "manga.saveCover": "downloads",
+  "manga.copyCover": "link",
+  "reader.savePage": "downloads",
+  "reader.copyPage": "link",
+  "reader.setAsCover": "notes",
+  "updates.read": "play",
+  "updates.open": "external",
+  "updates.select": "selectAll",
+  "updates.markRead": "check",
+  "updates.markUnread": "unread",
+  "updates.bookmark": "bookmark",
+  "updates.download": "downloads",
+  "updates.deleteDownload": "trash",
+  "downloads.startNow": "play",
+  "downloads.top": "sort",
+  "downloads.bottom": "sort",
+  "downloads.mangaTop": "sort",
+  "downloads.mangaBottom": "sort",
+  "downloads.retry": "reload",
+  "downloads.dequeue": "trash",
+  "downloads.dequeueManga": "trash",
+  "downloads.sortNumber": "sort",
+  "downloads.sortDate": "sort",
+  "history.resume": "play",
+  "history.open": "external",
+  "history.remove": "trash"
+}
+
+var DANGER = {
+  "library.remove": true,
+  "library.deleteDownloads": true,
+  "updates.deleteDownload": true,
+  "history.remove": true,
+  "downloads.dequeue": true,
+  "downloads.dequeueManga": true
+}
+
+function iconOf(id, ctx) {
+  if (id === "manga.library" && !ctx.inLibrary) return "heart"
+  return ICONS[id] || ""
+}
+
+function isDanger(id, ctx) {
+  if (id === "manga.library") return !!ctx.inLibrary
+  return !!DANGER[id]
+}
+
 function label(id, ctx) {
   if ((id === "library.select" || id === "updates.select") && ctx.chosen) return "Deselect"
   if (id === "manga.library" && !ctx.inLibrary) return "Add to library"
@@ -195,14 +273,14 @@ function label(id, ctx) {
   return LABELS[id]
 }
 
-// kind: a key of TABLES -> [{ id, label, key, enabled, separator }]. "tabs" is
+// kind: a key of TABLES -> [{ id, label, key, icon, danger, enabled, separator }]. "tabs" is
 // the category chips' "More": a row for each of ctx.tabs, { id, label }.
 function items(kind, ctx) {
-  if (kind === "tabs") return ctx.tabs.map(function(t) { return { id: "library.tab:" + t.id, label: t.label, key: "", enabled: true, separator: false } })
+  if (kind === "tabs") return ctx.tabs.map(function(t) { return { id: "library.tab:" + t.id, label: t.label, key: "", icon: "tag", danger: false, enabled: true, separator: false } })
   return TABLES[kind].map(function(id) {
-    if (id === SEP) return { id: "", label: "", key: "", enabled: false, separator: true }
+    if (id === SEP) return { id: "", label: "", key: "", icon: "", danger: false, enabled: false, separator: true }
     var ok = ENABLED[id]
-    return { id: id, label: label(id, ctx), key: keyOf(id), enabled: ok ? !!ok(ctx) : true, separator: false }
+    return { id: id, label: label(id, ctx), key: keyOf(id), icon: iconOf(id, ctx), danger: isDanger(id, ctx), enabled: ok ? !!ok(ctx) : true, separator: false }
   })
 }
 

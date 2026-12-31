@@ -1,12 +1,14 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "Model.js" as Model
 import "Session.js" as Session
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Settings.js" as Settings
 import "Setup.js" as Setup
 import "Chapters.js" as Chapters
@@ -48,6 +50,21 @@ Scope {
   property bool paletteOpen: false
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
+  property var trackAskPresses: Menus.presses()
+  onTrackAskChanged: if (trackAsk !== null) trackAskSettle.restart()
+
+  Timer {
+    id: trackAskSettle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  function answerTrackAsk(id) {
+    if (!trackAsk || paletteOpen || contextMenu.open) return
+    if (!Menus.takes(trackAskPresses, id, undefined, true)) return
+    const event = Commands.press(id, "track-ask")
+    if (event) handleKey(event)
+    else run(id)
+  }
   // The top overlay's scope, editing prefix and hint (Overlays.js).
   // A view's commands are listed once, over the whole table (about 1 ms): as the view shows, not on its first key.
   onOverlayChanged: Qt.callLater(Commands.commandsIn, overlay.scope)
@@ -652,16 +669,17 @@ Scope {
     if (id !== "downloads.clear") downloadsView.armed = false
     if (id !== "history.remove" && id !== "history.clear") historyView.armed = ""
     if (id !== "categories.remove") categoriesView.armed = -1
+    if (id !== "settings.activate") settingsView.armedAction = -1
     if (id !== null) run(id)
     return id !== null
   }
 
   // A click on a control whose command has no key in this scope (SPEC.md
   // section 3): handleKey's clean-up, then the command. Nothing while a field
-  // edits, Setup asks y/n or the palette is open; an armed manga remove takes
-  // the click as its cancel.
+  // edits, Setup asks y/n, the palette, the menu or the tracker question is open;
+  // an armed manga remove takes the click as its cancel.
   function runFromPointer(id) {
-    if (overlay.editing || setupView.confirming || paletteOpen) return
+    if (overlay.editing || setupView.confirming || paletteOpen || trackAsk !== null || contextMenu.open) return
     const command = overlay.scope === "manga-remove" ? "manga.disarm" : id
     libraryView.keyed(command)
     updatesView.paneNote = ""
@@ -670,6 +688,7 @@ Scope {
     if (command !== "downloads.clear") downloadsView.armed = false
     if (command !== "history.remove" && command !== "history.clear") historyView.armed = ""
     if (command !== "categories.remove") categoriesView.armed = -1
+    if (command !== "settings.activate") settingsView.armedAction = -1
     run(command)
   }
 
@@ -1037,8 +1056,8 @@ Scope {
         connected: root.connection.state === "ok" || root.connection.state === "loading"
         scope: root.overlay.scope
         tipLayer: keyRoot
-        // A click while a field edits does nothing, so no text is lost.
-        onKey: function(event) { if (!root.overlay.editing) root.handleKey(event) }
+        // A click while a field edits or a blocking overlay waits does nothing.
+        onKey: function(event) { if (!root.overlay.editing && !setupView.confirming && !root.paletteOpen && root.trackAsk === null && !contextMenu.open) root.handleKey(event) }
         onRun: function(id) { root.runFromPointer(id) }
       }
 
@@ -1119,6 +1138,9 @@ Scope {
 
         SettingsView {
           id: settingsView
+          keyScope: root.overlay.scope
+          blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "settings" && root.overlay.editing !== "login")
+          tipLayer: keyRoot
           anchors.fill: parent
           visible: root.view === "settings"
           theme: theme
@@ -1139,6 +1161,7 @@ Scope {
           checkCount: checkView.countText
           onCheckWanted: checkView.load()
           onKey: function(event) { event.accepted = root.handleKey(event) }
+          onCommand: function(id) { root.runFromPointer(id) }
           onPicked: function(index) { root.settingsCursor = index }
           onEditEnded: keyRoot.forceActiveFocus()
         }
@@ -1230,6 +1253,9 @@ Scope {
 
         SetupView {
           id: setupView
+          keyScope: root.overlay.scope
+          blocked: root.paletteOpen || (root.overlay.editing !== "" && root.overlay.editing !== "setup")
+          tipLayer: keyRoot
           anchors.fill: parent
           visible: root.view === "setup"
           theme: theme
@@ -1254,6 +1280,9 @@ Scope {
 
         LibraryCheckView {
           id: checkView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+          tipLayer: keyRoot
           anchors.fill: parent
           visible: root.view === "check"
           active: visible
@@ -1508,6 +1537,9 @@ Scope {
 
         MigrateView {
           id: migrateView
+          keyScope: root.overlay.scope
+          blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "migrate")
+          tipLayer: keyRoot
           anchors.fill: parent
           theme: theme
           config: root.config
@@ -1619,6 +1651,9 @@ Scope {
 
       SyncView {
         id: syncView
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         config: root.config
@@ -1628,6 +1663,9 @@ Scope {
 
       RestoreView {
         id: restoreView
+        keyScope: root.overlay.scope
+        blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "restore")
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         folder: root.settingsState.values.syncFolder
@@ -1639,6 +1677,9 @@ Scope {
 
       StatsView {
         id: stats
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         config: root.config
@@ -1649,6 +1690,9 @@ Scope {
 
       ReadingCard {
         id: readingCard
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         config: root.config
@@ -1657,25 +1701,122 @@ Scope {
         onKey: function(event) { root.handleKey(event) }
       }
 
-      // Mihon's snackbar after a mark read, kept until answered.
-      Rectangle {
+      // While the tracker question shows, everything beneath waits for its answer.
+      MouseArea {
+        anchors.top: parent.top
         anchors.bottom: hintArea.top
-        anchors.horizontalCenter: hintArea.horizontalCenter
-        width: askText.implicitWidth + theme.fontSize * 3
-        height: askText.implicitHeight + theme.fontSize * 1.5
+        anchors.left: parent.left
+        anchors.right: parent.right
         visible: root.trackAsk !== null
-        color: theme.panel
-        border.width: 1
-        border.color: theme.panelBorder
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(wheel) { wheel.accepted = true }
+      }
 
-        Text {
-          id: askText
-          textFormat: Text.PlainText
-          anchors.centerIn: parent
-          text: root.trackAsk ? Chapters.trackAskText(root.trackAsk) : ""
-          color: theme.foreground
-          font.family: theme.fontFamily
-          font.pixelSize: theme.fontSize
+      // Mihon's snackbar after a mark read, kept until answered (Yes, No, Esc).
+      Loader {
+        id: trackAskBar
+        active: root.trackAsk !== null
+        anchors.bottom: hintArea.top
+        anchors.bottomMargin: theme.px(12)
+        anchors.horizontalCenter: hintArea.horizontalCenter
+        sourceComponent: Item {
+          id: snackbar
+          readonly property real maxW: Math.max(theme.px(280), hintArea.width - theme.px(32))
+          width: Math.min(maxW, snackRow.implicitWidth + theme.px(32))
+          height: snackRow.implicitHeight + theme.px(20)
+
+          MouseArea {
+            anchors.fill: parent
+            z: 100
+            acceptedButtons: Qt.AllButtons
+            onPressed: function(mouse) {
+              const at = mapToItem(null, mouse.x, mouse.y)
+              Menus.pressed(root.trackAskPresses, at.x, at.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+              mouse.accepted = false
+            }
+          }
+
+          RectangularShadow {
+            anchors.fill: snackFrame
+            offset.y: 16
+            blur: 40
+            radius: snackFrame.radius
+            color: Qt.rgba(0, 0, 0, 0.62)
+          }
+
+          Rectangle {
+            id: snackFrame
+            anchors.fill: parent
+            radius: theme.px(12)
+            color: theme.elevated
+            border.width: 1
+            border.color: theme.borderStrong
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onWheel: function(wheel) { wheel.accepted = true }
+          }
+
+          Row {
+            id: snackRow
+            anchors.centerIn: parent
+            spacing: theme.px(12)
+
+            Icon {
+              anchors.verticalCenter: parent.verticalCenter
+              name: "tracking"
+              color: theme.accent
+              size: theme.px(16)
+            }
+
+            Text {
+              id: askText
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.min(implicitWidth, snackbar.maxW - yesBtn.width - noBtn.width - theme.px(88))
+              elide: Text.ElideRight
+              text: root.trackAsk ? Chapters.trackAskText(root.trackAsk) : ""
+              color: theme.textPrimary
+              font.family: theme.fontFamily
+              font.pixelSize: theme.px(13)
+              font.weight: Font.Medium
+            }
+
+            Button {
+              id: yesBtn
+              anchors.verticalCenter: parent.verticalCenter
+              theme: libraryView.theme
+              height: libraryView.theme.px(32)
+              variant: "primary"
+              holdOff: trackAskSettle.running
+              text: "Yes"
+              showKey: true
+              command: "trackAsk.yes"
+              scope: root.overlay.scope
+              tipLayer: keyRoot
+              onKey: root.answerTrackAsk("trackAsk.yes")
+              onRun: root.answerTrackAsk("trackAsk.yes")
+            }
+
+            Button {
+              id: noBtn
+              anchors.verticalCenter: parent.verticalCenter
+              theme: libraryView.theme
+              height: libraryView.theme.px(32)
+              holdOff: trackAskSettle.running
+              text: "No"
+              showKey: true
+              command: "trackAsk.no"
+              scope: root.overlay.scope
+              tipLayer: keyRoot
+              onKey: root.answerTrackAsk("trackAsk.no")
+              onRun: root.answerTrackAsk("trackAsk.no")
+            }
+          }
         }
       }
 
@@ -1686,12 +1827,17 @@ Scope {
         anchors.fill: parent
         // Not "theme: theme": the id shadows the property, and qmllint says so.
         theme: libraryView.theme
+        blocked: root.paletteOpen
         onChosen: function(ids) {
           ids.forEach(function(id) {
             libraryView.keyed(id)
             updatesView.paneNote = ""
             historyView.paneNote = ""
             if (id !== "updates.deleteDownload") updatesView.armed = false
+            if (id !== "downloads.clear") downloadsView.armed = false
+            if (id !== "history.remove" && id !== "history.clear") historyView.armed = ""
+            if (id !== "categories.remove") categoriesView.armed = -1
+            if (id !== "settings.activate") settingsView.armedAction = -1
             root.run(id)
           })
         }
@@ -1702,6 +1848,7 @@ Scope {
         anchors.fill: parent
         visible: root.paletteOpen
         theme: theme
+        tipLayer: keyRoot
         onKey: function(event) { event.accepted = root.handleKey(event) }
       }
     }

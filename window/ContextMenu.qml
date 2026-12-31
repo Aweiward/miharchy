@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import "Menus.js" as Menus
 
 // The context menu (GLOSSARY.md): the rows Menus.items() gives for a cover
@@ -12,11 +13,14 @@ Item {
 
   required property Theme theme
   property bool open: false
+  property bool blocked: false
   property string kind: ""
   property var context: ({})
   property var rows: []
   property int cursor: -1
   property point at: Qt.point(0, 0)
+  // Built at first open so coldstart creates no menu box or shadow.
+  property bool seen: false
 
   // The command ids to run, in order (Menus.plan).
   signal chosen(var ids)
@@ -25,6 +29,7 @@ Item {
   // A resize moves what the menu was opened on.
   onWidthChanged: close()
   onHeightChanged: close()
+  onOpenChanged: if (open) seen = true
 
   // x and y are window coordinates, as Item.mapToItem(null, ...) gives them.
   function show(of, state, x, y) {
@@ -33,6 +38,7 @@ Item {
     rows = Menus.items(of, state)
     cursor = Menus.first(rows)
     at = mapFromItem(null, x, y)
+    seen = true
     open = true
   }
 
@@ -41,6 +47,7 @@ Item {
   }
 
   function choose(index) {
+    if (!open || blocked) return
     var row = rows[index]
     if (!row || row.separator || !row.enabled) return
     var ids = Menus.plan(row, context)
@@ -54,96 +61,142 @@ Item {
     else cursor = Menus.move(rows, cursor, id === "menu.up" ? -1 : 1)
   }
 
-  // A click outside the menu closes it and goes no further.
+  // A click, right-click or wheel outside the menu closes it and goes no further.
   MouseArea {
     anchors.fill: parent
     acceptedButtons: Qt.AllButtons
     // Nothing behind the menu shows a hover or a tooltip.
     hoverEnabled: true
-    onPressed: menu.close()
+    onPressed: if (!menu.blocked) menu.close()
+    onWheel: function(wheel) { wheel.accepted = true }
   }
 
-  Rectangle {
-    id: box
-    readonly property var spot: Menus.place(menu.at.x, menu.at.y, width, height, menu.width, menu.height)
-    x: spot.x
-    y: spot.y
-    width: menu.theme.fontSize * 22
-    height: column.height + 2
-    color: menu.theme.panel
-    border.width: 1
-    border.color: menu.theme.panelBorder
+  Loader {
+    anchors.fill: parent
+    active: menu.seen
+    sourceComponent: Item {
+      id: boxLayer
 
-    MouseArea {
-      anchors.fill: parent
-      acceptedButtons: Qt.AllButtons
-    }
+      readonly property var spot: Menus.place(menu.at.x, menu.at.y, box.width, box.height, menu.width, menu.height)
 
-    Column {
-      id: column
-      x: 1
-      y: 1
-      width: parent.width - 2
+      RectangularShadow {
+        anchors.fill: box
+        offset.y: 16
+        blur: 40
+        radius: box.radius
+        color: Qt.rgba(0, 0, 0, 0.62)
+      }
 
-      Repeater {
-        model: menu.rows
+      Rectangle {
+        id: box
+        x: boxLayer.spot.x
+        y: boxLayer.spot.y
+        width: menu.theme.px(268)
+        height: column.height + menu.theme.px(12)
+        radius: menu.theme.px(12)
+        color: menu.theme.elevated
+        border.width: 1
+        border.color: menu.theme.borderStrong
 
-        Item {
-          id: row
-          required property var modelData
-          required property int index
-          readonly property bool current: index === menu.cursor
-          width: column.width
-          height: modelData.separator ? menu.theme.fontSize * 0.5 : menu.theme.fontSize * 2
+        // Nothing on separators, disabled rows or padding reaches beneath.
+        MouseArea {
+          anchors.fill: parent
+          acceptedButtons: Qt.AllButtons
+          hoverEnabled: true
+          onWheel: function(wheel) { wheel.accepted = true }
+        }
 
-          Rectangle {
-            anchors.fill: parent
-            visible: !row.modelData.separator && row.current
-            color: menu.theme.selected
-          }
+        Column {
+          id: column
+          x: menu.theme.px(6)
+          y: menu.theme.px(6)
+          width: parent.width - menu.theme.px(12)
 
-          Rectangle {
-            anchors.left: parent.left
-            anchors.right: parent.right
-            anchors.verticalCenter: parent.verticalCenter
-            anchors.margins: menu.theme.fontSize * 0.75
-            height: 1
-            visible: row.modelData.separator
-            color: menu.theme.panelBorder
-          }
+          Repeater {
+            model: menu.rows
 
-          Text {
-            textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.leftMargin: menu.theme.fontSize * 0.75
-            anchors.right: keyName.left
-            anchors.rightMargin: menu.theme.fontSize * 0.75
-            anchors.verticalCenter: parent.verticalCenter
-            elide: Text.ElideRight
-            text: row.modelData.label
-            color: !row.modelData.enabled ? menu.theme.muted : row.current ? menu.theme.selectedText : menu.theme.foreground
-            font.family: menu.theme.fontFamily
-            font.pixelSize: menu.theme.fontSize
-          }
+            Item {
+              id: row
+              required property var modelData
+              required property int index
+              readonly property bool current: index === menu.cursor
+              readonly property bool active: !modelData.separator && !!modelData.enabled
+              readonly property bool urgent: !!modelData.danger
+              width: column.width
+              height: modelData.separator ? menu.theme.px(9) : menu.theme.px(36)
 
-          Text {
-            id: keyName
-            textFormat: Text.PlainText
-            anchors.right: parent.right
-            anchors.rightMargin: menu.theme.fontSize * 0.75
-            anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.key
-            color: row.current && row.modelData.enabled ? menu.theme.selectedText : menu.theme.muted
-            font.family: menu.theme.fontFamily
-            font.pixelSize: menu.theme.fontSmall
-          }
+              Rectangle {
+                anchors.fill: parent
+                visible: !row.modelData.separator && row.current
+                radius: menu.theme.px(6)
+                color: menu.theme.activeFill
+                border.width: 2
+                border.color: menu.theme.accent
+              }
 
-          MouseArea {
-            anchors.fill: parent
-            enabled: !row.modelData.separator && row.modelData.enabled
-            hoverEnabled: true
-            onEntered: menu.cursor = row.index
-            onClicked: menu.choose(row.index)
+              Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                anchors.leftMargin: menu.theme.px(8)
+                anchors.rightMargin: menu.theme.px(8)
+                height: 1
+                visible: row.modelData.separator
+                color: menu.theme.borderSubtle
+              }
+
+              Icon {
+                id: glyph
+                anchors.left: parent.left
+                anchors.leftMargin: menu.theme.px(10)
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !row.modelData.separator && !!row.modelData.icon
+                name: row.modelData.icon || ""
+                size: menu.theme.px(15)
+                opacity: row.active ? 1 : 0.4
+                color: !row.active ? menu.theme.textMuted : row.urgent ? menu.theme.urgent : row.current ? menu.theme.textPrimary : menu.theme.textSecondary
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                anchors.left: glyph.visible ? glyph.right : parent.left
+                anchors.leftMargin: menu.theme.px(glyph.visible ? 10 : 10)
+                anchors.right: keyCap.visible ? keyCap.left : parent.right
+                anchors.rightMargin: menu.theme.px(8)
+                anchors.verticalCenter: parent.verticalCenter
+                visible: !row.modelData.separator
+                elide: Text.ElideRight
+                text: row.modelData.label
+                opacity: row.active ? 1 : 0.4
+                color: !row.active ? menu.theme.textMuted : row.urgent ? menu.theme.urgent : menu.theme.textPrimary
+                font.family: menu.theme.fontFamily
+                font.pixelSize: menu.theme.px(13)
+                font.weight: Font.Medium
+              }
+
+              Keycap {
+                id: keyCap
+                anchors.right: parent.right
+                anchors.rightMargin: menu.theme.px(10)
+                anchors.verticalCenter: parent.verticalCenter
+                theme: menu.theme
+                text: !row.modelData.separator ? (row.modelData.key || "") : ""
+                opacity: row.active ? 1 : 0.4
+                textColor: row.current && row.active ? menu.theme.textPrimary : menu.theme.textSecondary
+                fill: menu.theme.surface
+                outline: menu.theme.borderStrong
+              }
+
+              MouseArea {
+                anchors.fill: parent
+                enabled: row.active
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                hoverEnabled: true
+                cursorShape: row.active ? Qt.PointingHandCursor : Qt.ArrowCursor
+                onEntered: if (!menu.blocked) menu.cursor = row.index
+                onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) menu.choose(row.index) }
+              }
+            }
           }
         }
       }
