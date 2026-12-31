@@ -2,6 +2,7 @@ import QtQuick
 import QtTest
 import ".."
 import "../Commands.js" as Commands
+import "../GlobalSearch.js" as GlobalSearch
 import "../Menus.js" as Menus
 import "../Settings.js" as Settings
 import "../Storage.js" as Storage
@@ -137,8 +138,8 @@ Item {
       const scope = "migrate-" + migrate.step
       const id = win.dispatch(scope, migrate.editing ? "migrate" : "", false, false, event)
       if (id) {
-        if ((id === "migrate.open" || id === "migrate.copy") && migrate.step === "confirm") {
-          // Record confirmation without hitting network.
+        if ((id === "migrate.open" || id === "migrate.copy") && (migrate.step === "confirm" || migrate.step === "search" || migrate.step === "from")) {
+          // Record confirmation/open without hitting network.
         } else {
           migrate.run(id)
         }
@@ -219,20 +220,49 @@ Item {
     onChosen: function(ids) { ids.forEach(function(id) { win.ran.push(id) }) }
   }
 
+  property bool paletteOpen: false
+  Timer {
+    id: paletteGuard
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
   CommandPalette {
     id: pal
     anchors.fill: parent
-    visible: win.shown === "palette"
+    visible: win.shown === "palette" || win.paletteOpen
     theme: look
     onKey: function(event) {
       const id = win.dispatch("library", "", false, true, event)
-      if (id === "palette.close") win.shown = "none"
-      else if (id === "palette.run") {
+      if (id === "palette.close") {
+        win.shown = win.paletteOpen ? win.shown : "none"
+        win.paletteOpen = false
+      } else if (id === "palette.run") {
         const r = pal.currentRow()
         if (r) win.commands.push(r.id)
-        win.shown = "none"
+        win.shown = win.paletteOpen ? win.shown : "none"
+        win.paletteOpen = false
       }
       if (id) event.accepted = true
+    }
+    onPointerClosed: paletteGuard.restart()
+  }
+
+  MouseArea {
+    anchors.fill: parent
+    visible: paletteGuard.running && !pal.visible
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
+  }
+
+  Component {
+    id: hiddenSettings
+    SettingsView {
+      anchors.fill: parent
+      visible: false
+      theme: look
+      config: null
+      values: Settings.defaults()
     }
   }
 
@@ -287,6 +317,8 @@ Item {
 
     function resetAll() {
       win.shown = "none"
+      win.paletteOpen = false
+      paletteGuard.stop()
       win.ran = []
       win.commands = []
       win.underClicks = 0
@@ -641,6 +673,257 @@ Item {
       verify(menu.open, "blocked menu did not react")
       menu.blocked = false
       menu.close()
+    }
+
+    function countItems(item) {
+      let n = 1
+      for (let i = 0; i < item.children.length; i++) n += countItems(item.children[i])
+      return n
+    }
+
+    function dblClick(item, x, y) {
+      verify(item, "item is visible")
+      const px = x === undefined ? item.width / 2 : x
+      const py = y === undefined ? item.height / 2 : y
+      const at = item.mapToItem(win, px, py)
+      mouseMove(win, at.x, at.y)
+      wait(15)
+      mouseDoubleClickSequence(win, at.x, at.y)
+      wait(40)
+    }
+
+    function test_row_double_clicks_and_settings_four_click_guard() {
+      // 1. Settings row label double click toggles setting.
+      resetAll()
+      win.shown = "settings"
+      settings.values = Settings.defaults()
+      wait(60)
+      const beforeDl = settings.values.downloadedOnly
+      const dlLabel = all(settings, function(i) { return i.text === "Downloaded only" }, [])[0]
+      dblClick(dlLabel, 20, dlLabel.height / 2)
+      compare(settings.values.downloadedOnly, !beforeDl, "Settings row double click toggled")
+      compare(count("settings.activate"), 1)
+
+      // 2. Settings Data action row double click arms, and 4 fast clicks never confirm!
+      settings.cursor = Settings.MAIN.length + 1
+      wait(interval())
+      win.ran = []
+      const dataLabel = all(settings, function(i) { return i.text === Storage.ACTIONS[0].label }, [])[0]
+      dblClick(dataLabel, 20, dataLabel.height / 2)
+      compare(settings.armedAction, 0, "Data row double click armed")
+      compare(count("settings.activate"), 1)
+      // Immediate second double click while armSettle runs must NOT confirm.
+      const atData = dataLabel.mapToItem(win, 20, dataLabel.height / 2)
+      mouseDoubleClickSequence(win, atData.x, atData.y)
+      wait(40)
+      compare(settings.armedAction, 0, "4 fast clicks stayed armed")
+      compare(count("settings.activate"), 1, "4 fast clicks never confirmed")
+
+      // 3. Setup step row double click opens confirm.
+      resetAll()
+      win.shown = "setup"
+      setup.setup = {
+        probe: { coreSource: "1", coreInstalled: "", coreUnitEnabled: false, coreUnitActive: false, coreUnitCurrent: false, coreConfig: false, launcher: false },
+        server: null, flare: null, move: null, phones: null, syncthing: null, job: "", confirm: null, results: {}
+      }
+      wait(60)
+      const stepTitle = setup.steps[0].title
+      const stepLabel = all(setup, function(i) { return typeof i.text === "string" && i.text.indexOf(stepTitle) !== -1 }, [])[0]
+      dblClick(stepLabel, 20, stepLabel.height / 2)
+      verify(setup.confirming, "Setup row double click opened confirm")
+      compare(count("setup.activate"), 1)
+
+      // 4. Library check duplicate row double click opens merge.
+      resetAll()
+      win.shown = "check"
+      check.check = {
+        state: "ok", message: "",
+        problems: [
+          { key: "duplicate:1", kind: "duplicate", mangaId: 1, title: "Alpha", sourceId: "1", source: "Src A", reason: "Also in the library", pkgName: "", others: [2], dismissals: {}, dismissed: false },
+          { key: "empty:3", kind: "empty", mangaId: 3, title: "Beta", sourceId: "1", source: "Src A", reason: "No chapters", pkgName: "", others: [], dismissals: {}, dismissed: false }
+        ]
+      }
+      wait(60)
+      const alphaLabel = all(check, function(i) { return i.text === "Alpha" }, [])[0]
+      dblClick(alphaLabel, 20, alphaLabel.height / 2)
+      verify(check.merging, "Check duplicate row double click opened merge")
+      compare(count("check.activate"), 1)
+
+      // 5. Library check merge copy row double click keeps that copy.
+      wait(interval())
+      win.ran = []
+      const copyLabel = all(check, function(i) { return i.text === "Copy A" }, [])[0]
+      dblClick(copyLabel, 20, copyLabel.height / 2)
+      verify(!check.merging, "Merge copy row double click confirmed keep")
+      compare(count("check.mergeKeep"), 1)
+
+      // 6. Migrate source row double click sends Enter.
+      resetAll()
+      migrate.froms = [{ id: "1", name: "Source One", manga: [{ id: 1, title: "One" }] }]
+      migrate.step = "from"
+      wait(60)
+      const srcLabel = all(migrate, function(i) { return i.text === "Source One" }, [])[0]
+      dblClick(srcLabel, 20, srcLabel.height / 2)
+      compare(count("migrate.open"), 1, "Migrate source row double click ran migrate.open")
+
+      // 7. Migrate search cover double click sends Enter.
+      win.ran = []
+      let gs = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en" }], "Berserk")
+      gs = GlobalSearch.reduce(gs, 0, { type: "request", now: 1 })
+      gs = GlobalSearch.reduce(gs, 0, { type: "reply", attempt: 1, reply: { state: "ok", data: { mangas: [{ id: 10, title: "Berserk", thumbnailUrl: "", inLibrary: false }] } }, config: win.config })
+      migrate.search = gs
+      migrate.searchCursor = { row: 0, col: 0 }
+      migrate.step = "search"
+      wait(interval())
+      const coverLabels = all(migrate, function(i) { return i.text === "Berserk" && i.elide !== undefined }, [])
+      dblClick(coverLabels[coverLabels.length - 1])
+      compare(count("migrate.open"), 1, "Migrate search cover double click ran migrate.open")
+    }
+
+    function test_check_row_dismiss_hidden_when_selection_exists() {
+      resetAll()
+      win.shown = "check"
+      check.check = {
+        state: "ok", message: "",
+        problems: [
+          { key: "duplicate:1", kind: "duplicate", mangaId: 1, title: "Alpha", sourceId: "1", source: "Src A", reason: "Also in the library", pkgName: "", others: [2], dismissals: {}, dismissed: false },
+          { key: "empty:3", kind: "empty", mangaId: 3, title: "Beta", sourceId: "1", source: "Src A", reason: "No chapters", pkgName: "", others: [], dismissals: {}, dismissed: false }
+        ]
+      }
+      wait(60)
+      compare(all(check, function(i) { return i.tipText === "Dismiss" }, []).length, 2, "row Dismiss icons show with no selection")
+      check.selected = { "duplicate:1": true }
+      wait(30)
+      compare(all(check, function(i) { return i.tipText === "Dismiss" }, []).length, 0, "row Dismiss icons hide while selection exists")
+      verify(button(check, "Dismiss"), "header Dismiss button shows while selection exists")
+    }
+
+    function test_palette_pointer_close_blocks_second_press() {
+      resetAll()
+      win.shown = "settings"
+      settings.values = Settings.defaults()
+      wait(60)
+      const switches = all(settings, function(i) { return i.selected !== undefined && i.width > 20 && i.height > 15 && i.height < 28 && i.radius === i.height / 2 }, [])
+      win.paletteOpen = true
+      pal.open()
+      wait(60)
+      const palRows = all(pal, function(i) { return i.modelData !== undefined && i.current !== undefined }, [])
+      let clickX = 0, clickY = 0
+      for (let r = 0; r < palRows.length && !clickX; r++) {
+        const pr = palRows[r].mapToItem(win, 0, 0)
+        for (let s = 0; s < switches.length; s++) {
+          const sw = switches[s].mapToItem(win, switches[s].width / 2, switches[s].height / 2)
+          if (sw.x >= pr.x && sw.x <= pr.x + palRows[r].width && sw.y >= pr.y && sw.y <= pr.y + palRows[r].height) {
+            clickX = sw.x; clickY = sw.y; break
+          }
+        }
+      }
+      verify(clickX > 0, "found overlapping palette row and settings switch")
+      win.ran = []
+      mouseMove(win, clickX, clickY)
+      wait(15)
+      mouseClick(win, clickX, clickY)
+      wait(30)
+      events.mouseClick(win, clickX, clickY, Qt.LeftButton, Qt.NoModifier, -1)
+      wait(40)
+      verify(!pal.visible, "palette closed")
+      compare(count("palette.run"), 1, "palette ran once")
+      compare(count("settings.activate"), 0, "second press never reached Settings beneath")
+    }
+
+    function test_migrate_confirm_explains_migrate_and_copy() {
+      resetAll()
+      migrate.batchMode = true
+      migrate.jobs = [{ old: { id: 1, title: "One" }, target: { id: 10, title: "One" }, result: "" }]
+      migrate.batch = { manga: [{ id: 1 }], picks: [0], held: [] }
+      migrate.step = "confirm"
+      wait(60)
+      verify(all(migrate, function(i) { return i.text === "Migrate: the old manga leaves the library." }, []).length === 1, "Migrate line shows")
+      verify(all(migrate, function(i) { return i.text === "Copy: the old manga stays in the library." }, []).length === 1, "Copy line shows")
+    }
+
+    function test_settings_builds_nothing_hidden_and_one_control_per_row() {
+      const s = createTemporaryObject(hiddenSettings, win)
+      const pre = countItems(s)
+      verify(pre <= 20, "pre-open Settings builds no hidden controls (got " + pre + ")")
+      s.visible = true
+      const open = countItems(s)
+      verify(open <= 850, "open Settings builds one control per row (got " + open + ")")
+      s.destroy()
+    }
+
+    function test_migrate_search_clear_opens_empty_field() {
+      resetAll()
+      let gs = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en" }], "Berserk")
+      migrate.search = gs
+      migrate.searchCursor = { row: 0, col: 0 }
+      migrate.step = "search"
+      wait(60)
+      const clearBtn = tip(migrate, "Clear")
+      verify(clearBtn, "Clear button shows")
+      // Guarded while tracker question holds keys.
+      migrate.keyScope = "track-ask"
+      click(clearBtn)
+      verify(!migrate.editing, "blocked Clear does nothing")
+      migrate.keyScope = "migrate-search"
+      wait(interval())
+      click(clearBtn)
+      verify(migrate.editing, "Clear opened search editing")
+      compare(migrate.bodyItem.searchField.text, "", "Clear emptied field text")
+    }
+
+    function test_reading_card_save_and_copy_double_click_run_once() {
+      resetAll()
+      card.phase = "ok"
+      card.card = { range: "Dec 24 - 30", chapters: 5, inProgress: 2, streak: 3, covers: [], line: "" }
+      card.open = true
+      wait(60)
+      win.ran = []
+      twice(button(card, "Save"))
+      compare(count("readingCard.save"), 1, "Save double click ran once")
+      wait(interval())
+      win.ran = []
+      twice(button(card, "Copy"))
+      compare(count("readingCard.copy"), 1, "Copy double click ran once")
+    }
+
+    function test_settings_drag_from_label_to_switch_does_not_toggle() {
+      resetAll()
+      win.shown = "settings"
+      settings.values = Settings.defaults()
+      wait(60)
+      const before = settings.values.downloadedOnly
+      const lbl = all(settings, function(i) { return i.text === "Downloaded only" }, [])[0]
+      const sw = all(settings, function(i) { return i.selected !== undefined && i.width > 20 && i.height > 15 && i.height < 28 && i.radius === i.height / 2 }, [])[0]
+      verify(lbl && sw, "label and switch show")
+      const atLbl = lbl.mapToItem(win, 20, lbl.height / 2)
+      const atSw = sw.mapToItem(win, sw.width / 2, sw.height / 2)
+
+      // Press on label, release on switch: must NOT toggle.
+      mousePress(win, atLbl.x, atLbl.y)
+      wait(20)
+      mouseMove(win, atSw.x, atSw.y)
+      wait(20)
+      mouseRelease(win, atSw.x, atSw.y)
+      wait(40)
+      compare(settings.values.downloadedOnly, before, "press on label + release on switch did not toggle")
+      compare(count("settings.activate"), 0)
+
+      // Press on switch, release on label: must NOT toggle.
+      wait(interval())
+      mousePress(win, atSw.x, atSw.y)
+      wait(20)
+      mouseMove(win, atLbl.x, atLbl.y)
+      wait(20)
+      mouseRelease(win, atLbl.x, atLbl.y)
+      wait(40)
+      compare(settings.values.downloadedOnly, before, "press on switch + release on label did not toggle")
+      compare(count("settings.activate"), 0)
+
+      // Normal click on switch still toggles.
+      wait(interval())
+      click(sw)
+      compare(settings.values.downloadedOnly, !before, "normal click on switch toggles")
     }
   }
 }

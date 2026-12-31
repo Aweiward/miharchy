@@ -128,10 +128,7 @@ Item {
     const keyId = rows[index] ? rows[index].key : index
     const same = Menus.takes(presses, "row", keyId)
     cursor = index
-    if (twice && same) {
-      if (!Menus.takes(presses, "check.activate", keyId, true)) return
-      key(Commands.enter())
-    }
+    if (twice && same) key(Commands.enter())
   }
 
   function press(id, index, once) {
@@ -149,10 +146,7 @@ Item {
     if (!mergeLive || !merge) return
     const same = Menus.takes(presses, "mergeRow", index)
     merge = { copies: merge.copies, cursor: index }
-    if (twice && same && !mergeSettle.running) {
-      if (!Menus.takes(presses, "check.mergeKeep", index, true)) return
-      key(Commands.enter())
-    }
+    if (twice && same && !mergeSettle.running) key(Commands.enter())
   }
 
   function run(id) {
@@ -448,6 +442,7 @@ Item {
         }
 
         IconButton {
+          visible: view.selectedIds.length === 0
           theme: view.theme
           width: view.theme.px(28)
           height: width

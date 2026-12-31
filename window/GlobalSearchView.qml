@@ -18,7 +18,7 @@ Item {
   // The line in place of an empty list (GlobalSearch.empty).
   property string empty: ""
   // Browse's screens: "global", "feed" (a row's label in place of its
-  // source's name), or "" for Migrate's, which has the query field here.
+  // source's name), or "" for Migrate's, which owns its own query field.
   property string screen: ""
   readonly property bool feed: screen === "feed"
   // The global search's two filters.
@@ -27,7 +27,6 @@ Item {
   // The Feed asks whether to remove the cursor's row.
   property bool confirming: false
 
-  readonly property alias searchField: field
   readonly property bool anyFailed: !!search && search.groups.some(function(g) { return ["idle", "loading", "ok", "unavailable"].indexOf(g.state) === -1 })
   readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
 
@@ -46,53 +45,6 @@ Item {
   Timer {
     id: settle
     interval: Application.styleHints.mouseDoubleClickInterval
-  }
-
-  // Migrate's query line.
-  Item {
-    id: line
-    visible: view.screen === ""
-    x: view.theme.px(24)
-    y: view.theme.px(24)
-    width: parent.width - x * 2
-    height: view.theme.fontSize * 1.6
-
-    Text {
-      id: prompt
-      textFormat: Text.PlainText
-      anchors.verticalCenter: parent.verticalCenter
-      text: "search every source "
-      color: view.editing ? view.theme.accentText : view.theme.textMuted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.px(13)
-    }
-
-    TextInput {
-      id: field
-      anchors.left: prompt.right
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      visible: view.editing
-      clip: true
-      color: view.theme.textPrimary
-      selectionColor: view.theme.activeFill
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.px(13)
-      Keys.onPressed: function(event) { view.key(event) }
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      anchors.left: prompt.right
-      anchors.right: parent.right
-      anchors.verticalCenter: parent.verticalCenter
-      visible: !view.editing
-      elide: Text.ElideRight
-      text: view.search ? view.search.query : ""
-      color: view.theme.textPrimary
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.px(13)
-    }
   }
 
   // Browse's heading.
@@ -171,8 +123,8 @@ Item {
 
   ListView {
     id: groups
-    anchors.top: view.screen === "" ? line.bottom : head.bottom
-    anchors.topMargin: view.theme.px(12)
+    anchors.top: view.screen === "" ? parent.top : head.bottom
+    anchors.topMargin: view.screen === "" ? 0 : view.theme.px(12)
     anchors.bottom: parent.bottom
     anchors.left: parent.left
     anchors.right: parent.right

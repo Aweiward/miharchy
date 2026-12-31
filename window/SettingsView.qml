@@ -37,6 +37,7 @@ Item {
   property var trackers: Trackers.initial()
   readonly property bool loginEditing: Trackers.editing(trackers)
   readonly property string loginStep: loginEditing ? trackers.login.step : ""
+  readonly property string loginNoteText: trackers.state !== "ok" && trackers.state !== "loading" ? (Model.problem(trackers, configPath) || { title: "" }).title : Trackers.note(trackers)
   property var values: ({})
   // The user's categories, for the default category row.
   property var categories: []
@@ -88,6 +89,23 @@ Item {
     libraryCheck: checkCount
   })
 
+  // Settings.MAIN grouped by section once, so only 8 section headers exist.
+  readonly property var mainSections: {
+    const groups = []
+    let current = null
+    for (let i = 0; i < Settings.MAIN.length; i++) {
+      const r = Settings.MAIN[i]
+      if (!current || current.title !== r.section) {
+        current = { title: r.section, rows: [] }
+        groups.push(current)
+      }
+      current.rows.push(r)
+    }
+    return groups
+  }
+
+  readonly property var bodyItem: contentLoader.item
+
   signal key(var event)
   signal command(string id)
   signal editEnded()
@@ -118,12 +136,7 @@ Item {
     if (!live || editing || loginEditing) return
     const same = Menus.takes(presses, "row", index)
     picked(index)
-    if (twice && same) {
-      const target = Settings.target(index, Storage.ACTIONS.length)
-      const isDestructive = target.cache || ("action" in target && !!Storage.ACTIONS[target.action].armed)
-      if (!Menus.takes(presses, "settings.activate", index, isDestructive)) return
-      key(Commands.enter())
-    }
+    if (twice && same && !armSettle.running) key(Commands.enter())
   }
 
   // One click on a row's switch, choice, field trigger, or action button.
@@ -160,19 +173,21 @@ Item {
   }
 
   function copyLoginNote() {
-    if (!loginNote.text) return
-    if (loginNote.selectedText) {
-      loginNote.copy()
+    var note = bodyItem ? bodyItem.loginNote : null
+    if (!note || !note.text) return
+    if (note.selectedText) {
+      note.copy()
     } else {
-      loginNote.selectAll()
-      loginNote.copy()
-      loginNote.deselect()
+      note.selectAll()
+      note.copy()
+      note.deselect()
     }
-    if (loginEditing) loginField.forceActiveFocus()
+    var field = bodyItem ? bodyItem.loginField : null
+    if (loginEditing && field) field.forceActiveFocus()
   }
 
-  // The setting rows are made when the view first shows, and kept: start-up
-  // would build all of them behind the Library.
+  // Everything inside Settings is built on first open so coldstart builds
+  // nothing hidden behind the Library.
   property bool seen: false
   Component.onCompleted: if (visible) seen = true
   onVisibleChanged: if (visible) {
@@ -289,7 +304,8 @@ Item {
   }
 
   function run(id) {
-    trackers = Trackers.reduce(trackers, id === "login.commit" ? { type: "commit", text: loginField.text } : { type: "cancel" })
+    var field = bodyItem ? bodyItem.loginField : null
+    trackers = Trackers.reduce(trackers, id === "login.commit" ? { type: "commit", text: field ? field.text : "" } : { type: "cancel" })
     advance()
     if (!loginEditing) editEnded()
   }
@@ -300,27 +316,18 @@ Item {
   // Each step of a login starts with an empty field.
   onLoginStepChanged: {
     if (!loginStep) return
-    loginField.text = ""
-    Qt.callLater(loginField.forceActiveFocus)
+    var field = bodyItem ? bodyItem.loginField : null
+    if (!field) return
+    field.text = ""
+    Qt.callLater(field.forceActiveFocus)
   }
 
-  // The rows outgrow the window, so the list scrolls: with the wheel, and
-  // to keep the cursor's row in view. The Columns place an item they just
-  // showed only on the next frame, so the layout runs first.
   function reveal(item) {
-    mainRows.forceLayout()
-    trackerRows.forceLayout()
-    content.forceLayout()
-    var y = item.mapToItem(content, 0, 0).y
-    if (y < flick.contentY) flick.contentY = y
-    else if (y + item.height > flick.contentY + flick.height) flick.contentY = y + item.height - flick.height
+    if (bodyItem) bodyItem.reveal(item)
   }
 
-  // A setting row, with its section header above it. On the first row the
-  // list goes to the top, so General's header and the problem line show.
-  function revealRow(slot) {
-    reveal(slot)
-    if (cursor === 0) flick.contentY = 0
+  function revealRow(item, header) {
+    if (bodyItem) bodyItem.revealRow(item, header)
   }
 
   Flickable {
@@ -331,62 +338,422 @@ Item {
     anchors.rightMargin: view.pad
     anchors.topMargin: view.theme.px(16)
     anchors.bottomMargin: view.theme.px(16)
-    contentHeight: content.implicitHeight
+    contentHeight: contentLoader.implicitHeight
     boundsBehavior: Flickable.StopAtBounds
     clip: true
 
-    Column {
-      id: content
+    Loader {
+      id: contentLoader
       width: flick.width
-      spacing: view.theme.px(12)
+      active: view.seen
 
-      Item {
-        width: view.maxRowWidth
-        height: view.theme.px(36)
+      sourceComponent: Column {
+        id: content
+        width: flick.width
+        spacing: view.theme.px(12)
 
-        Text {
-          textFormat: Text.PlainText
-          anchors.left: parent.left
-          anchors.leftMargin: view.theme.px(8)
-          anchors.verticalCenter: parent.verticalCenter
-          text: "Settings"
-          color: view.theme.textPrimary
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.px(20)
-          font.weight: Font.DemiBold
+        readonly property var loginRowItem: loginRowLoader.item
+        readonly property var loginNoteItem: loginNoteLoader.item
+        readonly property var loginField: loginRowItem ? loginRowItem.field : null
+        readonly property var loginNote: loginNoteItem ? loginNoteItem.note : null
+
+        function reveal(item) {
+          if (!item) return
+          for (let i = 0; i < mainRows.children.length; i++) {
+            const ch = mainRows.children[i]
+            if (ch && ch.forceLayout) ch.forceLayout()
+          }
+          mainRows.forceLayout()
+          trackerRows.forceLayout()
+          content.forceLayout()
+          const y = item.mapToItem(content, 0, 0).y
+          if (y < flick.contentY) flick.contentY = y
+          else if (y + item.height > flick.contentY + flick.height) flick.contentY = y + item.height - flick.height
         }
 
-        Button {
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          theme: view.theme
-          height: view.theme.px(32)
-          text: "Setup"
-          tip: "Open Setup"
-          tipLayer: view.tipLayer || view
-          onClicked: view.runShortcut("view.setup")
+        function revealRow(item, includeHeader) {
+          if (view.cursor === 0) {
+            flick.contentY = 0
+            return
+          }
+          if (includeHeader && item && item.parent && item.parent.children.length > 0) {
+            reveal(item.parent.children[0])
+          }
+          reveal(item)
         }
-      }
 
-      Component {
-        id: settingRow
+        Item {
+          width: view.maxRowWidth
+          height: view.theme.px(36)
 
-        Column {
-          id: slot
-          required property var modelData
-          required property int index
-          readonly property int cursorIndex: Settings.cursorOf(modelData, Storage.ACTIONS.length)
-          width: parent ? parent.width : 0
-
-          // A section's header, as Storage, Data and Trackers have; the next sections get a gap above.
           Text {
             textFormat: Text.PlainText
-            visible: Settings.startsSection(slot.modelData)
-            height: visible ? implicitHeight : 0
-            topPadding: slot.index > 0 ? view.theme.px(16) : view.theme.px(4)
+            anchors.left: parent.left
+            anchors.leftMargin: view.theme.px(8)
+            anchors.verticalCenter: parent.verticalCenter
+            text: "Settings"
+            color: view.theme.textPrimary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(20)
+            font.weight: Font.DemiBold
+          }
+
+          Button {
+            anchors.right: parent.right
+            anchors.verticalCenter: parent.verticalCenter
+            theme: view.theme
+            height: view.theme.px(32)
+            text: "Setup"
+            tip: "Open Setup"
+            tipLayer: view.tipLayer || view
+            onClicked: view.runShortcut("view.setup")
+          }
+        }
+
+        // Lightweight switch for bool setting rows: matches Switch.qml without
+        // per-row timers, tooltip loaders, cursor rings or extra mouse areas.
+        Component {
+          id: boolCtrl
+
+          Rectangle {
+            id: sw
+            readonly property var row: parent ? parent.parent : null
+            property bool selected: row ? view.values[row.modelData.key] === true : false
+            readonly property bool hovered: row ? row.overCtrl : false
+            readonly property bool down: row ? row.ctrlDown : false
+            width: view.theme.px(34)
+            height: view.theme.px(20)
+            radius: height / 2
+            color: down ? (selected ? view.theme.accentFillPressed : view.theme.activeFill)
+              : selected ? (hovered ? view.theme.accentFillHover : view.theme.accentFill)
+              : hovered ? view.theme.elevated : view.theme.canvas
+            border.width: 1
+            border.color: selected ? "transparent" : hovered ? view.theme.textMuted : view.theme.borderStrong
+
+            Rectangle {
+              width: sw.height - view.theme.px(6)
+              height: width
+              radius: width / 2
+              y: (sw.height - height) / 2
+              x: sw.selected ? sw.width - width - y : y
+              color: sw.selected ? view.theme.accentOn : view.theme.textSecondary
+              Behavior on x { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+            }
+          }
+        }
+
+        // Lightweight value/action box for non-bool setting rows.
+        Component {
+          id: valueCtrl
+
+          Rectangle {
+            id: pill
+            readonly property var row: parent ? parent.parent : null
+            readonly property bool hovered: row ? row.overCtrl : false
+            readonly property bool down: row ? row.ctrlDown : false
+            readonly property string pillText: !row ? "" : row.isAction && row.shownValue === "" ? (row.modelData.key === "createBackup" ? "Create" : "Open") : row.shownValue
+            height: view.theme.px(28)
+            width: Math.min(view.maxRowWidth * 0.52, valueText.implicitWidth + view.theme.px(20))
+            radius: view.theme.px(6)
+            color: down ? view.theme.activeFill : hovered ? view.theme.elevated : view.theme.surface
+            border.width: 1
+            border.color: hovered ? view.theme.borderStrong : view.theme.borderSubtle
+
+            Text {
+              id: valueText
+              textFormat: Text.PlainText
+              anchors.left: parent.left
+              anchors.right: parent.right
+              anchors.leftMargin: view.theme.px(10)
+              anchors.rightMargin: view.theme.px(10)
+              anchors.verticalCenter: parent.verticalCenter
+              horizontalAlignment: Text.AlignRight
+              elide: Text.ElideLeft
+              text: pill.pillText
+              color: pill.row && pill.row.isAction ? view.theme.textPrimary : view.theme.textSecondary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(12)
+              font.weight: Font.Medium
+            }
+          }
+        }
+
+        // Edit field + Save/Cancel + validation error: built only for the active row.
+        Component {
+          id: editBlock
+
+          Column {
+            id: editCol
+            readonly property var row: parent ? parent.parent : null
+            leftPadding: view.theme.px(10)
+            rightPadding: view.theme.px(10)
+            bottomPadding: view.theme.px(8)
+            spacing: view.theme.px(6)
+
+            Row {
+              width: parent.width - view.theme.px(20)
+              spacing: view.theme.px(8)
+
+              Field {
+                id: editFrame
+                width: parent.width - saveBtn.width - cancelBtn.width - view.theme.px(16)
+                theme: view.theme
+                input: field
+                tipLayer: view.tipLayer || view
+                onCleared: {
+                  field.text = ""
+                  field.forceActiveFocus()
+                }
+
+                TextInput {
+                  id: field
+                  anchors.fill: parent
+                  verticalAlignment: TextInput.AlignVCenter
+                  clip: true
+                  color: view.theme.textPrimary
+                  selectionColor: view.theme.accentWash
+                  selectedTextColor: view.theme.textPrimary
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.px(13)
+                  onTextChanged: if (editCol.row && editCol.row.editingThis) view.editValue = text
+                  Keys.onPressed: function(event) { view.key(event) }
+                  Component.onCompleted: {
+                    text = view.editStart
+                    view.editValue = text
+                    selectAll()
+                    forceActiveFocus()
+                  }
+                }
+              }
+
+              Button {
+                id: saveBtn
+                theme: view.theme
+                height: view.theme.px(34)
+                variant: "primary"
+                text: "Save"
+                tipLayer: view.tipLayer || view
+                onClicked: view.commitEdit(true)
+              }
+
+              Button {
+                id: cancelBtn
+                theme: view.theme
+                height: view.theme.px(34)
+                text: "Cancel"
+                tipLayer: view.tipLayer || view
+                onClicked: view.commitEdit(false)
+              }
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: view.editError !== ""
+              width: parent.width - view.theme.px(20)
+              wrapMode: Text.Wrap
+              text: view.editError
+              color: view.theme.urgent
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(12)
+            }
+          }
+        }
+
+        // Row note, refusal or downloads-move message: built only when shown.
+        Component {
+          id: noteBlock
+
+          Text {
+            readonly property var row: parent ? parent.parent : null
+            textFormat: Text.PlainText
+            leftPadding: view.theme.px(10)
+            rightPadding: view.theme.px(10)
+            bottomPadding: view.theme.px(8)
+            wrapMode: Text.Wrap
+            text: !row ? "" : row.refused ? view.refusal.message : row.moved ? view.moveNote : row.note
+            color: row && (row.refused || (row.moved && view.moveFailed)) ? view.theme.urgent : view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(12)
+          }
+        }
+
+        Component {
+          id: settingRow
+
+          Rectangle {
+            id: row
+            required property var modelData
+            readonly property int index: Settings.cursorOf(modelData, Storage.ACTIONS.length)
+            readonly property bool current: index === view.cursor
+            readonly property bool editingThis: current && view.editing
+            readonly property bool isBool: modelData.type === "bool"
+            readonly property bool isAction: modelData.type === "action"
+            readonly property string shownValue: isBool ? "" : Settings.display(modelData, isAction ? view.notes[modelData.key] : view.values[modelData.key], view.categories)
+            readonly property bool refused: !view.editing && view.refusal.key === modelData.key
+            readonly property bool moved: !view.editing && !refused && modelData.key === "downloadsPath" && view.moveNote !== ""
+            readonly property string note: [modelData.note || "", (view.unapplied.indexOf(modelData.key) >= 0 ? "miharchy-core keeps this value but does not use it yet." : "")].filter(function(n) { return n }).join(" ")
+            readonly property bool hasNote: !editingThis && (refused || moved || (current && !view.editing && !!note))
+            readonly property bool overCtrl: !editingThis && rowArea.containsMouse && rowArea.mouseY < view.theme.px(42) && ctrlLoader.item !== null && rowArea.mouseX >= ctrlLoader.x && rowArea.mouseX <= ctrlLoader.x + ctrlLoader.width
+            readonly property bool ctrlDown: overCtrl && rowArea.pressed && rowArea.pressedOverCtrl
+
+            width: parent ? parent.width : 0
+            height: view.theme.px(42) + (extraLoader.active ? extraLoader.height : 0)
+            radius: view.theme.px(8)
+            color: rowArea.containsMouse ? view.theme.surface : "transparent"
+            border.width: current ? 2 : 0
+            border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
+            onCurrentChanged: if (current) view.revealRow(row, Settings.startsSection(modelData))
+            onHeightChanged: if (current) view.revealRow(row, Settings.startsSection(modelData))
+
+            MouseArea {
+              id: rowArea
+              property bool pressedOverCtrl: false
+              anchors.fill: parent
+              hoverEnabled: true
+              cursorShape: row.overCtrl ? Qt.PointingHandCursor : Qt.ArrowCursor
+              function inCtrl(x, y) {
+                return !row.editingThis && y < view.theme.px(42) && ctrlLoader.item !== null && x >= ctrlLoader.x && x <= ctrlLoader.x + ctrlLoader.width
+              }
+              onPressed: function(mouse) {
+                pressedOverCtrl = inCtrl(mouse.x, mouse.y)
+              }
+              onClicked: function(mouse) {
+                if (pressedOverCtrl && inCtrl(mouse.x, mouse.y)) {
+                  view.activateRow(row.index, row.isAction)
+                } else if (!pressedOverCtrl) {
+                  view.point(row.index, false)
+                }
+              }
+              onDoubleClicked: function(mouse) {
+                if (pressedOverCtrl && inCtrl(mouse.x, mouse.y)) {
+                  view.activateRow(row.index, row.isAction)
+                } else if (!pressedOverCtrl) {
+                  view.point(row.index, true)
+                }
+              }
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              anchors.left: parent.left
+              anchors.leftMargin: view.theme.px(10)
+              anchors.right: ctrlLoader.left
+              anchors.rightMargin: view.theme.px(12)
+              height: view.theme.px(42)
+              verticalAlignment: Text.AlignVCenter
+              elide: Text.ElideRight
+              text: row.modelData.label
+              color: view.theme.textPrimary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(13)
+              font.weight: Font.Medium
+            }
+
+            Loader {
+              id: ctrlLoader
+              anchors.right: parent.right
+              anchors.rightMargin: view.theme.px(10)
+              y: (view.theme.px(42) - height) / 2
+              visible: !row.editingThis
+              sourceComponent: row.isBool ? boolCtrl : valueCtrl
+            }
+
+            Loader {
+              id: extraLoader
+              active: row.editingThis || row.hasNote
+              anchors.top: parent.top
+              anchors.topMargin: view.theme.px(42)
+              anchors.left: parent.left
+              anchors.right: parent.right
+              sourceComponent: row.editingThis ? editBlock : noteBlock
+            }
+          }
+        }
+
+        Loader {
+          active: view.problem !== null
+          width: view.maxRowWidth
+          sourceComponent: Text {
+            textFormat: Text.PlainText
+            width: view.maxRowWidth
+            leftPadding: view.theme.px(10)
+            wrapMode: Text.Wrap
+            text: view.problem ? view.problem.title + ". " + view.problem.detail : ""
+            color: view.theme.urgent
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+          }
+        }
+
+        Column {
+          id: mainRows
+          width: view.maxRowWidth
+          spacing: view.theme.px(2)
+
+          Repeater {
+            model: view.mainSections
+
+            Column {
+              id: sec
+              required property var modelData
+              required property int index
+              width: mainRows.width
+              spacing: view.theme.px(2)
+
+              Text {
+                textFormat: Text.PlainText
+                topPadding: sec.index > 0 ? view.theme.px(16) : view.theme.px(4)
+                leftPadding: view.theme.px(10)
+                bottomPadding: view.theme.px(6)
+                text: sec.modelData.title
+                color: view.theme.textMuted
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(11)
+                font.weight: Font.DemiBold
+                font.capitalization: Font.AllUppercase
+                font.letterSpacing: 0.6
+              }
+
+              Repeater {
+                model: sec.modelData.rows
+                delegate: settingRow
+              }
+            }
+          }
+        }
+
+        Row {
+          width: view.maxRowWidth
+          leftPadding: view.theme.px(10)
+          spacing: view.theme.px(8)
+
+          Button {
+            theme: view.theme
+            height: view.theme.px(32)
+            text: "Restore a backup"
+            tipLayer: view.tipLayer || view
+            onClicked: view.runShortcut("restore.open")
+          }
+
+          Button {
+            theme: view.theme
+            height: view.theme.px(32)
+            text: "Undo last sync"
+            tipLayer: view.tipLayer || view
+            onClicked: view.runShortcut("sync.undo")
+          }
+        }
+
+        Column {
+          width: view.maxRowWidth
+          spacing: view.theme.px(2)
+
+          Text {
+            textFormat: Text.PlainText
+            topPadding: view.theme.px(8)
             leftPadding: view.theme.px(10)
             bottomPadding: view.theme.px(6)
-            text: slot.modelData.section
+            text: "Storage   downloads " + (view.storage ? Storage.format(view.storage.downloads) : view.storageNote ? "not measured" : "measuring")
             color: view.theme.textMuted
             font.family: view.theme.fontFamily
             font.pixelSize: view.theme.px(11)
@@ -396,393 +763,123 @@ Item {
           }
 
           Rectangle {
-            id: row
-            readonly property var modelData: slot.modelData
-            readonly property int index: slot.cursorIndex
-            readonly property bool current: index === view.cursor
-            readonly property bool editingThis: current && view.editing
-            readonly property bool isBool: modelData.type === "bool"
-            readonly property bool isAction: modelData.type === "action"
-            readonly property string shownValue: Settings.display(modelData, isAction ? view.notes[modelData.key] : view.values[modelData.key], view.categories)
+            id: clearRow
+            readonly property bool current: view.cursor === Settings.MAIN.length
             width: parent.width
-            height: band.height + (editLoader.active ? editLoader.height + view.theme.px(8) : 0) + (rowError.visible ? rowError.height : 0)
+            height: view.theme.px(42)
             radius: view.theme.px(8)
-            color: over.hovered ? view.theme.surface : "transparent"
+            color: clearOver.hovered ? view.theme.surface : "transparent"
             border.width: current ? 2 : 0
             border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
-            onCurrentChanged: if (current) view.revealRow(slot)
-            onHeightChanged: if (current) view.revealRow(slot)
+            onCurrentChanged: if (current) view.reveal(clearRow)
 
-            HoverHandler { id: over }
+            HoverHandler { id: clearOver }
 
             MouseArea {
+              id: clearArea
               anchors.fill: parent
-              onClicked: view.point(row.index, false)
-              onDoubleClicked: view.point(row.index, true)
-            }
-
-            Item {
-              id: band
-              width: parent.width
-              height: view.theme.px(42)
-
-              Text {
-                id: label
-                textFormat: Text.PlainText
-                anchors.left: parent.left
-                anchors.leftMargin: view.theme.px(10)
-                anchors.right: controlSlot.left
-                anchors.rightMargin: view.theme.px(12)
-                anchors.verticalCenter: parent.verticalCenter
-                elide: Text.ElideRight
-                text: row.modelData.label
-                color: view.theme.textPrimary
-                font.family: view.theme.fontFamily
-                font.pixelSize: view.theme.px(13)
-                font.weight: Font.Medium
-              }
-
-              Item {
-                id: controlSlot
-                anchors.right: parent.right
-                anchors.rightMargin: view.theme.px(10)
-                anchors.verticalCenter: parent.verticalCenter
-                height: view.theme.px(32)
-                width: row.isBool ? toggle.width : valuePill.width
-                visible: !row.editingThis
-
-                Switch {
-                  id: toggle
-                  anchors.right: parent.right
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: row.isBool
-                  theme: view.theme
-                  selected: view.values[row.modelData.key] === true
-                  tipLayer: view.tipLayer || view
-                  onClicked: view.activateRow(row.index, false)
-                }
-
-                Rectangle {
-                  id: valuePill
-                  anchors.right: parent.right
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: !row.isBool
-                  height: view.theme.px(28)
-                  readonly property string pillText: row.isAction && row.shownValue === "" ? (row.modelData.key === "createBackup" ? "Create" : "Open") : row.shownValue
-                  width: Math.min(view.maxRowWidth * 0.52, valueText.implicitWidth + view.theme.px(20))
-                  radius: view.theme.px(6)
-                  color: pillArea.pressed ? view.theme.activeFill : pillArea.containsMouse ? view.theme.elevated : view.theme.surface
-                  border.width: 1
-                  border.color: pillArea.containsMouse ? view.theme.borderStrong : view.theme.borderSubtle
-
-                  Text {
-                    id: valueText
-                    textFormat: Text.PlainText
-                    anchors.left: parent.left
-                    anchors.right: parent.right
-                    anchors.leftMargin: view.theme.px(10)
-                    anchors.rightMargin: view.theme.px(10)
-                    anchors.verticalCenter: parent.verticalCenter
-                    horizontalAlignment: Text.AlignRight
-                    elide: Text.ElideLeft
-                    text: valuePill.pillText
-                    color: row.isAction ? view.theme.textPrimary : view.theme.textSecondary
-                    font.family: view.theme.fontFamily
-                    font.pixelSize: view.theme.px(12)
-                    font.weight: Font.Medium
-                  }
-
-                  MouseArea {
-                    id: pillArea
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: view.activateRow(row.index, row.isAction)
-                  }
-                }
-              }
-            }
-
-            // Edit field: instantiated only for the one row currently being edited.
-            Loader {
-              id: editLoader
-              active: row.editingThis
-              anchors.top: band.bottom
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.leftMargin: view.theme.px(10)
-              anchors.rightMargin: view.theme.px(10)
-              height: active ? view.theme.px(36) : 0
-
-              sourceComponent: Row {
-                id: editRow
-                spacing: view.theme.px(8)
-
-                Field {
-                  id: editFrame
-                  width: parent.width - saveBtn.width - cancelBtn.width - view.theme.px(16)
-                  theme: view.theme
-                  input: field
-                  tipLayer: view.tipLayer || view
-                  onCleared: {
-                    field.text = ""
-                    field.forceActiveFocus()
-                  }
-
-                  TextInput {
-                    id: field
-                    anchors.fill: parent
-                    verticalAlignment: TextInput.AlignVCenter
-                    clip: true
-                    color: view.theme.textPrimary
-                    selectionColor: view.theme.accentWash
-                    selectedTextColor: view.theme.textPrimary
-                    font.family: view.theme.fontFamily
-                    font.pixelSize: view.theme.px(13)
-                    onTextChanged: if (row.editingThis) view.editValue = text
-                    Keys.onPressed: function(event) { view.key(event) }
-                    Component.onCompleted: {
-                      text = view.editStart
-                      view.editValue = text
-                      selectAll()
-                      forceActiveFocus()
-                    }
-                  }
-                }
-
-                Button {
-                  id: saveBtn
-                  theme: view.theme
-                  height: view.theme.px(34)
-                  variant: "primary"
-                  text: "Save"
-                  tipLayer: view.tipLayer || view
-                  onClicked: view.commitEdit(true)
-                }
-
-                Button {
-                  id: cancelBtn
-                  theme: view.theme
-                  height: view.theme.px(34)
-                  text: "Cancel"
-                  tipLayer: view.tipLayer || view
-                  onClicked: view.commitEdit(false)
-                }
-              }
+              onClicked: view.point(Settings.MAIN.length, false)
+              onDoubleClicked: view.point(Settings.MAIN.length, true)
             }
 
             Text {
-              id: rowError
               textFormat: Text.PlainText
-              anchors.top: editLoader.active ? editLoader.bottom : band.bottom
-              anchors.topMargin: editLoader.active ? view.theme.px(6) : 0
-              width: parent.width
-              leftPadding: view.theme.px(10)
-              rightPadding: view.theme.px(10)
-              bottomPadding: view.theme.px(8)
-              readonly property bool failed: row.editingThis && view.editError !== ""
-              // A save core refused, under its row until the next save.
-              readonly property bool refused: !view.editing && view.refusal.key === row.modelData.key
-              // The move of the downloads shows on its row whether or not the cursor is there.
-              readonly property bool moved: !view.editing && !refused && row.modelData.key === "downloadsPath" && view.moveNote !== ""
-              readonly property string note: [row.modelData.note || "", (view.unapplied.indexOf(row.modelData.key) >= 0 ? "miharchy-core keeps this value but does not use it yet." : "")].filter(function(n) { return n }).join(" ")
-              visible: failed || refused || moved || (row.current && !view.editing && !!note)
-              wrapMode: Text.Wrap
-              text: failed ? view.editError : refused ? view.refusal.message : moved ? view.moveNote : note
-              color: failed || refused || (moved && view.moveFailed) ? view.theme.urgent : view.theme.textSecondary
+              anchors.left: parent.left
+              anchors.leftMargin: view.theme.px(10)
+              anchors.right: clearRight.left
+              anchors.rightMargin: view.theme.px(12)
+              anchors.verticalCenter: parent.verticalCenter
+              elide: Text.ElideRight
+              text: "Clear the cache"
+              color: view.theme.textPrimary
               font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.px(12)
+              font.pixelSize: view.theme.px(13)
+              font.weight: Font.Medium
+            }
+
+            Row {
+              id: clearRight
+              anchors.right: parent.right
+              anchors.rightMargin: view.theme.px(10)
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: view.theme.px(10)
+
+              Text {
+                textFormat: Text.PlainText
+                anchors.verticalCenter: parent.verticalCenter
+                text: view.clearing ? "clearing" : (view.storageNote ? view.storageNote + "   " : "") + (view.storage ? Storage.format(view.storage.cache) : view.storageNote ? "not measured" : "measuring")
+                color: view.theme.textSecondary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(12)
+              }
+
+              Button {
+                theme: view.theme
+                height: view.theme.px(28)
+                disabled: !view.config || view.clearing || view.measuring || !view.storage
+                text: "Clear"
+                tipLayer: view.tipLayer || view
+                onClicked: view.activateRow(Settings.MAIN.length, true, "settings.cache")
+              }
             }
           }
         }
-      }
 
-      Text {
-        textFormat: Text.PlainText
-        width: view.maxRowWidth
-        leftPadding: view.theme.px(10)
-        visible: view.problem !== null
-        wrapMode: Text.Wrap
-        text: view.problem ? view.problem.title + ". " + view.problem.detail : ""
-        color: view.theme.urgent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.px(13)
-      }
-
-      Column {
-        id: mainRows
-        width: view.maxRowWidth
-        spacing: view.theme.px(2)
-
-        Repeater {
-          model: view.seen ? Settings.MAIN : []
-          delegate: settingRow
-        }
-      }
-
-      Row {
-        visible: view.seen
-        width: view.maxRowWidth
-        leftPadding: view.theme.px(10)
-        spacing: view.theme.px(8)
-
-        Button {
-          theme: view.theme
-          height: view.theme.px(32)
-          text: "Restore a backup"
-          tipLayer: view.tipLayer || view
-          onClicked: view.runShortcut("restore.open")
-        }
-
-        Button {
-          theme: view.theme
-          height: view.theme.px(32)
-          text: "Undo last sync"
-          tipLayer: view.tipLayer || view
-          onClicked: view.runShortcut("sync.undo")
-        }
-      }
-
-      Column {
-        width: view.maxRowWidth
-        visible: view.seen
-        spacing: view.theme.px(2)
-
-        Text {
-          textFormat: Text.PlainText
-          topPadding: view.theme.px(8)
-          leftPadding: view.theme.px(10)
-          bottomPadding: view.theme.px(6)
-          text: "Storage   downloads " + (view.storage ? Storage.format(view.storage.downloads) : view.storageNote ? "not measured" : "measuring")
-          color: view.theme.textMuted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.px(11)
-          font.weight: Font.DemiBold
-          font.capitalization: Font.AllUppercase
-          font.letterSpacing: 0.6
-        }
-
-        Rectangle {
-          id: clearRow
-          readonly property bool current: view.cursor === Settings.MAIN.length
-          width: parent.width
-          height: view.theme.px(42)
-          radius: view.theme.px(8)
-          color: clearOver.hovered ? view.theme.surface : "transparent"
-          border.width: current ? 2 : 0
-          border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
-          onCurrentChanged: if (current) view.reveal(clearRow)
-
-          HoverHandler { id: clearOver }
-
-          MouseArea {
-            anchors.fill: parent
-            onClicked: view.point(Settings.MAIN.length, false)
-            onDoubleClicked: view.point(Settings.MAIN.length, true)
-          }
+        Column {
+          width: view.maxRowWidth
+          spacing: view.theme.px(2)
 
           Text {
             textFormat: Text.PlainText
-            anchors.left: parent.left
-            anchors.leftMargin: view.theme.px(10)
-            anchors.right: clearRight.left
-            anchors.rightMargin: view.theme.px(12)
-            anchors.verticalCenter: parent.verticalCenter
-            elide: Text.ElideRight
-            text: "Clear the cache"
-            color: view.theme.textPrimary
+            topPadding: view.theme.px(8)
+            leftPadding: view.theme.px(10)
+            bottomPadding: view.theme.px(6)
+            text: "Data"
+            color: view.theme.textMuted
             font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.px(13)
-            font.weight: Font.Medium
+            font.pixelSize: view.theme.px(11)
+            font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 0.6
           }
 
-          Row {
-            id: clearRight
-            anchors.right: parent.right
-            anchors.rightMargin: view.theme.px(10)
-            anchors.verticalCenter: parent.verticalCenter
-            spacing: view.theme.px(10)
+          Repeater {
+            model: Storage.ACTIONS
 
-            Text {
-              textFormat: Text.PlainText
-              anchors.verticalCenter: parent.verticalCenter
-              text: view.clearing ? "clearing" : (view.storageNote ? view.storageNote + "   " : "") + (view.storage ? Storage.format(view.storage.cache) : view.storageNote ? "not measured" : "measuring")
-              color: view.theme.textSecondary
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.px(12)
-            }
-
-            Button {
-              theme: view.theme
-              height: view.theme.px(28)
-              disabled: !view.config || view.clearing || view.measuring || !view.storage
-              text: "Clear"
-              tipLayer: view.tipLayer || view
-              onClicked: view.activateRow(Settings.MAIN.length, true, "settings.cache")
-            }
-          }
-        }
-      }
-
-      Column {
-        width: view.maxRowWidth
-        visible: view.seen
-        spacing: view.theme.px(2)
-
-        Text {
-          textFormat: Text.PlainText
-          topPadding: view.theme.px(8)
-          leftPadding: view.theme.px(10)
-          bottomPadding: view.theme.px(6)
-          text: "Data"
-          color: view.theme.textMuted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.px(11)
-          font.weight: Font.DemiBold
-          font.capitalization: Font.AllUppercase
-          font.letterSpacing: 0.6
-        }
-
-        Repeater {
-          model: view.seen ? Storage.ACTIONS : []
-
-          Rectangle {
-            id: action
-            required property var modelData
-            required property int index
-            readonly property int row: Settings.MAIN.length + 1 + index
-            readonly property bool current: view.cursor === row
-            readonly property bool armed: view.armedAction === index
-            readonly property bool destructive: !!modelData.armed
-            width: parent.width
-            height: view.theme.px(42) + (actionNote.visible ? actionNote.implicitHeight + view.theme.px(6) : 0)
-            radius: view.theme.px(8)
-            color: actionOver.hovered ? view.theme.surface : "transparent"
-            border.width: current ? 2 : 0
-            border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
-            onCurrentChanged: if (current) view.reveal(action)
-
-            HoverHandler { id: actionOver }
-
-            MouseArea {
-              anchors.fill: parent
-              onClicked: view.point(action.row, false)
-              onDoubleClicked: view.point(action.row, true)
-            }
-
-            Item {
-              id: actionBand
+            Rectangle {
+              id: action
+              required property var modelData
+              required property int index
+              readonly property int row: Settings.MAIN.length + 1 + index
+              readonly property bool current: view.cursor === row
+              readonly property bool armed: view.armedAction === index
+              readonly property bool destructive: !!modelData.armed
+              readonly property string noteText: armed ? modelData.armed : view.actionNotes[index] || ""
               width: parent.width
-              height: view.theme.px(42)
+              height: view.theme.px(42) + (actionNoteLoader.active ? actionNoteLoader.height + view.theme.px(6) : 0)
+              radius: view.theme.px(8)
+              color: actionOver.hovered ? view.theme.surface : "transparent"
+              border.width: current ? 2 : 0
+              border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
+              onCurrentChanged: if (current) view.reveal(action)
+
+              HoverHandler { id: actionOver }
+
+              MouseArea {
+                id: actionArea
+                anchors.fill: parent
+                onClicked: view.point(action.row, false)
+                onDoubleClicked: view.point(action.row, true)
+              }
 
               Text {
-                id: actionLabel
                 textFormat: Text.PlainText
                 anchors.left: parent.left
                 anchors.leftMargin: view.theme.px(10)
                 anchors.right: actionControls.left
                 anchors.rightMargin: view.theme.px(12)
-                anchors.verticalCenter: parent.verticalCenter
+                height: view.theme.px(42)
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: action.modelData.label
                 color: view.theme.textPrimary
@@ -801,7 +898,7 @@ Item {
                 id: actionControls
                 anchors.right: parent.right
                 anchors.rightMargin: view.theme.px(10)
-                anchors.verticalCenter: parent.verticalCenter
+                y: (view.theme.px(42) - height) / 2
                 spacing: view.theme.px(6)
 
                 Button {
@@ -816,251 +913,274 @@ Item {
                   onClicked: view.activateRow(action.row, true, "settings.action:" + action.index)
                 }
 
-                Button {
-                  visible: action.armed
-                  theme: view.theme
-                  height: view.theme.px(28)
-                  variant: "danger"
-                  icon: "trash"
-                  holdOff: armSettle.running
-                  text: "Confirm"
-                  tipLayer: view.tipLayer || view
-                  onClicked: view.activateRow(action.row, true, "settings.confirm:" + action.index)
-                }
+                // Confirm and Keep buttons are created only while this action is armed.
+                Loader {
+                  active: action.armed
+                  sourceComponent: Row {
+                    spacing: view.theme.px(6)
 
-                Button {
-                  visible: action.armed
-                  theme: view.theme
-                  height: view.theme.px(28)
-                  holdOff: armSettle.running
-                  text: "Keep"
-                  tipLayer: view.tipLayer || view
-                  onClicked: view.keepAction()
+                    Button {
+                      theme: view.theme
+                      height: view.theme.px(28)
+                      variant: "danger"
+                      icon: "trash"
+                      holdOff: armSettle.running
+                      text: "Confirm"
+                      tipLayer: view.tipLayer || view
+                      onClicked: view.activateRow(action.row, true, "settings.confirm:" + action.index)
+                    }
+
+                    Button {
+                      theme: view.theme
+                      height: view.theme.px(28)
+                      holdOff: armSettle.running
+                      text: "Keep"
+                      tipLayer: view.tipLayer || view
+                      onClicked: view.keepAction()
+                    }
+                  }
+                }
+              }
+
+              Loader {
+                id: actionNoteLoader
+                active: action.noteText !== ""
+                anchors.top: parent.top
+                anchors.topMargin: view.theme.px(42)
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.leftMargin: view.theme.px(10)
+                anchors.rightMargin: view.theme.px(10)
+                sourceComponent: Text {
+                  textFormat: Text.PlainText
+                  width: parent ? parent.width : 0
+                  wrapMode: Text.Wrap
+                  text: action.noteText
+                  color: action.armed ? view.theme.urgent : view.theme.textSecondary
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.px(12)
                 }
               }
             }
-
-            Text {
-              id: actionNote
-              textFormat: Text.PlainText
-              anchors.top: actionBand.bottom
-              anchors.left: parent.left
-              anchors.right: parent.right
-              anchors.leftMargin: view.theme.px(10)
-              anchors.rightMargin: view.theme.px(10)
-              visible: text !== ""
-              wrapMode: Text.Wrap
-              text: action.armed ? action.modelData.armed : view.actionNotes[action.index] || ""
-              color: action.armed ? view.theme.urgent : view.theme.textSecondary
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.px(12)
-            }
-          }
-        }
-      }
-
-      Column {
-        id: trackerRows
-        width: view.maxRowWidth
-        visible: view.seen
-        spacing: view.theme.px(2)
-
-        Text {
-          textFormat: Text.PlainText
-          topPadding: view.theme.px(8)
-          leftPadding: view.theme.px(10)
-          bottomPadding: view.theme.px(6)
-          text: view.trackers.state === "loading" && !view.trackers.list.length ? "Trackers   loading" : "Trackers"
-          color: view.theme.textMuted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.px(11)
-          font.weight: Font.DemiBold
-          font.capitalization: Font.AllUppercase
-          font.letterSpacing: 0.6
-        }
-
-        Repeater {
-          model: view.seen ? Settings.TRACKER : []
-          delegate: settingRow
-        }
-
-        Repeater {
-          model: view.trackers.list
-
-          Rectangle {
-            id: tracker
-            required property var modelData
-            required property int index
-            readonly property int row: index + view.trackerStart
-            readonly property bool current: row === view.cursor
-            width: parent.width
-            height: view.theme.px(42)
-            radius: view.theme.px(8)
-            color: trackerOver.hovered ? view.theme.surface : "transparent"
-            border.width: current ? 2 : 0
-            border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
-            onCurrentChanged: if (current) view.reveal(tracker)
-
-            HoverHandler { id: trackerOver }
-
-            MouseArea {
-              anchors.fill: parent
-              onClicked: view.point(tracker.row, false)
-              onDoubleClicked: view.point(tracker.row, true)
-            }
-
-            Text {
-              textFormat: Text.PlainText
-              anchors.left: parent.left
-              anchors.leftMargin: view.theme.px(10)
-              anchors.right: trackerBtn.left
-              anchors.rightMargin: view.theme.px(12)
-              anchors.verticalCenter: parent.verticalCenter
-              elide: Text.ElideRight
-              text: tracker.modelData.name
-              color: view.theme.textPrimary
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.px(13)
-              font.weight: Font.Medium
-            }
-
-            Button {
-              id: trackerBtn
-              anchors.right: parent.right
-              anchors.rightMargin: view.theme.px(10)
-              anchors.verticalCenter: parent.verticalCenter
-              theme: view.theme
-              height: view.theme.px(28)
-              selected: tracker.modelData.loggedIn
-              text: Trackers.status(view.trackers, tracker.index)
-              tipLayer: view.tipLayer || view
-              onClicked: view.activateRow(tracker.row, true, "settings.login:" + tracker.index)
-            }
           }
         }
 
-        // The field and its note sit below every tracker row, so a login
-        // scrolls them into view.
-        Row {
-          id: loginRow
-          visible: view.loginEditing
-          width: parent.width
-          topPadding: view.theme.px(8)
-          leftPadding: view.theme.px(10)
-          rightPadding: view.theme.px(10)
-          spacing: view.theme.px(8)
-          onVisibleChanged: if (visible) view.reveal(loginRow)
+        Column {
+          id: trackerRows
+          width: view.maxRowWidth
+          spacing: view.theme.px(2)
 
           Text {
-            id: loginPrompt
             textFormat: Text.PlainText
-            anchors.verticalCenter: parent.verticalCenter
-            text: view.loginEditing ? view.trackers.login.name + " " + Trackers.prompt(view.trackers.login) : ""
-            color: view.theme.textSecondary
+            topPadding: view.theme.px(8)
+            leftPadding: view.theme.px(10)
+            bottomPadding: view.theme.px(6)
+            text: view.trackers.state === "loading" && !view.trackers.list.length ? "Trackers   loading" : "Trackers"
+            color: view.theme.textMuted
             font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.px(13)
+            font.pixelSize: view.theme.px(11)
+            font.weight: Font.DemiBold
+            font.capitalization: Font.AllUppercase
+            font.letterSpacing: 0.6
           }
 
-          Field {
-            id: loginFrame
-            width: Math.max(view.theme.px(160), parent.width - loginPrompt.width - loginSave.width - loginCancel.width - view.theme.px(44))
-            theme: view.theme
-            input: loginField
-            tipLayer: view.tipLayer || view
-            onCleared: {
-              loginField.text = ""
-              loginField.forceActiveFocus()
-            }
+          Repeater {
+            model: Settings.TRACKER
+            delegate: settingRow
+          }
 
-            TextInput {
-              id: loginField
-              objectName: "loginField"
-              anchors.fill: parent
-              verticalAlignment: TextInput.AlignVCenter
-              clip: true
-              echoMode: view.loginStep === "password" ? TextInput.Password : TextInput.Normal
-              color: view.theme.textPrimary
-              selectionColor: view.theme.accentWash
-              selectedTextColor: view.theme.textPrimary
-              font.family: view.theme.fontFamily
-              font.pixelSize: view.theme.px(13)
-              // Ctrl+C with nothing selected here copies the note's selection.
-              Keys.onPressed: function(event) {
-                if (event.matches(StandardKey.Copy) && !loginField.selectedText && loginNote.selectedText) {
-                  loginNote.copy()
-                  event.accepted = true
-                  return
-                }
-                view.key(event)
+          Repeater {
+            model: view.trackers.list
+
+            Rectangle {
+              id: tracker
+              required property var modelData
+              required property int index
+              readonly property int row: index + view.trackerStart
+              readonly property bool current: row === view.cursor
+              width: parent.width
+              height: view.theme.px(42)
+              radius: view.theme.px(8)
+              color: trackerOver.hovered ? view.theme.surface : "transparent"
+              border.width: current ? 2 : 0
+              border.color: view.live && !view.editing && !view.loginEditing ? view.theme.accent : view.theme.cursorIdle
+              onCurrentChanged: if (current) view.reveal(tracker)
+
+              HoverHandler { id: trackerOver }
+
+              MouseArea {
+                id: trackerArea
+                anchors.fill: parent
+                onClicked: view.point(tracker.row, false)
+                onDoubleClicked: view.point(tracker.row, true)
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                anchors.left: parent.left
+                anchors.leftMargin: view.theme.px(10)
+                anchors.right: trackerBtn.left
+                anchors.rightMargin: view.theme.px(12)
+                anchors.verticalCenter: parent.verticalCenter
+                elide: Text.ElideRight
+                text: tracker.modelData.name
+                color: view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+                font.weight: Font.Medium
+              }
+
+              Button {
+                id: trackerBtn
+                anchors.right: parent.right
+                anchors.rightMargin: view.theme.px(10)
+                anchors.verticalCenter: parent.verticalCenter
+                theme: view.theme
+                height: view.theme.px(28)
+                selected: tracker.modelData.loggedIn
+                text: Trackers.status(view.trackers, tracker.index)
+                tipLayer: view.tipLayer || view
+                onClicked: view.activateRow(tracker.row, true, "settings.login:" + tracker.index)
               }
             }
           }
 
-          Button {
-            id: loginSave
-            theme: view.theme
-            height: view.theme.px(34)
-            variant: "primary"
-            text: "Save"
-            tipLayer: view.tipLayer || view
-            onClicked: view.commitLogin(true)
+          // Built only while a tracker login asks for input.
+          Loader {
+            id: loginRowLoader
+            width: parent.width
+            active: view.loginEditing
+
+            sourceComponent: Row {
+              id: loginRow
+              readonly property alias field: loginField
+              width: trackerRows.width
+              topPadding: view.theme.px(8)
+              leftPadding: view.theme.px(10)
+              rightPadding: view.theme.px(10)
+              spacing: view.theme.px(8)
+              Component.onCompleted: {
+                view.reveal(loginRow)
+                Qt.callLater(loginField.forceActiveFocus)
+              }
+
+              Text {
+                id: loginPrompt
+                textFormat: Text.PlainText
+                anchors.verticalCenter: parent.verticalCenter
+                text: view.loginEditing ? view.trackers.login.name + " " + Trackers.prompt(view.trackers.login) : ""
+                color: view.theme.textSecondary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+              }
+
+              Field {
+                id: loginFrame
+                width: Math.max(view.theme.px(160), parent.width - loginPrompt.width - loginSave.width - loginCancel.width - view.theme.px(44))
+                theme: view.theme
+                input: loginField
+                tipLayer: view.tipLayer || view
+                onCleared: {
+                  loginField.text = ""
+                  loginField.forceActiveFocus()
+                }
+
+                TextInput {
+                  id: loginField
+                  objectName: "loginField"
+                  anchors.fill: parent
+                  verticalAlignment: TextInput.AlignVCenter
+                  clip: true
+                  echoMode: view.loginStep === "password" ? TextInput.Password : TextInput.Normal
+                  color: view.theme.textPrimary
+                  selectionColor: view.theme.accentWash
+                  selectedTextColor: view.theme.textPrimary
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.px(13)
+                  // Ctrl+C with nothing selected here copies the note's selection.
+                  Keys.onPressed: function(event) {
+                    var note = content.loginNote
+                    if (event.matches(StandardKey.Copy) && !loginField.selectedText && note && note.selectedText) {
+                      note.copy()
+                      event.accepted = true
+                      return
+                    }
+                    view.key(event)
+                  }
+                }
+              }
+
+              Button {
+                id: loginSave
+                theme: view.theme
+                height: view.theme.px(34)
+                variant: "primary"
+                text: "Save"
+                tipLayer: view.tipLayer || view
+                onClicked: view.commitLogin(true)
+              }
+
+              Button {
+                id: loginCancel
+                theme: view.theme
+                height: view.theme.px(34)
+                text: "Cancel"
+                tipLayer: view.tipLayer || view
+                onClicked: view.commitLogin(false)
+              }
+            }
           }
 
-          Button {
-            id: loginCancel
-            theme: view.theme
-            height: view.theme.px(34)
-            text: "Cancel"
-            tipLayer: view.tipLayer || view
-            onClicked: view.commitLogin(false)
-          }
-        }
+          // Selectable login link/error note: built only when non-empty.
+          Loader {
+            id: loginNoteLoader
+            width: parent.width
+            active: view.loginNoteText !== ""
 
-        // Selectable, so the login link can be copied when no browser opens.
-        // A click here never takes focus from the field, so Enter and
-        // Ctrl+V stay in the field.
-        Item {
-          id: loginNoteRow
-          width: parent.width
-          height: loginNote.visible ? Math.max(loginNote.implicitHeight, copyNoteBtn.height) + view.theme.px(8) : 0
-          visible: loginNote.text !== ""
+            sourceComponent: Item {
+              id: loginNoteRow
+              readonly property alias note: loginNote
+              width: trackerRows.width
+              height: Math.max(loginNote.implicitHeight, copyNoteBtn.height) + view.theme.px(8)
+              Component.onCompleted: if (view.trackers.login || view.trackers.error) Qt.callLater(view.reveal, loginNoteRow)
 
-          TextEdit {
-            id: loginNote
-            objectName: "loginNote"
-            textFormat: TextEdit.PlainText
-            anchors.left: parent.left
-            anchors.right: copyNoteBtn.left
-            anchors.leftMargin: view.theme.px(10)
-            anchors.rightMargin: view.theme.px(8)
-            anchors.top: parent.top
-            anchors.topMargin: view.theme.px(4)
-            visible: text !== ""
-            activeFocusOnPress: false
-            onTextChanged: if (text && (view.trackers.login || view.trackers.error)) Qt.callLater(view.reveal, loginNoteRow)
-            readOnly: true
-            selectByMouse: true
-            wrapMode: TextEdit.WrapAnywhere
-            text: view.trackers.state !== "ok" && view.trackers.state !== "loading" ? (Model.problem(view.trackers, view.configPath) || { title: "" }).title : Trackers.note(view.trackers)
-            color: view.trackers.error || (view.trackers.login && view.trackers.login.error) ? view.theme.urgent : view.theme.textSecondary
-            selectionColor: view.theme.accentWash
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.px(12)
-          }
+              TextEdit {
+                id: loginNote
+                objectName: "loginNote"
+                textFormat: TextEdit.PlainText
+                anchors.left: parent.left
+                anchors.right: copyNoteBtn.left
+                anchors.leftMargin: view.theme.px(10)
+                anchors.rightMargin: view.theme.px(8)
+                anchors.top: parent.top
+                anchors.topMargin: view.theme.px(4)
+                activeFocusOnPress: false
+                onTextChanged: if (text && (view.trackers.login || view.trackers.error)) Qt.callLater(view.reveal, loginNoteRow)
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                text: view.loginNoteText
+                color: view.trackers.error || (view.trackers.login && view.trackers.login.error) ? view.theme.urgent : view.theme.textSecondary
+                selectionColor: view.theme.accentWash
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(12)
+              }
 
-          IconButton {
-            id: copyNoteBtn
-            anchors.right: parent.right
-            anchors.rightMargin: view.theme.px(10)
-            anchors.top: parent.top
-            anchors.topMargin: view.theme.px(2)
-            width: view.theme.px(28)
-            height: width
-            theme: view.theme
-            icon: "link"
-            tip: "Copy"
-            tipLayer: view.tipLayer || view
-            onClicked: view.copyLoginNote()
+              IconButton {
+                id: copyNoteBtn
+                anchors.right: parent.right
+                anchors.rightMargin: view.theme.px(10)
+                anchors.top: parent.top
+                anchors.topMargin: view.theme.px(2)
+                width: view.theme.px(28)
+                height: width
+                theme: view.theme
+                icon: "link"
+                tip: "Copy"
+                tipLayer: view.tipLayer || view
+                onClicked: view.copyLoginNote()
+              }
+            }
           }
         }
       }

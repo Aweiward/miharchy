@@ -58,12 +58,23 @@ Scope {
     interval: Application.styleHints.mouseDoubleClickInterval
   }
 
+  Timer {
+    id: paletteGuard
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
   function answerTrackAsk(id) {
     if (!trackAsk || paletteOpen || contextMenu.open) return
     if (!Menus.takes(trackAskPresses, id, undefined, true)) return
-    const event = Commands.press(id, "track-ask")
-    if (event) handleKey(event)
-    else run(id)
+    libraryView.keyed(id)
+    updatesView.paneNote = ""
+    historyView.paneNote = ""
+    updatesView.armed = false
+    downloadsView.armed = false
+    historyView.armed = ""
+    categoriesView.armed = -1
+    settingsView.armedAction = -1
+    run(id)
   }
   // The top overlay's scope, editing prefix and hint (Overlays.js).
   // A view's commands are listed once, over the whole table (about 1 ms): as the view shows, not on its first key.
@@ -1384,13 +1395,6 @@ Scope {
             }
           }
 
-          // The tracker question takes the pane's clicks, as it takes its keys.
-          MouseArea {
-            anchors.fill: parent
-            visible: root.trackAsk !== null
-            acceptedButtons: Qt.AllButtons
-          }
-
           Text {
             textFormat: Text.PlainText
             anchors.centerIn: parent
@@ -1526,13 +1530,6 @@ Scope {
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
           onChaptersChanged: root.reloadDetails()
-        }
-
-        // The tracker question takes the page's and the panel's clicks, as it takes their keys.
-        MouseArea {
-          anchors.fill: parent
-          visible: root.trackAsk !== null && (mangaDetail.open || trackPanel.open)
-          acceptedButtons: Qt.AllButtons
         }
 
         MigrateView {
@@ -1850,6 +1847,17 @@ Scope {
         theme: theme
         tipLayer: keyRoot
         onKey: function(event) { event.accepted = root.handleKey(event) }
+        onPointerClosed: paletteGuard.restart()
+      }
+
+      // Keeps the second press of a double click that closed the palette from
+      // landing on the view beneath it.
+      MouseArea {
+        anchors.fill: parent
+        visible: paletteGuard.running && !root.paletteOpen
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(wheel) { wheel.accepted = true }
       }
     }
   }

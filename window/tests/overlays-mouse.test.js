@@ -37,6 +37,46 @@ test("overlay hint bars drop a double click's second press", () => {
   }
 });
 
+test("answerTrackAsk runs trackAsk.yes and trackAsk.no directly, not via handleKey", () => {
+  const main = fs.readFileSync(path.join(__dirname, "..", "Main.qml"), "utf8");
+  const fn = main.slice(main.indexOf("function answerTrackAsk(")).split("\n  }\n")[0];
+  assert.match(fn, /\brun\(id\)/, "calls run(id) directly");
+  assert.doesNotMatch(fn, /handleKey|Commands\.press/, "does not route through handleKey");
+  assert.match(fn, /!trackAsk \|\| paletteOpen \|\| contextMenu\.open/, "checks guards");
+  assert.match(fn, /Menus\.takes\(trackAskPresses/, "uses Menus.takes");
+  assert.match(fn, /libraryView\.keyed\(id\)[\s\S]*?\brun\(id\)/, "clears Library armed remove and notes before running");
+});
+
+test("clicking Yes on the tracker snackbar disarms an armed Library remove", () => {
+  const load = require("./load");
+  const Library = load("Library.js");
+  let state = Library.reduce(Library.initial(), { type: "arm", kind: "remove", ready: true });
+  assert.equal(state.armed, "remove", "Library remove is armed");
+  // Main.qml's answerTrackAsk calls libraryView.keyed("trackAsk.yes") before run("trackAsk.yes").
+  state = Library.reduce(state, { type: "key", id: "trackAsk.yes" });
+  assert.equal(state.armed, "", "answering trackAsk.yes disarms Library remove");
+});
+
+test("Main blocks clicks for one double-click interval after a pointer closes the palette", () => {
+  const main = fs.readFileSync(path.join(__dirname, "..", "Main.qml"), "utf8");
+  const pal = main.slice(main.indexOf("CommandPalette {\n")).split("\n    }\n  }\n")[0];
+  assert.match(pal, /onPointerClosed:\s*paletteGuard\.restart\(\)/, "starts paletteGuard on pointer close");
+  assert.match(pal, /visible:\s*paletteGuard\.running && !root\.paletteOpen/, "blocks clicks while paletteGuard runs");
+  assert.match(main, /id:\s*paletteGuard[\s\S]*?mouseDoubleClickInterval/, "uses mouseDoubleClickInterval");
+});
+
+test("review leftovers removed: GlobalSearchView legacy line, redundant trackAsk blockers, ContextMenu ternary", () => {
+  const gs = fs.readFileSync(path.join(__dirname, "..", "GlobalSearchView.qml"), "utf8");
+  assert.doesNotMatch(gs, /id:\s*line\b|alias searchField/, "GlobalSearchView has no legacy Migrate search line");
+  const mig = fs.readFileSync(path.join(__dirname, "..", "MigrateView.qml"), "utf8");
+  assert.doesNotMatch(mig, /lineOffset/, "MigrateView has no lineOffset clip hack");
+  const main = fs.readFileSync(path.join(__dirname, "..", "Main.qml"), "utf8");
+  const blockers = main.match(/visible:\s*root\.trackAsk !== null/g) || [];
+  assert.equal(blockers.length, 1, "Main has only the one full-window trackAsk click blocker");
+  const cm = fs.readFileSync(path.join(__dirname, "..", "ContextMenu.qml"), "utf8");
+  assert.doesNotMatch(cm, /glyph\.visible \? 10 : 10/, "ContextMenu has no tautological ternary");
+});
+
 test("stage 9 screens and overlays mouse, guards, and confirms", { skip: !fs.existsSync(runner) && "no qmltestrunner" }, () => {
   // SetupView uses StdioCollector.waitForEnd, which the shared stub omits; copy qml-stubs into a temp dir with it.
   const stubs = fs.mkdtempSync(path.join(os.tmpdir(), "miharchy-stubs-"));

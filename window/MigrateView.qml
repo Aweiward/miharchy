@@ -426,10 +426,7 @@ Rectangle {
     if (!live || editing) return
     const same = Menus.takes(presses, "row", rowKey)
     move()
-    if (twice && same) {
-      if (!Menus.takes(presses, "migrate.open", rowKey, true)) return
-      key(Commands.enter())
-    }
+    if (twice && same) key(Commands.enter())
   }
 
   function press(id, rowIndex, once) {
@@ -642,6 +639,13 @@ Rectangle {
             command: "migrate.search"
             tipLayer: view.tipLayer || view
             onOpened: view.press("migrate.search")
+            onEmptied: {
+              view.press("migrate.search")
+              if (view.editing) {
+                searchEntry.field.text = ""
+                searchEntry.field.forceActiveFocus()
+              }
+            }
             onSent: function(event) { view.key(event) }
           }
 
@@ -659,33 +663,22 @@ Rectangle {
         }
       }
 
-      // Clipped container hides GlobalSearchView's legacy search line; MigrateView owns the search Entry above.
-      Item {
-        id: searchHost
+      GlobalSearchView {
+        id: globalView
         anchors.top: head.bottom
-        anchors.topMargin: view.theme.px(8)
+        anchors.topMargin: view.theme.px(12)
         anchors.bottom: foot.top
         anchors.left: parent.left
         anchors.right: parent.right
         visible: view.step === "search"
-        clip: true
-
-        GlobalSearchView {
-          id: globalView
-          readonly property real lineOffset: view.theme.px(24) + view.theme.fontSize * 1.6
-          x: 0
-          y: -lineOffset
-          width: parent.width
-          height: parent.height + lineOffset
-          theme: view.theme
-          config: view.config
-          search: view.search
-          cursor: view.searchCursor
-          editing: view.editing
-          configPath: view.configPath
-          onKey: function(event) { view.key(event) }
-          onPicked: function(row, col, twice) { view.point(function() { view.searchCursor = { row: row, col: Math.max(0, col) } }, twice, row + ":" + col) }
-        }
+        theme: view.theme
+        config: view.config
+        search: view.search
+        cursor: view.searchCursor
+        editing: view.editing
+        configPath: view.configPath
+        onKey: function(event) { view.key(event) }
+        onPicked: function(row, col, twice) { view.point(function() { view.searchCursor = { row: row, col: Math.max(0, col) } }, twice, row + ":" + col) }
       }
 
       ListView {
@@ -1015,6 +1008,32 @@ Rectangle {
               tipLayer: view.tipLayer || view
               onKey: view.press("migrate.tracks")
               onRun: view.press("migrate.tracks")
+            }
+          }
+
+          Column {
+            visible: view.step === "confirm"
+            width: parent.width
+            spacing: view.theme.px(2)
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              wrapMode: Text.Wrap
+              text: "Migrate: the old manga leaves the library."
+              color: view.theme.textSecondary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(12)
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              wrapMode: Text.Wrap
+              text: "Copy: the old manga stays in the library."
+              color: view.theme.textSecondary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(12)
             }
           }
 

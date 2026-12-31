@@ -91,10 +91,7 @@ Item {
     if (!live || editing || confirming) return
     const same = Menus.takes(presses, "row", index)
     cursor = index
-    if (twice && same) {
-      if (!Menus.takes(presses, "setup.activate", index, true)) return
-      key(Commands.enter())
-    }
+    if (twice && same) key(Commands.enter())
   }
 
   function activateStep(index) {

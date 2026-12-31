@@ -20,6 +20,9 @@ Rectangle {
   property var presses: Menus.presses()
 
   signal key(var event)
+  // A pointer click closed the palette; the window blocks clicks for one
+  // double-click interval so a second press cannot land on the view behind it.
+  signal pointerClosed()
 
   function open() {
     seen = true
@@ -38,6 +41,7 @@ Rectangle {
     if (!visible || !Menus.takes(presses, "palette.run", index, true)) return
     cursor = index
     key(Commands.enter())
+    pointerClosed()
   }
 
   color: theme.scrim
@@ -63,7 +67,10 @@ Rectangle {
     hoverEnabled: true
     onWheel: function(wheel) { wheel.accepted = true }
     onClicked: function(mouse) {
-      if (mouse.button === Qt.LeftButton) pal.key(Commands.escape())
+      if (mouse.button === Qt.LeftButton) {
+        pal.key(Commands.escape())
+        pal.pointerClosed()
+      }
     }
   }
 
@@ -101,7 +108,10 @@ Rectangle {
         theme: pal.theme
         title: "Commands"
         tipLayer: pal.tipLayer || pal
-        onClosed: pal.key(Commands.escape())
+        onClosed: {
+          pal.key(Commands.escape())
+          pal.pointerClosed()
+        }
 
         Field {
           id: searchFrame

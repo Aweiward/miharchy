@@ -160,7 +160,7 @@ Item {
               Text {
                 textFormat: Text.PlainText
                 anchors.left: glyph.visible ? glyph.right : parent.left
-                anchors.leftMargin: menu.theme.px(glyph.visible ? 10 : 10)
+                anchors.leftMargin: menu.theme.px(10)
                 anchors.right: keyCap.visible ? keyCap.left : parent.right
                 anchors.rightMargin: menu.theme.px(8)
                 anchors.verticalCenter: parent.verticalCenter
