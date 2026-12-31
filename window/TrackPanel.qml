@@ -46,6 +46,16 @@ Item {
   visible: open
   height: frame.item ? (frame.item as Item).height : 0
 
+  // A field and a list are at the top; back from them the tracker's card shows
+  // again, and so does the one j or k went to.
+  readonly property bool stepped: editing || picking
+  readonly property int cursor: open ? panel.cursor : 0
+  onSteppedChanged: Qt.callLater(reveal)
+  onCursorChanged: Qt.callLater(reveal)
+  function reveal() {
+    if (frame.item) (frame.item as Frame).reveal()
+  }
+
   onActiveChanged: if (!active) close()
   onConfigChanged: close()
 
@@ -170,13 +180,21 @@ Item {
     onRun: function(id) { view.command(id) }
   }
 
+  component Frame: Panel {
+    function reveal() {}
+  }
+
   // Made while it shows, so start-up builds none of it.
   Loader {
     id: frame
     width: parent.width
     active: view.open
-    sourceComponent: Panel {
+    sourceComponent: Frame {
       id: card
+      function reveal() {
+        const at = view.stepped ? null : cards.itemAt(view.cursor)
+        scroll.contentY = at ? Math.max(0, Math.min(at.y, Math.max(scroll.contentY, at.y + at.height - scroll.height))) : 0
+      }
       theme: view.theme
       title: view.picking ? ({ results: "Pick the manga", status: "Reading status", score: "Score" })[view.panel.pick.kind] : "Tracking"
       // A field's or a list's close button steps back first, as Esc does.
@@ -191,7 +209,7 @@ Item {
       Flickable {
         id: scroll
         width: parent.width
-        height: Math.min(contentHeight, view.parent.height - card.theme.px(48 + 48 + 16))
+        height: Math.min(contentHeight, view.parent.height - card.theme.px(48 + 48 + 16) - standing.height)
         contentHeight: body.height
         interactive: contentHeight > height
         boundsBehavior: Flickable.StopAtBounds
@@ -279,6 +297,7 @@ Item {
           }
 
           Repeater {
+            id: cards
             model: view.open && !view.picking ? view.panel.rows : []
 
             Rectangle {
@@ -448,18 +467,24 @@ Item {
             onKey: function(event) { view.key(event) }
             onRun: function(id) { view.command(id) }
           }
-
-          Text {
-            textFormat: Text.PlainText
-            width: parent.width
-            wrapMode: Text.Wrap
-            visible: text !== ""
-            text: !view.open ? "" : view.panel.busy ? "Saving" : view.panel.refreshing ? "Refreshing from the trackers" : view.panel.error || view.note
-            color: view.open && (view.panel.busy || view.panel.refreshing || !view.panel.error) ? view.theme.textSecondary : view.theme.urgent
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.px(12)
-          }
         }
+      }
+
+      // Under what scrolls, so it shows from any card and beside a field.
+      Text {
+        id: standing
+        textFormat: Text.PlainText
+        anchors.top: scroll.bottom
+        width: parent.width
+        // The panel counts the height of a hidden one too.
+        height: text !== "" ? implicitHeight : 0
+        topPadding: card.theme.px(10)
+        wrapMode: Text.Wrap
+        visible: text !== ""
+        text: !view.open ? "" : view.panel.busy ? "Saving" : view.panel.refreshing ? "Refreshing from the trackers" : view.panel.error || view.note
+        color: view.open && (view.panel.busy || view.panel.refreshing || !view.panel.error) ? view.theme.textSecondary : view.theme.urgent
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.px(12)
       }
     }
   }

@@ -34,6 +34,24 @@ Item {
     onMenuRequested: win.menus.push("chapter")
   }
 
+  Theme { id: bigTheme; userShell: ({ "font.base-size": "16" }) }
+
+  // The tracking panel, on trackers made here; it asks core nothing.
+  TrackPanel {
+    id: tracking
+    anchors.top: parent.top
+    anchors.right: parent.right
+    width: 520
+    theme: Theme {}
+    keyScope: picking ? "manga-track-pick" : "manga-track"
+    onKey: function(event) {
+      const id = Commands.dispatch({ palette: false, view: tracking.keyScope, editing: tracking.editing ? "track" : "", confirming: false }, Commands.keyEvent(event.key, event.text, event.modifiers))
+      if (id === null) return
+      win.ran.push(id)
+      tracking.run(id)
+    }
+  }
+
   TestCase {
     name: "MangaMouse"
     when: windowShown
@@ -72,7 +90,9 @@ Item {
       win.width = 1200
       win.height = 800
       detail.pane = false
+      detail.focused = false
       detail.close()
+      tracking.close()
       detail.openManga(1, false)
       tryVerify(function() { return detail.detail && detail.detail.state === "ok" && detail.shown.length === 10 }, 5000)
       mouseMove(win, 1, 1)
@@ -218,6 +238,182 @@ Item {
       for (let i = 0; i < 4; i++) detail.run("manga.down")
       wait(200)
       verify(row(4).y + row(4).height - list.contentY <= list.height + 0.5)
+    }
+
+    function test_another_manga_ends_what_was_open_data() {
+      return ["notes", "setCover", "interval", "categories", "options", "downloads"].map(function(id) { return { tag: id } })
+    }
+    function test_another_manga_ends_what_was_open(data) {
+      detail.run("manga." + data.tag)
+      verify(detail.panel !== "")
+      detail.openManga(2, false)
+      compare(detail.panel, "")
+      verify(!detail.editing)
+    }
+
+    function test_notes_never_land_on_another_manga() {
+      detail.pane = true
+      detail.focused = true
+      win.width = 320
+      wait(50)
+      press("manga.notes")
+      keyClick("x")
+      detail.openManga(2, false)
+      tryVerify(function() { return detail.detail.state === "ok" }, 5000)
+      log()
+      const save = find(detail, function(i) { return i.text === "Save" && i.tipText !== undefined })
+      if (save) mouseClick(save)
+      wait(200)
+      compare(log(), [])
+    }
+
+    function test_the_pane_ends_its_edit_with_its_keys() {
+      detail.pane = true
+      detail.focused = true
+      detail.run("manga.notes")
+      detail.focused = false
+      verify(!detail.editing)
+    }
+
+    function test_a_right_click_stays_out_from_under_a_panel() {
+      detail.run("manga.downloads")
+      detail.downloadsCursor = 5
+      detail.run("manga.downloadsChoose")
+      verify(detail.counting)
+      mouseClick(row(2), 60, 10, Qt.RightButton)
+      compare(win.menus, [])
+      compare(detail.cursor, 0)
+      verify(detail.counting)
+    }
+
+    function test_related_ends_the_selection() {
+      win.height = 1400
+      detail.related = { mangaId: 1, state: "ok", items: [{ id: 5, title: "R1", cover: "" }, { id: 6, title: "R2", cover: "" }] }
+      wait(50)
+      const cover = find(detail, function(i) { return i.modelData && i.modelData.id === 6 })
+      detail.run("manga.select")
+      mouseClick(cover)
+      compare(detail.ownScope, "manga-related")
+      detail.run("manga.relatedClose")
+      settle()
+      detail.run("manga.select")
+      detail.run("manga.related")
+      compare(detail.ownScope, "manga-related")
+      detail.run("manga.relatedClose")
+      settle()
+      detail.run("manga.select")
+      win.ran = []
+      mouseDoubleClickSequence(cover)
+      compare(win.ran, ["manga.relatedOpen"])
+    }
+
+    function test_the_selected_count() {
+      const bar = find(detail, function(i) { return i.counts !== undefined && i.doomed !== undefined })
+      detail.run("manga.select")
+      detail.run("manga.down")
+      compare(bar.selected, 2)
+      detail.run("manga.invert")
+      compare(bar.selected, 8)
+      detail.run("manga.selectAll")
+      detail.run("manga.down")
+      compare(bar.selected, 10)
+    }
+
+    function inside(item, box) {
+      const at = item.mapToItem(box, 0, 0)
+      return at.x >= -0.5 && at.x + item.width <= box.width + 0.5
+    }
+    function test_the_bar_holds_its_labels_data() {
+      return [{ tag: "880", width: 880 }, { tag: "896", width: 896 }, { tag: "1100", width: 1100 }]
+    }
+    function test_the_bar_holds_its_labels(data) {
+      const strip = createTemporaryObject(Qt.createComponent(Qt.resolvedUrl("@WINDOW@/ChapterBar.qml")), win, { theme: detail.theme, width: data.width, height: 52, selecting: true, selected: 1234 })
+      wait(30)
+      const label = find(strip, function(i) { return /^1234/.test(i.text || "") })
+      const first = control("manga.markRead", strip)
+      verify(label.mapToItem(strip, label.width, 0).x <= first.mapToItem(strip, 0, 0).x, "the count ends before Read")
+      verify(label.width >= label.implicitWidth, "the count shows whole")
+      verify(first.text !== "")
+    }
+
+    function test_a_large_font_keeps_the_pane_confirm_inside() {
+      const strip = createTemporaryObject(Qt.createComponent(Qt.resolvedUrl("@WINDOW@/ChapterBar.qml")), win, { theme: bigTheme, width: 296, height: 58, narrow: true, armed: "remove" })
+      wait(30)
+      const first = find(strip, function(i) { return i.command === "manga.library" })
+      verify(inside(first, strip), "Remove starts at " + first.mapToItem(strip, 0, 0).x)
+    }
+
+    function test_a_long_chapter_name_stays_in_its_button() {
+      const long = "Resume The Extraordinarily Long Interlude Between Two Volumes Which Has No Number At All"
+      const button = createTemporaryObject(Qt.createComponent(Qt.resolvedUrl("@WINDOW@/Button.qml")), win, { theme: detail.theme, width: 160, height: 36, icon: "play", text: long })
+      wait(30)
+      verify(inside(find(button, function(i) { return i.text === long }), button))
+    }
+
+    function test_no_chapters_still_counts() {
+      detail.detail = Object.assign({}, detail.detail, { chapters: [] })
+      compare(detail.counts, "0 chapters")
+    }
+
+    function test_the_backdrop_goes_with_its_manga() {
+      detail.detail = Object.assign({}, detail.detail, { manga: Object.assign({}, detail.manga, { cover: "@WINDOW@/../icons/miharchy.svg" }) })
+      const backdrop = find(detail, function(i) { return i.sourceSize !== undefined && i.sourceSize.width === 32 })
+      tryVerify(function() { return String(backdrop.source) !== "" })
+      detail.openManga(2, false)
+      compare(String(backdrop.source), "")
+    }
+
+    function track(count) {
+      const tracker = { loggedIn: true, enhanced: false, dates: true, privacy: true, statuses: [{ name: "Reading", value: 1 }], scores: ["1"] }
+      const rows = []
+      for (let i = 0; i < count; i++) rows.push({ tracker: Object.assign({ id: i + 1, name: "T" + i }, tracker), record: { id: i + 1, title: "M1", status: 1, read: 3, total: 9, score: "0", start: 0, finish: 0, private: false } })
+      tracking.active = true
+      tracking.panel = { mangaId: 1, title: "M1", sourceId: "1", state: "ok", mode: "list", pick: null, busy: false, refreshing: false, error: "", cursor: 0, rows: rows }
+      wait(50)
+    }
+
+    function test_a_tracking_fields_close_steps_back_once() {
+      track(1)
+      mouseClick(control("track.chapters", tracking))
+      verify(tracking.editing)
+      wait(30)
+      // With nothing to say the status leaves no blank band.
+      const scroll = find(tracking, function(i) { return i.contentY !== undefined && i.boundsBehavior !== undefined })
+      compare(tracking.panel.error, "")
+      fuzzyCompare(tracking.height - scroll.mapToItem(tracking, 0, scroll.height).y, detail.theme.px(16), 2)
+      mouseClick(find(tracking, function(i) { return i.icon === "close" }))
+      compare(win.ran, ["track.chapters", "track.cancel"])
+      verify(tracking.open && !tracking.editing)
+      settle()
+      mouseClick(find(tracking, function(i) { return i.icon === "close" }))
+      verify(!tracking.open)
+    }
+
+    function test_a_tracking_field_shows_from_the_last_card() {
+      win.height = 420
+      track(4)
+      const scroll = find(tracking, function(i) { return i.contentY !== undefined && i.contentHeight > i.height })
+      scroll.contentY = scroll.contentHeight - scroll.height
+      wait(30)
+      const last = find(tracking, function(i) { return i.modelData && i.modelData.tracker && i.modelData.tracker.name === "T3" })
+      mouseClick(control("track.chapters", last))
+      wait(50)
+      compare(tracking.panel.cursor, 3)
+      const field = find(tracking, function(i) { return i.cursorPosition !== undefined })
+      const y = field.mapToItem(scroll, 0, 0).y
+      verify(y >= 0 && y + field.height <= scroll.height, "the field is at " + y)
+      // What is wrong with the text shows with the field.
+      field.text = "x"
+      mouseClick(find(tracking, function(i) { return i.text === "Save" && i.tipText !== undefined }))
+      wait(50)
+      const wrong = find(tracking, function(i) { return i.text === tracking.panel.error && i.width > 0 })
+      verify(tracking.panel.error !== "")
+      const at = wrong.mapToItem(win, 0, 0).y
+      verify(at >= scroll.mapToItem(win, 0, scroll.height).y && at + wrong.height <= win.height, "the error is at " + at)
+      mouseClick(find(tracking, function(i) { return i.text === "Cancel" && i.tipText !== undefined }))
+      wait(50)
+      const card = find(tracking, function(i) { return i.modelData && i.modelData.tracker && i.modelData.tracker.name === "T3" })
+      verify(card.mapToItem(scroll, 0, card.height).y <= scroll.height + 0.5, "the card shows again")
     }
   }
 }

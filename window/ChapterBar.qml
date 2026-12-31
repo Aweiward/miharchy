@@ -132,17 +132,23 @@ Item {
       textFormat: Text.PlainText
       anchors.left: parent.left
       anchors.leftMargin: bar.theme.px(10)
-      anchors.right: bar.armed !== "" ? confirm.left : undefined
+      anchors.right: bar.armed !== "" ? confirm.left : tools.left
       anchors.rightMargin: bar.theme.px(8)
       anchors.verticalCenter: parent.verticalCenter
       elide: Text.ElideRight
       text: bar.armed === "remove" ? (bar.width < bar.theme.px(400) ? "" : bar.narrow ? "Remove?" : "Remove from the library?")
         : bar.armed ? (bar.narrow ? "Delete?" : "Delete " + (bar.doomed === 1 ? "the download?" : bar.doomed + " downloads?"))
-        : bar.selected + (bar.narrow ? "" : " selected")
+        : bar.selected + (words.advanceWidth + tools.width + bar.theme.px(26) > bar.width ? "" : " selected")
       color: bar.theme.textPrimary
       font.family: bar.theme.fontFamily
       font.pixelSize: bar.theme.px(13)
       font.weight: Font.DemiBold
+
+      TextMetrics {
+        id: words
+        font: label.font
+        text: bar.selected + " selected"
+      }
     }
 
     Row {
@@ -180,8 +186,13 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       spacing: bar.theme.px(6)
       visible: bar.armed !== ""
+      // A large font leaves the pane too little for the three: each gives its share.
+      readonly property real whole: remove.implicitWidth + keep.implicitWidth + (also.visible ? also.implicitWidth + spacing : 0) + spacing
+      readonly property real squeeze: Math.min(1, (bar.width - bar.theme.px(8)) / whole)
 
       Act {
+        id: remove
+        width: implicitWidth * confirm.squeeze
         variant: "danger"
         holdOff: settle.running
         icon: bar.narrow ? "" : "trash"
@@ -191,6 +202,8 @@ Item {
       }
 
       Act {
+        id: also
+        width: implicitWidth * confirm.squeeze
         visible: bar.armed === "remove" && bar.offered
         variant: "danger"
         holdOff: settle.running
@@ -201,6 +214,8 @@ Item {
       }
 
       Act {
+        id: keep
+        width: implicitWidth * confirm.squeeze
         holdOff: settle.running
         text: "Keep"
         command: "manga.disarm"

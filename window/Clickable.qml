@@ -58,12 +58,14 @@ Item {
   readonly property string tipKey: disabled || !tipShown ? "" : Menus.keyOf(command)
   property bool tipShown: false
 
+  // The command as it was at the click: what clicked() does can change it.
   function activate() {
+    const id = command
     clicked()
-    if (command === "") return
-    var event = Commands.press(command, scope)
+    if (id === "") return
+    const event = Commands.press(id, scope)
     if (event) key(event)
-    else run(command)
+    else run(id)
   }
 
   opacity: disabled ? 0.4 : 1

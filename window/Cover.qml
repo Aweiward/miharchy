@@ -33,12 +33,17 @@ Rectangle {
   property color cursorColor: theme.accent
   // What a card lies on, which its corners take.
   property color matte: theme.canvas
+  // Round corners from a mask (cover.frag), for a cover on more than one color. One
+  // cover, never a grid: each mask is a draw of its own.
+  property bool masked: false
+  readonly property bool cut: card && masked && GraphicsInfo.api !== GraphicsInfo.Software
   // The width the image decodes at, when it is not the cover's own.
   property real decodeWidth: 0
-  readonly property int corner: card ? theme.px(8) : 0
+  property int corner: card ? theme.px(8) : 0
   // Half the corner covers what lies outside the round one.
   readonly property int mat: Math.ceil(corner / 2)
 
+  radius: cut ? corner : 0
   color: card ? theme.surface : Qt.alpha(theme.foreground, 0.06)
   border.width: current && !card ? 2 : 0
   border.color: theme.accent
@@ -55,6 +60,22 @@ Rectangle {
     fillMode: Image.PreserveAspectCrop
     asynchronous: true
     sourceSize.width: cover.decodeWidth || width
+    shaded: cover.cut
+  }
+
+  Loader {
+    anchors.fill: parent
+    active: cover.cut
+    sourceComponent: ShaderEffect {
+      property var source: image
+      readonly property size box: Qt.size(width, height)
+      // What of the image the crop shows.
+      readonly property size span: Qt.size(width / Math.max(1, image.paintedWidth), height / Math.max(1, image.paintedHeight))
+      readonly property real radius: cover.corner
+      readonly property real dpr: Screen.devicePixelRatio
+      visible: image.visible && image.status === Image.Ready
+      fragmentShader: "cover.frag.qsb"
+    }
   }
 
   Text {
@@ -98,7 +119,7 @@ Rectangle {
     anchors.fill: parent
     anchors.margins: -cover.mat
     z: 2
-    visible: cover.card
+    visible: cover.card && !cover.cut
     color: "transparent"
     radius: cover.corner + cover.mat
     border.width: cover.mat

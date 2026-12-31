@@ -286,17 +286,21 @@ function choose(prefs, row) {
   return [{ key: "chapterSort", value: row.id }, { key: "chapterSortDirection", value: "asc" }]
 }
 
+// The ids as an object's keys, for a look-up per chapter.
+function idSet(ids) {
+  var set = {}
+  for (var i = 0; ids && i < ids.length; i++) set[ids[i]] = true
+  return set
+}
+
 // The chapters an action takes. picked: null for a v range (anchor -1 is
 // the cursor alone), or the ids of a set A or I made. Only shown chapters
 // are returned, so a filter never lets a hidden one ride along.
-function hasId(ids, id) {
-  if (!ids) return false
-  for (var i = 0; i < ids.length; i++) if (ids[i] === id) return true
-  return false
-}
-
 function marked(shown, cursor, anchor, picked) {
-  if (picked) return shown.filter(function(c) { return hasId(picked, c.id) })
+  if (picked) {
+    var have = idSet(picked)
+    return shown.filter(function(c) { return have[c.id] === true })
+  }
   if (anchor < 0) return shown[cursor] ? [shown[cursor]] : []
   return shown.slice(Math.min(cursor, anchor), Math.max(cursor, anchor) + 1)
 }
@@ -308,8 +312,8 @@ function selectAll(shown) {
 // Invert among the chapters shown. Invert of nothing selects all, as
 // Updates and the Library do.
 function invert(shown, selectedIds) {
-  var have = selectedIds || []
-  return shown.filter(function(c) { return !hasId(have, c.id) }).map(function(c) { return c.id })
+  var have = idSet(selectedIds)
+  return shown.filter(function(c) { return !have[c.id] }).map(function(c) { return c.id })
 }
 
 // Invert the current selection among shown. QML lists that crossed a
@@ -323,7 +327,7 @@ function invertShown(shown, cursor, anchor, picked, selecting) {
 // out. A v range becomes such a set, so its other rows stay.
 function toggleShown(shown, cursor, anchor, picked, id) {
   var have = marked(shown, cursor, anchor, picked).map(function(c) { return c.id })
-  return hasId(have, id) ? have.filter(function(h) { return h !== id }) : have.concat([id])
+  return have.indexOf(id) !== -1 ? have.filter(function(h) { return h !== id }) : have.concat([id])
 }
 
 // Mihon's "mark previous as read": the chapters before the one under the
@@ -416,6 +420,7 @@ if (typeof module !== "undefined") {
     selectAll: selectAll,
     invert: invert,
     invertShown: invertShown,
+    idSet: idSet,
     toggleShown: toggleShown,
     previous: previous,
     nextUnread: nextUnread,

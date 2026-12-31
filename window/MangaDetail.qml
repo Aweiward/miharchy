@@ -193,6 +193,9 @@ Rectangle {
   // A local manga has nothing to download or delete.
   readonly property bool offered: Downloads.offered(manga)
   readonly property bool selecting: anchor >= 0 || picked !== null
+  readonly property var pickedIds: Chapters.idSet(picked)
+  // Under A or I the cursor changes nothing here, so a held j counts no list.
+  readonly property int selectedCount: picked ? Chapters.marked(shown, -1, -1, picked).length : anchor >= 0 ? Math.abs(cursor - anchor) + 1 : 0
   // The chapters as listed; cursor and anchor index it. detail.chapters
   // stays in source order, newest first, for the reader.
   // The chapter choices and the excluded scanlators, as Chapters.js takes them.
@@ -208,7 +211,7 @@ Rectangle {
     const all = detail.chapters
     const count = function(test) { return all.filter(test).length }
     const parts = [all.length + (all.length === 1 ? " chapter" : " chapters"), count(function(c) { return !c.read }) + " unread", count(function(c) { return c.downloaded }) + " downloaded", (all.length - shown.length) + " hidden by the filter"]
-    return parts.filter(function(p) { return p.indexOf("0 ") !== 0 }).join(" · ")
+    return parts.filter(function(p, i) { return i === 0 || p.indexOf("0 ") !== 0 }).join(" · ")
   }
   readonly property string categoryLine: !manga || !manga.inLibrary || !categories.length ? "" : categories.filter(function(c) { return view.manga.categories.indexOf(c.id) !== -1 }).map(function(c) { return c.name }).join(", ") || "Default"
   readonly property string libraryLabel: detail && detail.busy ? "Saving" : manga && manga.inLibrary ? "In library" : "Add to library"
@@ -271,8 +274,12 @@ Rectangle {
     cursor = Math.max(0, Math.min(shown.length - 1, cursor))
   }
 
-  // An armed remove never outlives the look at it.
-  onFocusedChanged: if (!focused) disarm()
+  // An armed remove never outlives the look at it, nor a panel the pane's keys:
+  // without them its field's Enter and Esc would go elsewhere.
+  onFocusedChanged: if (!focused) {
+    disarm()
+    closePanels()
+  }
   onVisibleChanged: if (!visible) disarm()
 
   function disarm() {
@@ -318,7 +325,7 @@ Rectangle {
 
   // fromSource: opened while browsing a source, so it refreshes once.
   function openManga(mangaId, fromSource) {
-    dupes = []
+    closePanels()
     disarm()
     endSelect()
     detail = Browse.detail(mangaId, fromSource)
@@ -338,16 +345,21 @@ Rectangle {
   }
 
   function close() {
-    dupes = []
-    picking = false
-    optionsOpen = false
-    downloadsOpen = false
+    closePanels()
     disarm()
-    endEdit()
     endSelect()
     detailSeq++
     detail = null
     related = Browse.related(0)
+  }
+
+  // Each panel is about one manga, so none stays for the next.
+  function closePanels() {
+    dupes = []
+    picking = false
+    optionsOpen = false
+    downloadsOpen = false
+    endEdit()
   }
 
   function endSelect() {
@@ -360,6 +372,13 @@ Rectangle {
     relatedFocus = false
     cursor = index
     poked()
+  }
+
+  // The Related row takes the keys; a chapter selection would keep them.
+  function focusRelated(index) {
+    endSelect()
+    relatedFocus = true
+    relatedCursor = index
   }
 
   // A click on a row's check box: the first starts the selection as v does,
@@ -892,7 +911,7 @@ Rectangle {
         sendMark(Chapters.previous(shown, cursor, prefs), "read")
         break
       case "manga.related":
-        if (relatedShown) relatedFocus = true
+        if (relatedShown) focusRelated(relatedCursor)
         break
       case "manga.relatedClose":
         relatedFocus = false
@@ -1038,7 +1057,7 @@ Rectangle {
 
         Image {
           anchors.fill: parent
-          source: view.pane || !view.open ? "" : coverItem.fileUrl
+          source: view.pane || !view.manga ? "" : coverItem.fileUrl
           sourceSize.width: 32
           sourceSize.height: 48
           fillMode: Image.PreserveAspectCrop
@@ -1120,6 +1139,8 @@ Rectangle {
             source: view.manga ? view.manga.cover : ""
             title: view.manga ? view.manga.title : ""
             card: true
+            masked: true
+            corner: view.theme.px(view.pane ? 8 : 12)
           }
 
           Column {
@@ -1244,6 +1265,7 @@ Rectangle {
                 variant: "primary"
                 height: view.theme.px(40)
                 visible: view.resume !== ""
+                width: Math.min(implicitWidth, parent.width)
                 icon: "play"
                 text: view.resume
                 tip: "Read the next unread chapter"
@@ -1542,13 +1564,9 @@ Rectangle {
                 MouseArea {
                   anchors.fill: parent
                   cursorShape: Qt.PointingHandCursor
-                  onClicked: {
-                    view.relatedFocus = true
-                    view.relatedCursor = suggestion.index
-                  }
+                  onClicked: view.focusRelated(suggestion.index)
                   onDoubleClicked: {
-                    view.relatedFocus = true
-                    view.relatedCursor = suggestion.index
+                    view.focusRelated(suggestion.index)
                     view.key(Commands.enter())
                   }
                 }
@@ -1594,7 +1612,7 @@ Rectangle {
         narrow: body.narrow
         counts: view.counts
         selecting: view.selecting
-        selected: view.selecting ? view.markedChapters().length : 0
+        selected: view.selectedCount
         armed: view.deleting ? "delete" : view.removing ? "remove" : ""
         doomed: view.deleting ? view.deleting.length : 0
         offered: view.offered
@@ -1629,8 +1647,7 @@ Rectangle {
           readonly property bool inRange: {
             if (!view.selecting) return false
             if (!view.picked) return index >= Math.min(view.cursor, view.anchor) && index <= Math.max(view.cursor, view.anchor)
-            for (let i = 0; i < view.picked.length; i++) if (view.picked[i] === modelData.id) return true
-            return false
+            return view.pickedIds[modelData.id] === true
           }
           width: chapters.width
           theme: view.theme
@@ -1673,8 +1690,8 @@ Rectangle {
         z: 1
         visible: view.panel !== "" || view.removing || view.deleting !== null
         hoverEnabled: true
-        // An armed confirm takes every button, so a right click opens no menu.
-        acceptedButtons: view.removing || view.deleting !== null ? Qt.AllButtons : Qt.LeftButton
+        // Every button, so a right click opens no menu under it.
+        acceptedButtons: Qt.AllButtons
         onClicked: view.disarm()
         onWheel: function(wheel) { wheel.accepted = true }
       }

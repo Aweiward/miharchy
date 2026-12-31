@@ -15,7 +15,6 @@ Rectangle {
   property string date: ""
   property bool read: false
   property bool bookmarked: false
-  property bool downloaded: false
   // Downloads.marker(): "", "downloaded", or how the queue stands.
   property string marker: ""
   // A local manga has nothing to download.

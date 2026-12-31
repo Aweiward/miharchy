@@ -1339,6 +1339,13 @@ Scope {
             }
           }
 
+          // The tracker question takes the pane's clicks, as it takes its keys.
+          MouseArea {
+            anchors.fill: parent
+            visible: root.trackAsk !== null
+            acceptedButtons: Qt.AllButtons
+          }
+
           Text {
             textFormat: Text.PlainText
             anchors.centerIn: parent
@@ -1474,6 +1481,13 @@ Scope {
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
           onChaptersChanged: root.reloadDetails()
+        }
+
+        // The tracker question takes the page's and the panel's clicks, as it takes their keys.
+        MouseArea {
+          anchors.fill: parent
+          visible: root.trackAsk !== null && (mangaDetail.open || trackPanel.open)
+          acceptedButtons: Qt.AllButtons
         }
 
         MigrateView {

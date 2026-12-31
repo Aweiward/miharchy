@@ -26,7 +26,7 @@ test("the manga page's and the pane's clicks run the keys' commands, and keep th
       if (route === "test.log") { reply = { log }; log = []; }
       else if (route === "manga.get" || route === "manga.refresh") reply = { manga: { id: data.id, ...manga } };
       else if (route === "meta.get") reply = { metas: [] };
-      else if (/^(manga\.update|download\.delete|download\.enqueue)$/.test(route)) {
+      else if (/^(meta\.set|manga\.update|download\.delete|download\.enqueue)$/.test(route)) {
         log.push({ route, body: data });
         if (route === "manga.update") reply = { mangas: [{ id: data.ids[0], inLibrary: data.inLibrary !== false, categories: [1, 2] }] };
       }
