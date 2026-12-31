@@ -38,28 +38,74 @@ Item {
   readonly property int cursor: Math.max(0, rows.findIndex(function(r) { return r.key === view.cursorKey }))
   readonly property var problem: Model.problem(ext, configPath)
   readonly property var detailsExtension: details ? Extensions.find(ext, details.pkgName) : null
-  readonly property bool updatable: ext.extensions.some(function(e) { return e.installed && e.hasUpdate })
+  readonly property int updates: ext.extensions.filter(function(e) { return e.installed && e.hasUpdate }).length
+  readonly property bool updatable: updates > 0
+  // How many rows each group has, for its heading.
+  readonly property var counts: {
+    const n = {}
+    rows.forEach(function(r) { n[r.group] = (n[r.group] || 0) + 1 })
+    return n
+  }
+  // What BrowseView's header takes at the top.
+  readonly property real headHeight: theme.px(62)
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
   readonly property string hint: !details ? "j k move   enter install/details   u update   " + (updatable ? "U update all   " : "") + "x remove   a add repo   / filter   l languages   "
     : "j k move   enter settings   " + (detailsExtension && detailsExtension.hasUpdate ? "u update   " : "") + "x uninstall   esc back   "
 
+  // The window sets event.accepted.
   signal key(var event)
   signal editEnded()
   // Enter on a source in the details: BrowseView's settings panel opens.
   signal openSettings(var source)
 
+  readonly property var keys: WidgetPanel.KeyCheck {
+    scope: view.details ? "extension" : "extensions"
+    mine: /^extensions?\./
+    onKey: function(event) { view.key(event) }
+  }
+
+  // A click on a control: its command's key, or the command. rowKey: the row
+  // it is on, where the cursor goes first.
+  function press(id, rowKey) {
+    if (!keys.live()) return
+    if (rowKey) cursorKey = rowKey
+    const event = Commands.press(id, keys.scope)
+    if (event) key(event)
+    else run(id)
+  }
+
+  // Any key but x keeps what x asked to remove, and so does a click elsewhere.
+  function keep() {
+    if (keys.live()) armed = ""
+  }
+
+  // The confirm, or the details, appear under the pointer that asked for them:
+  // the second press of a double click must not act there.
+  onArmedChanged: if (armed !== "") settle.restart()
+  Timer {
+    id: settle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function pointSource(index, twice) {
+    if (!keys.live()) return
+    armed = ""
     details = Extensions.reduceDetails(details, { type: "move", delta: index - details.cursor })
     if (twice) key(Commands.enter())
   }
 
   function point(rowKey, twice) {
-    if (editing) return
+    if (!keys.live()) return
+    armed = ""
     cursorKey = rowKey
     if (twice) key(Commands.enter())
   }
 
-  onActiveChanged: if (active && ext.state === "idle") load()
+  onActiveChanged: {
+    armed = ""
+    if (active && ext.state === "idle") load()
+  }
   onConfigChanged: {
     if (editing) closeField()
     loadSeq++
@@ -97,6 +143,7 @@ Item {
 
   function showDetails(pkgName) {
     details = Extensions.details(pkgName, ext)
+    settle.restart()
   }
 
   function closeDetails() {
@@ -121,6 +168,7 @@ Item {
   }
 
   function openField(kind, text) {
+    const field = kind === "repo" ? repo.field : filter.field
     editing = kind
     editError = ""
     field.text = text
@@ -135,6 +183,7 @@ Item {
   }
 
   function run(id) {
+    if (keys.heard()) return
     var row = rows[cursor] || null
     var wasArmed = armed
     armed = ""
@@ -195,7 +244,7 @@ Item {
         break
       case "extensions.commit":
         if (editing === "repo") {
-          var p = Extensions.parseRepoUrl(field.text)
+          var p = Extensions.parseRepoUrl(repo.field.text)
           if (p.error) {
             editError = p.error
             break
@@ -214,87 +263,170 @@ Item {
     }
   }
 
-  Column {
+  component Act: Button {
+    theme: view.theme
+    height: view.theme.px(32)
+    onRun: function(id) { view.press(id, "") }
+  }
+
+  component Caption: Text {
+    textFormat: Text.PlainText
+    color: view.theme.textMuted
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.px(11)
+    font.weight: Font.DemiBold
+    font.capitalization: Font.AllUppercase
+    font.letterSpacing: 0.6
+  }
+
+  // The two answers to x, in place of a row's or the details' buttons.
+  component Confirm: Row {
+    id: confirm
+    property string id_: ""
+    property bool repo: false
+    spacing: view.theme.px(6)
+
+    Act {
+      variant: "danger"
+      holdOff: settle.running
+      icon: "trash"
+      text: confirm.repo ? "Remove" : "Uninstall"
+      command: confirm.id_
+    }
+
+    Act {
+      holdOff: settle.running
+      text: "Keep"
+      onClicked: view.keep()
+    }
+  }
+
+  Item {
     id: head
     visible: !view.details
-    anchors.top: parent.top
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    spacing: view.theme.fontSize / 2
-
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      visible: view.problem !== null
-      wrapMode: Text.Wrap
-      text: view.problem ? view.problem.title + ". " + view.problem.detail : ""
-      color: view.theme.urgent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
-    }
+    x: view.pad
+    y: view.headHeight + view.theme.px(16)
+    width: parent.width - x * 2
+    height: bar.height + below.height
 
     Item {
+      id: bar
       width: parent.width
-      height: view.theme.fontSize * 1.6
+      height: view.theme.px(34)
 
-      Text {
-        id: prompt
-        textFormat: Text.PlainText
-        anchors.verticalCenter: parent.verticalCenter
-        text: view.editing === "repo" ? "repo url " : "/ "
-        color: view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
+      WidgetPanel.Entry {
+        id: filter
+        theme: view.theme
+        width: Math.max(view.theme.px(120), Math.min(view.theme.px(260), parent.width - every.width - tools.width - view.theme.px(20)))
+        placeholder: "Filter extensions"
+        doneTip: "Keep the filter"
+        command: "extensions.filter"
+        typing: view.editing === "filter"
+        disabled: view.editing === "repo"
+        shown: view.query
+        onOpened: view.press("extensions.filter", "")
+        onSent: function(event) { view.key(event) }
+        // As / and then Esc.
+        onEmptied: {
+          view.press("extensions.filter", "")
+          if (view.editing) view.key(Commands.escape())
+        }
       }
 
-      TextInput {
-        id: field
-        anchors.left: prompt.right
-        anchors.right: scope.left
-        anchors.verticalCenter: parent.verticalCenter
-        visible: view.editing !== ""
-        clip: true
-        color: view.theme.foreground
-        selectionColor: view.theme.selected
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-        onTextChanged: if (view.editing === "filter") view.query = text
-        Keys.onPressed: function(event) { view.key(event) }
+      Connections {
+        target: filter.field
+        function onTextChanged() { if (view.editing === "filter") view.query = filter.field.text }
       }
 
-      Text {
-        textFormat: Text.PlainText
-        anchors.left: prompt.right
+      Chip {
+        id: every
+        theme: view.theme
+        anchors.left: filter.right
+        anchors.leftMargin: view.theme.px(8)
         anchors.verticalCenter: parent.verticalCenter
-        visible: view.editing === ""
-        text: view.query || "filter"
-        color: view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
+        text: "Every language"
+        selected: view.allLanguages
+        tip: view.allLanguages ? "Show English only" : "Show every language"
+        command: "extensions.languages"
+        onRun: function(id) { view.press(id, "") }
       }
 
-      Text {
-        id: scope
-        textFormat: Text.PlainText
+      Row {
+        id: tools
         anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        text: (view.ext.state === "loading" ? "refreshing   " : "") + (view.allLanguages ? "every language" : "English")
-        color: view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+        spacing: view.theme.px(6)
+        readonly property bool compact: view.width < view.theme.px(720)
+
+        Act {
+          height: view.theme.px(34)
+          width: text === "" ? height : implicitWidth
+          icon: "plus"
+          text: tools.compact ? "" : "Add repo"
+          tip: "Add an extension repo by its URL"
+          command: "extensions.addRepo"
+        }
+
+        IconButton {
+          theme: view.theme
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          icon: "reload"
+          tip: "Refresh the extensions"
+          command: "extensions.refresh"
+          onRun: function(id) { view.press(id, "") }
+        }
+
+        Act {
+          visible: view.updatable
+          variant: "primary"
+          height: view.theme.px(34)
+          text: (tools.compact ? "Update " : "Update all ") + view.updates
+          tip: "Update every extension"
+          command: "extensions.updateAll"
+        }
       }
     }
 
-    Text {
-      textFormat: Text.PlainText
+    Column {
+      id: below
+      anchors.top: bar.bottom
       width: parent.width
-      visible: text !== ""
-      wrapMode: Text.Wrap
-      text: view.editError || view.ext.repoError
-      color: view.theme.urgent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
+      topPadding: visibleChildren.length ? view.theme.px(12) : 0
+      spacing: view.theme.px(6)
+
+      WidgetPanel.Entry {
+        id: repo
+        theme: view.theme
+        width: Math.min(parent.width, view.theme.px(560))
+        visible: view.editing === "repo"
+        icon: "link"
+        placeholder: "https://…/index.min.json"
+        doneTip: "Add the repo"
+        typing: view.editing === "repo"
+        onSent: function(event) { view.key(event) }
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        visible: text !== ""
+        wrapMode: Text.Wrap
+        text: view.editError || view.ext.repoError
+        color: view.theme.urgent
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.px(12)
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        visible: text !== ""
+        wrapMode: Text.Wrap
+        text: view.problem ? view.problem.title + ". " + view.problem.detail : view.ext.state === "loading" && view.rows.length ? "Refreshing" : ""
+        color: view.problem ? view.theme.urgent : view.theme.textMuted
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.px(12)
+      }
     }
   }
 
@@ -302,12 +434,10 @@ Item {
     id: list
     visible: !view.details
     anchors.top: head.bottom
+    anchors.topMargin: view.theme.px(4)
     anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: view.theme.fontSize * 2
-    anchors.rightMargin: view.theme.fontSize * 2
-    anchors.topMargin: view.theme.fontSize
+    x: view.pad - view.theme.px(8)
+    width: parent.width - x * 2
     clip: true
     model: view.rows
 
@@ -315,29 +445,32 @@ Item {
       id: entry
       required property var modelData
       required property int index
+      readonly property string group: modelData.group
       readonly property bool current: index === view.cursor
-      readonly property bool firstOfGroup: index === 0 || view.rows[index - 1].group !== modelData.group
-      readonly property string status: view.armed === modelData.key
-        ? (modelData.kind === "repo" ? "x again to remove" : "x again to uninstall")
-        : Extensions.status(view.ext, modelData)
+      readonly property bool firstOfGroup: index === 0 || view.rows[index - 1].group !== group
+      readonly property bool repo: modelData.kind === "repo"
+      readonly property bool asked: view.armed === modelData.key
+      readonly property string status: Extensions.status(view.ext, modelData)
       width: list.width
 
-      Text {
-        textFormat: Text.PlainText
+      Caption {
         visible: entry.firstOfGroup
-        height: entry.index === 0 ? implicitHeight * 1.6 : implicitHeight * 2.6
+        x: view.theme.px(8)
+        height: view.theme.px(entry.index === 0 ? 26 : 38)
         verticalAlignment: Text.AlignBottom
-        bottomPadding: view.theme.fontSize * 0.3
-        text: entry.modelData.group
-        color: view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+        bottomPadding: view.theme.px(6)
+        text: entry.group + " · " + (view.counts[entry.group] || 0)
       }
 
       Rectangle {
         width: parent.width
-        height: view.theme.fontSize * 2.4
-        color: entry.current ? view.theme.selected : "transparent"
+        height: view.theme.px(48)
+        radius: view.theme.px(8)
+        color: over.hovered ? view.theme.surface : "transparent"
+        border.width: entry.current ? 2 : 0
+        border.color: view.editing ? view.theme.cursorIdle : view.theme.accent
+
+        HoverHandler { id: over }
 
         MouseArea {
           anchors.fill: parent
@@ -345,68 +478,105 @@ Item {
           onDoubleClicked: view.point(entry.modelData.key, true)
         }
 
-        ServerImage {
+        WidgetPanel.SourceTile {
           id: icon
-          x: view.theme.fontSize * 0.5
+          x: view.theme.px(8)
           anchors.verticalCenter: parent.verticalCenter
-          width: entry.modelData.kind === "repo" ? 0 : view.theme.fontSize * 1.7
-          height: width
+          theme: view.theme
           config: view.config
+          visible: !entry.repo
+          width: entry.repo ? 0 : view.theme.px(28)
           url: entry.modelData.icon
-          sourceSize.width: width
-          asynchronous: true
+          name: entry.modelData.title
         }
 
         Text {
           id: name
           textFormat: Text.PlainText
           anchors.left: icon.right
-          anchors.leftMargin: view.theme.fontSize * 0.75
-          anchors.verticalCenter: parent.verticalCenter
+          anchors.leftMargin: view.theme.px(entry.repo ? 0 : 12)
+          y: view.theme.px(6)
+          width: Math.min(implicitWidth, parent.width * 0.5)
+          elide: Text.ElideRight
           text: entry.modelData.title
-          color: entry.current ? view.theme.selectedText : view.theme.foreground
+          color: view.theme.textPrimary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.DemiBold
         }
 
         Text {
-          id: marker
           textFormat: Text.PlainText
           anchors.left: name.right
-          anchors.leftMargin: text ? view.theme.fontSize * 0.75 : 0
-          anchors.verticalCenter: parent.verticalCenter
+          anchors.leftMargin: view.theme.px(8)
+          anchors.baseline: name.baseline
           text: entry.modelData.marker
-          color: entry.modelData.marker === "18+" ? view.theme.urgent : view.theme.muted
+          color: entry.modelData.marker === "18+" ? view.theme.urgent : view.theme.textMuted
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(11)
         }
 
         Text {
           textFormat: Text.PlainText
-          anchors.left: marker.right
-          anchors.leftMargin: view.theme.fontSize * 0.75
-          anchors.right: statusText.left
-          anchors.rightMargin: view.theme.fontSize
-          anchors.verticalCenter: parent.verticalCenter
+          anchors.left: name.left
+          anchors.right: entry.asked ? confirm.left : acts.left
+          anchors.rightMargin: view.theme.px(12)
+          y: view.theme.px(25)
           elide: Text.ElideRight
-          text: entry.modelData.detail
-          color: view.theme.muted
+          text: entry.status || entry.modelData.detail
+          color: entry.status && entry.status === view.ext.errors[entry.modelData.key] ? view.theme.urgent : view.theme.textMuted
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(12)
         }
 
-        Text {
-          id: statusText
-          textFormat: Text.PlainText
+        // A press between the buttons, or one that comes too soon, does nothing; a
+        // double click on one is no double click on the row. The handler stops it.
+        MouseArea {
+          anchors.fill: entry.asked ? confirm : acts
+          onDoubleClicked: function() {}
+        }
+
+        Row {
+          id: acts
           anchors.right: parent.right
-          anchors.rightMargin: view.theme.fontSize * 0.75
+          anchors.rightMargin: view.theme.px(8)
           anchors.verticalCenter: parent.verticalCenter
-          width: Math.min(implicitWidth, parent.width / 2)
-          elide: Text.ElideRight
-          text: entry.status
-          color: entry.status === view.ext.errors[entry.modelData.key] ? view.theme.urgent : view.theme.muted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          visible: !entry.asked
+          spacing: view.theme.px(6)
+
+          IconButton {
+            anchors.verticalCenter: parent.verticalCenter
+            theme: view.theme
+            width: view.theme.px(30)
+            height: width
+            visible: (over.hovered || entry.current) && entry.group !== "Available"
+            icon: "trash"
+            tip: entry.repo ? "Remove the repo" : "Uninstall"
+            command: "extensions.remove"
+            onRun: function(id) { view.press(id, entry.modelData.key) }
+          }
+
+          // No Act: its own onRun would run too, on the cursor's row.
+          Button {
+            theme: view.theme
+            height: view.theme.px(32)
+            visible: !entry.repo
+            disabled: !!view.ext.busy[entry.modelData.key]
+            variant: entry.group === "Updates" ? "primary" : "secondary"
+            text: entry.group === "Updates" ? "Update" : entry.group === "Installed" ? "Details" : "Install"
+            command: entry.group === "Updates" ? "extensions.update" : "extensions.activate"
+            onRun: function(id) { view.press(id, entry.modelData.key) }
+          }
+        }
+
+        Confirm {
+          id: confirm
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(8)
+          anchors.verticalCenter: parent.verticalCenter
+          visible: entry.asked
+          repo: entry.repo
+          id_: "extensions.remove"
         }
       }
     }
@@ -418,91 +588,140 @@ Item {
     visible: !view.details && view.rows.length === 0 && view.problem === null
     text: view.ext.state === "loading" || view.ext.state === "idle" ? "Loading extensions"
       : view.ext.repos.length ? "No extension matches" : "No extension repo. Press a to add one by URL."
-    color: view.theme.muted
+    color: view.theme.textMuted
     font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSize
+    font.pixelSize: view.theme.px(13)
   }
 
   // Mihon's extension details: what the extension is, then its sources.
   Item {
-    anchors.fill: parent
-    anchors.margins: view.theme.fontSize * 2
+    x: view.pad
+    y: view.headHeight + view.theme.px(16)
+    width: parent.width - x * 2
+    height: parent.height - y
     visible: view.details !== null
 
-    Column {
+    Row {
       id: detailsHead
       width: parent.width
-      spacing: view.theme.fontSize * 0.4
+      spacing: view.theme.px(12)
 
-      Row {
-        spacing: view.theme.fontSize * 0.75
-
-        ServerImage {
-          width: view.theme.fontSize * 2.4
-          height: width
-          config: view.config
-          url: view.detailsExtension ? view.detailsExtension.icon : ""
-          sourceSize.width: width
-          asynchronous: true
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          anchors.verticalCenter: parent.verticalCenter
-          text: view.detailsExtension ? view.detailsExtension.name : ""
-          color: view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontHeading
-        }
+      IconButton {
+        theme: view.theme
+        restFill: theme.surface
+        restBorder: theme.borderSubtle
+        icon: "back"
+        tip: "Back to the extensions"
+        command: "extension.back"
+        onRun: function(id) { view.press(id, "") }
       }
 
-      Repeater {
-        model: view.details ? Extensions.detailsHeader(view.ext, view.details) : []
+      WidgetPanel.SourceTile {
+        id: tile
+        theme: view.theme
+        config: view.config
+        width: view.theme.px(48)
+        url: view.detailsExtension ? view.detailsExtension.icon : ""
+        name: view.detailsExtension ? view.detailsExtension.name : ""
+      }
+
+      Column {
+        width: parent.width - x
+        spacing: view.theme.px(3)
 
         Text {
           textFormat: Text.PlainText
-          required property var modelData
-          width: detailsHead.width
+          width: parent.width
           elide: Text.ElideRight
-          text: modelData
-          color: view.theme.muted
+          text: view.detailsExtension ? view.detailsExtension.name : ""
+          color: view.theme.textPrimary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(20)
+          font.weight: Font.DemiBold
+        }
+
+        Repeater {
+          model: view.details ? Extensions.detailsHeader(view.ext, view.details) : []
+
+          Text {
+            textFormat: Text.PlainText
+            required property var modelData
+            width: parent ? parent.width : 0
+            elide: Text.ElideRight
+            text: modelData
+            color: view.theme.textSecondary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(12)
+          }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          readonly property bool failed: view.details !== null && (["ok", "loading"].indexOf(view.details.state) === -1 || text === view.ext.errors[view.details.pkgName])
+          width: parent.width
+          visible: text !== ""
+          wrapMode: Text.Wrap
+          text: !view.details ? ""
+            : view.details.state === "loading" ? "Loading sources"
+            : view.details.state !== "ok" ? view.details.message || view.details.state
+            : Extensions.status(view.ext, { kind: "extension", key: view.details.pkgName })
+          color: failed ? view.theme.urgent : view.theme.textMuted
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(12)
+        }
+
+        Item {
+          id: does
+          readonly property bool asked: view.details !== null && view.armed === view.details.pkgName
+          readonly property bool busy: view.details !== null && !!view.ext.busy[view.details.pkgName]
+          width: parent.width
+          height: view.theme.px(42)
+
+          Row {
+            y: view.theme.px(8)
+            visible: !does.asked
+            spacing: view.theme.px(6)
+
+            Act {
+              visible: view.detailsExtension !== null && view.detailsExtension.hasUpdate
+              disabled: does.busy
+              variant: "primary"
+              text: "Update"
+              command: "extension.update"
+            }
+
+            Act {
+              disabled: does.busy
+              variant: "danger"
+              icon: "trash"
+              text: "Uninstall"
+              command: "extension.uninstall"
+            }
+          }
+
+          Confirm {
+            y: view.theme.px(8)
+            visible: does.asked
+            id_: "extension.uninstall"
+          }
         }
       }
+    }
 
-      Text {
-        textFormat: Text.PlainText
-        readonly property bool failed: view.details !== null && (["ok", "loading"].indexOf(view.details.state) === -1 || text === view.ext.errors[view.details.pkgName])
-        width: parent.width
-        visible: text !== ""
-        wrapMode: Text.Wrap
-        text: !view.details ? ""
-          : view.armed === view.details.pkgName ? "x again to uninstall"
-          : view.details.state === "loading" ? "Loading sources"
-          : view.details.state !== "ok" ? view.details.message || view.details.state
-          : Extensions.status(view.ext, { kind: "extension", key: view.details.pkgName })
-        color: failed ? view.theme.urgent : view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-
-      Text {
-        textFormat: Text.PlainText
-        topPadding: view.theme.fontSize
-        text: view.details && view.details.state === "ok" ? (view.details.sources.length === 1 ? "1 source" : view.details.sources.length + " sources") : "Sources"
-        color: view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
+    Caption {
+      id: sourcesTitle
+      anchors.top: detailsHead.bottom
+      anchors.topMargin: view.theme.px(20)
+      text: view.details && view.details.state === "ok" ? (view.details.sources.length === 1 ? "1 source" : view.details.sources.length + " sources") : "Sources"
     }
 
     ListView {
       id: sourceList
-      anchors.top: detailsHead.bottom
-      anchors.topMargin: view.theme.fontSize * 0.5
+      anchors.top: sourcesTitle.bottom
+      anchors.topMargin: view.theme.px(6)
       anchors.bottom: parent.bottom
-      width: parent.width
+      x: -view.theme.px(8)
+      width: parent.width - x * 2
       clip: true
       model: view.details ? view.details.sources : []
       currentIndex: view.details ? view.details.cursor : -1
@@ -514,8 +733,13 @@ Item {
         required property int index
         readonly property bool current: view.details !== null && index === view.details.cursor
         width: sourceList.width
-        height: view.theme.fontSize * 2.2
-        color: current ? view.theme.selected : "transparent"
+        height: view.theme.px(44)
+        radius: view.theme.px(8)
+        color: on.hovered ? view.theme.surface : "transparent"
+        border.width: current ? 2 : 0
+        border.color: view.theme.accent
+
+        HoverHandler { id: on }
 
         MouseArea {
           anchors.fill: parent
@@ -526,29 +750,60 @@ Item {
         Text {
           textFormat: Text.PlainText
           anchors.left: parent.left
-          anchors.leftMargin: view.theme.fontSize * 0.5
-          anchors.right: sourceDetail.left
-          anchors.rightMargin: view.theme.fontSize
+          anchors.leftMargin: view.theme.px(8)
+          anchors.right: lang.left
+          anchors.rightMargin: view.theme.px(12)
           anchors.verticalCenter: parent.verticalCenter
           elide: Text.ElideRight
           text: source.modelData.name
-          color: source.current ? view.theme.selectedText : view.theme.foreground
+          color: view.theme.textPrimary
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+          font.pixelSize: view.theme.px(13)
+          font.weight: Font.Medium
         }
 
         Text {
-          id: sourceDetail
+          id: lang
           textFormat: Text.PlainText
-          anchors.right: parent.right
-          anchors.rightMargin: view.theme.fontSize * 0.5
+          anchors.right: gear.left
+          anchors.rightMargin: view.theme.px(8)
           anchors.verticalCenter: parent.verticalCenter
-          text: source.modelData.lang + (source.modelData.configurable ? "   settings" : "")
-          color: source.current ? view.theme.selectedText : view.theme.muted
+          text: source.modelData.lang.toUpperCase()
+          color: view.theme.textMuted
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(12)
+        }
+
+        MouseArea {
+          anchors.fill: gear
+          visible: gear.visible
+          onDoubleClicked: function() {}
+        }
+
+        IconButton {
+          id: gear
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(6)
+          anchors.verticalCenter: parent.verticalCenter
+          theme: view.theme
+          width: view.theme.px(30)
+          height: width
+          visible: source.modelData.configurable
+          icon: "settings"
+          tip: "Source settings"
+          command: "extension.settings"
+          onRun: function(id) {
+            view.pointSource(source.index, false)
+            view.press(id, "")
+          }
         }
       }
+    }
+
+    // The second press of a double click on Details, which has just opened this.
+    MouseArea {
+      anchors.fill: parent
+      visible: settle.running
     }
   }
 }

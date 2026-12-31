@@ -117,7 +117,7 @@ Item {
       moveTo(view, 22)
       tryVerify(function() { return view.gridItems.length >= 40 && view.listing.state === "ok" })
       compare(current(view), 23)
-      compare(grid.columns, 7)
+      compare(grid.columns, 6)
 
       press(view, "list")
       compare(grid.columns, 1)
@@ -126,12 +126,12 @@ Item {
       compare(current(view), 24)
       view.run("source.up")
       press(view, "compact")
-      compare(grid.columns, 7)
+      compare(grid.columns, 6)
       compare(current(view), 23)
       press(view, "comfortable")
       compare(current(view), 23)
 
-      press(view, "[ ] hide in library")
+      press(view, "Hide in library")
       verify(view.gridItems.every(function(m) { return m.id % 3 !== 0 }))
       compare(ids(view), ids(view).slice().sort(function(a, b) { return a - b }))
       compare(current(view), 23)
@@ -139,11 +139,11 @@ Item {
       compare(current(view), 25, "24 was hidden already")
       view.markInLibrary(23, false)
       compare(current(view), 25)
-      press(view, "[x] hide in library")
+      press(view, "Hide in library")
       verify(ids(view).indexOf(24) !== -1)
       compare(current(view), 25)
 
-      press(view, "[ ] hide in library")
+      press(view, "Hide in library")
       press(view, "list")
       wait(300)
       compare([post("test.counts").display, post("test.counts").hide], ["list", "on"], "both choices are in core's global meta")
@@ -159,14 +159,14 @@ Item {
     function test_hide_off_asks_only_near_the_end() {
       reset("off", "comfortable")
       var view = open("S6")
-      compare(settled(), 1, "20 manga in 7 columns: the cursor is not near the end")
+      compare(settled(), 1, "20 manga in 6 columns: the cursor is not near the end")
     }
 
     function test_hide_off_on_a_wide_window() {
       reset("off", "comfortable")
       top.width = 2400
       var view = open("S6")
-      compare(settled(), 2, "two rows of 14 hold one page: the cursor is near its end")
+      compare(settled(), 2, "two rows of 13 hold one page: the cursor is near its end")
     }
 
     function test_a_repeated_page_asks_once_more() {
@@ -194,7 +194,7 @@ Item {
       var grid = gridOf(view)
       mouseWheel(grid, grid.width / 2, grid.height / 2, 0, -120)
       compare(settled(), 16, "a scroll")
-      press(view, "[x] hide in library")
+      press(view, "Hide in library")
       compare(view.gridItems.length, view.listing.items.length)
       compare(settled(), 16, "shown again: nothing to fetch")
     }
@@ -235,8 +235,8 @@ Item {
       reset("off", "comfortable")
       top.width = 480
       var view = open("S9")
-      var filter = find(view, function(i) { return i.text === "F filter" })
-      var hide = find(view, function(i) { return /hide in library/.test(i.text || "") })
+      var filter = find(view, function(i) { return i.command === "source.filters" })
+      var hide = find(view, function(i) { return i.text === "Hide in library" })
       verify(hide.mapToItem(top, 0, 0).y >= filter.mapToItem(top, 0, 0).y + filter.height)
     }
   }

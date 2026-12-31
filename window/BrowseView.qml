@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Shapes
 import Quickshell.Io
 import "Commands.js" as Commands
 import "Model.js" as Model
@@ -10,9 +11,9 @@ import "GlobalSearch.js" as GlobalSearch
 import "Feed.js" as Feed
 import "Widgets.js" as Widgets
 
-// The Browse view past its extensions: the source list, a source's manga
-// and a search across every source, and a source's filters or settings
-// over them. It talks to the server itself; Browse.js, GlobalSearch.js and
+// The Browse view past its extensions: the header of every Browse screen, the
+// source list, a source's manga and a search across every source, and a
+// source's filters or settings over them. It talks to the server itself; Browse.js, GlobalSearch.js and
 // Widgets.js decide. Main.qml forwards every "browse.", "sources.",
 // "source.", "global." and "panel." command to run(), reads scope,
 // shows ExtensionsView while screen is "extensions", and opens a manga's
@@ -30,6 +31,26 @@ Item {
 
   // "sources" | "extensions" | "source" | "global" | "feed"
   property string screen: "sources"
+  // Two panes: the sources on the left, the open source on the right. Too
+  // narrow for both, one at a time. screen says which of them has the keys.
+  readonly property bool wide: width >= theme.px(700)
+  readonly property real sideWidth: theme.px(width < theme.px(1000) ? 236 : 276)
+  // Every screen lies under the header; ExtensionsView has the same number.
+  readonly property real headHeight: theme.px(62)
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
+  // Its sibling, for the header: the update count, and whether it has the keys.
+  readonly property var extensions: {
+    const all = parent ? parent.children : []
+    for (let i = 0; i < all.length; i++) if (all[i] instanceof ExtensionsView) return all[i]
+    return null
+  }
+  // Made when first shown: a cold start needs none of them.
+  readonly property var grid: gridLoader.item
+  readonly property var globalView: globalLoader.item
+  readonly property var panelView: panelLoader.item
+  readonly property var headField: head.item ? head.item.field : null
+  readonly property bool sideShown: screen === "sources" || wide && screen === "source"
+  readonly property bool stageShown: screen === "source" || wide && screen === "sources"
   property var src: ({ state: "idle", message: "", sources: [] })
   property int sourceCursor: 0
   // Browse.PREFS values, and the Sources list they group.
@@ -108,6 +129,7 @@ Item {
     "sources-languages": "j k move   enter show or hide   esc close   "
   })[scope]
 
+  // The window sets event.accepted.
   signal key(var event)
   signal editEnded()
   signal openManga(int mangaId)
@@ -130,6 +152,7 @@ Item {
     listing = null
     global = null
     panel = null
+    languagesOpen = false
     filterPanels = {}
     webviewSource = null
     webviewNote = ""
@@ -189,7 +212,7 @@ Item {
         return
       }
       view.webviewNote = "Saved " + reply.data.stored + " cookies for " + source.name + "."
-      if (view.screen === "source" && view.listing && view.listing.source.id === source.id) {
+      if (view.listing && view.listing.source.id === source.id) {
         view.listing = Browse.reduceListing(view.listing, { type: "retry" })
         view.userMore()
       }
@@ -280,7 +303,7 @@ Item {
   }
 
   function fillGrid() {
-    if (!active || screen !== "source" || prefs.hideInLibrary !== "on") return
+    if (!active || !stageShown || !listing || prefs.hideInLibrary !== "on") return
     if (Browse.pageDue(listing, gridItems, gridCursor, grid.columns, grid.cellHeight, grid.viewHeight)) autoMore()
   }
 
@@ -319,12 +342,62 @@ Item {
     pumpGlobal()
   }
 
+  readonly property var keys: WidgetPanel.KeyCheck {
+    scope: view.scope
+    mine: /^(browse|sources|source|global|panel|feed)\./
+    onKey: function(event) { view.key(event) }
+  }
+  readonly property bool confirming: savedConfirm || feedConfirm
+
   // A click moves the cursor as the keys do (move() makes the change); a
-  // double click then sends Enter. Not while a field types.
+  // double click then sends Enter. Not while a field types or a confirm waits.
   function point(move, twice) {
-    if (editing) return
+    if (!keys.live() || confirming) return
     move()
     if (twice) key(Commands.enter())
+  }
+
+  // A click on a control: its command's key, or the command, after move() has
+  // given its pane the keys. A confirm takes its two answers alone.
+  function press(id, move) {
+    if (!keys.live() || confirming && !/(Yes|No)$/.test(id)) return
+    if (move) move()
+    const event = Commands.press(id, scope)
+    if (event) key(event)
+    else run(id)
+  }
+
+  // A click in the header, which shows over the extensions too: to gives
+  // "sources", "extensions" or "feed" the keys. False when it may not.
+  function go(to) {
+    const there = screen === "extensions"
+    if (panel || languagesOpen || savedOpen || confirming || !(there && extensions ? extensions.keys : keys).live()) return false
+    if (to === (screen === "source" ? "sources" : screen)) return true
+    if (to === "feed") {
+      openFeed()
+      return true
+    }
+    const step = function(id) {
+      const event = Commands.press(id, scope)
+      if (event && !(there && extensions && extensions.details)) key(event)
+      else run(id)
+    }
+    if (screen !== "sources") step(there ? "browse.tab" : "browse.back")
+    if (to === "extensions") step("browse.tab")
+    return true
+  }
+
+  function searchAll() {
+    if (screen === "global" ? keys.live() : go("sources")) {
+      turn("sources")
+      press("global.search")
+    }
+  }
+
+  // A click in the other pane gives that pane the keys.
+  function turn(to) {
+    if (to === "sources" && screen === "source") run("browse.back")
+    else if (to === "source" && screen === "sources" && listing) screen = to
   }
 
   function moveGrid(delta) {
@@ -368,11 +441,11 @@ Item {
     })
   }
 
-  // Closing settings over a source loads it again, so the listing shows
+  // Closing the open source's settings loads it again, so the listing shows
   // what the new values give.
   function closePanel() {
     if (editing === "panel") closeSearch()
-    var stale = panel.kind === "preferences" && panel.saved && screen === "source"
+    var stale = panel.kind === "preferences" && panel.saved && listing !== null && listing.source.id === panel.source.id
     panelSeq++
     panel = null
     if (stale) openListing(listing.mode, listing.query, listing.filters, listing.filterCount)
@@ -401,6 +474,7 @@ Item {
   }
 
   function run(id) {
+    if (keys.heard()) return
     switch (id) {
       case "browse.tab":
         screen = screen === "sources" ? "extensions" : "sources"
@@ -412,7 +486,7 @@ Item {
           global = null
           screen = "sources"
         } else if (screen === "source") {
-          listingSeq++
+          // The listing still shows, so a page on its way still counts.
           screen = "sources"
         }
         break
@@ -423,6 +497,8 @@ Item {
       case "sources.open":
         var s = sourceRows[sourceCursor]
         if (!s) break
+        // A saved search still reading its filters belongs to the listing before.
+        panelSeq++
         listing = Browse.listing(s, "popular", "")
         screen = "source"
         openListing("popular", "")
@@ -648,12 +724,12 @@ Item {
       case "global.search":
         screen = "global"
         editing = "global"
-        globalView.searchField.text = global ? global.query : ""
-        globalView.searchField.selectAll()
-        globalView.searchField.forceActiveFocus()
+        headField.text = global ? global.query : ""
+        headField.selectAll()
+        headField.forceActiveFocus()
         break
       case "global.commit":
-        var gq = globalView.searchField.text.trim()
+        var gq = headField.text.trim()
         closeSearch()
         if (gq) {
           startGlobal(gq)
@@ -707,9 +783,127 @@ Item {
     }
   }
 
+  component Tab: WidgetPanel.Segment {
+    property string to: ""
+    theme: view.theme
+    selected: to === (view.screen === "source" || view.screen === "global" ? "sources" : view.screen)
+    onClicked: view.go(to)
+  }
+
+  // Over the extensions too, where this view shows only its settings panel:
+  // beside this view, under every sibling, so what covers Browse covers it.
+  Loader {
+    id: head
+    parent: view.parent
+    z: -1
+    x: view.x
+    y: view.y
+    width: view.width
+    height: view.headHeight
+    visible: view.active
+    active: view.active || status === Loader.Ready
+    sourceComponent: Item {
+      readonly property alias field: searchAll.field
+      readonly property bool home: view.screen === "sources" || view.screen === "source"
+
+      WidgetPanel.Segments {
+        id: segments
+        x: view.pad
+        anchors.verticalCenter: parent.verticalCenter
+        height: view.theme.px(38)
+        theme: view.theme
+
+        Tab { to: "sources"; text: "Sources" }
+        Tab { to: "extensions"; text: "Extensions"; count: view.extensions && view.extensions.ext.state === "ok" ? view.extensions.updates : 0 }
+        Tab { to: "feed"; text: "Feed" }
+      }
+
+      Row {
+        id: tools
+        anchors.right: parent.right
+        anchors.rightMargin: view.pad
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.px(8)
+
+        WidgetPanel.Entry {
+          id: searchAll
+          theme: view.theme
+          width: Math.max(view.theme.px(110), Math.min(view.theme.px(300), view.width - view.pad * 2 - segments.width - view.theme.px(16) - (languages.visible ? languages.width + view.theme.px(34 * 2 + 8 * 3) : 0)))
+          placeholder: "Search every source"
+          doneTip: "Search every source"
+          command: "global.search"
+          typing: view.editing === "global"
+          shown: view.screen === "global" && view.global ? view.global.query : ""
+          onOpened: view.searchAll()
+          onEmptied: view.press("browse.back")
+          onSent: function(event) { view.key(event) }
+        }
+
+        Button {
+          id: languages
+          theme: view.theme
+          visible: parent.parent.home
+          readonly property var on: Browse.enabled(view.src.sources, view.prefs, true)
+          readonly property var langs: on.map(function(s) { return s.lang }).filter(function(l, i, a) { return l !== "all" && l !== "other" && a.indexOf(l) === i })
+          text: (langs.length === 1 ? langs[0].toUpperCase() : langs.length + " langs") + " · " + on.length
+          tip: "Languages and sources"
+          command: "sources.languages"
+          onRun: function(id) { view.press(id, function() { view.turn("sources") }) }
+        }
+
+        IconButton {
+          theme: view.theme
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          visible: parent.parent.home
+          icon: "migrate"
+          tip: "Migrate a source"
+          command: "migrate.batch"
+          onRun: function(id) { view.press(id, function() { view.turn("sources") }) }
+        }
+
+        IconButton {
+          theme: view.theme
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          visible: parent.parent.home
+          icon: "reload"
+          tip: "Refresh the sources"
+          command: "sources.refresh"
+          onRun: function(id) { view.press(id, function() { view.turn("sources") }) }
+        }
+      }
+
+      Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: view.theme.borderSubtle
+      }
+    }
+  }
+
   Item {
-    anchors.fill: parent
-    visible: view.screen === "sources"
+    id: side
+    y: view.headHeight
+    height: parent.height - y
+    width: view.wide ? view.sideWidth : parent.width
+    visible: view.sideShown
+    // Whether the sources have the keys: the red ring, else a quiet one.
+    readonly property bool keyed: view.scope === "sources" && !view.editing
+
+    MouseArea {
+      anchors.fill: parent
+      onClicked: view.point(function() { view.turn("sources") }, false)
+    }
+
+    Rectangle {
+      anchors.right: parent.right
+      width: 1
+      height: parent.height
+      visible: view.wide
+      color: view.theme.borderSubtle
+    }
 
     Text {
       id: sourcesProblem
@@ -717,13 +911,13 @@ Item {
       anchors.top: parent.top
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.margins: view.theme.fontSize * 2
+      anchors.margins: view.theme.px(16)
       visible: text !== ""
       wrapMode: Text.Wrap
       text: { var p = Model.problem(view.src, view.configPath); return p ? p.title + ". " + p.detail : "" }
       color: view.theme.urgent
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      font.pixelSize: view.theme.px(13)
     }
 
     ListView {
@@ -732,116 +926,210 @@ Item {
       anchors.bottom: parent.bottom
       anchors.left: parent.left
       anchors.right: parent.right
-      anchors.margins: view.theme.fontSize * 2
+      anchors.leftMargin: view.theme.px(10)
+      anchors.rightMargin: view.theme.px(10)
       clip: true
       model: view.sourceRows
       currentIndex: view.sourceCursor
       highlightFollowsCurrentItem: false
       onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+      footer: Item { height: view.theme.px(10) }
 
       delegate: Column {
         id: row
         required property var modelData
         required property int index
         readonly property bool current: index === view.sourceCursor
+        readonly property bool open: view.listing !== null && view.listing.source.id === modelData.id && !modelData.lastUsed
+        function point() {
+          view.turn("sources")
+          view.sourceCursor = index
+        }
         width: sourceList.width
 
         // Mihon's group headers: Last used, Pinned, then each language.
         Text {
           textFormat: Text.PlainText
           visible: row.modelData.header !== ""
-          topPadding: row.index ? view.theme.fontSize : 0
-          bottomPadding: view.theme.fontSize * 0.4
+          x: view.theme.px(10)
+          topPadding: view.theme.px(14)
+          bottomPadding: view.theme.px(6)
           text: row.modelData.header
-          color: view.theme.accent
+          color: view.theme.textMuted
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(11)
+          font.weight: Font.DemiBold
+          font.capitalization: Font.AllUppercase
+          font.letterSpacing: 0.6
         }
 
         Rectangle {
           width: parent.width
-          height: view.theme.fontSize * 2.4
-          color: row.current ? view.theme.selected : "transparent"
+          height: view.theme.px(44)
+          radius: view.theme.px(8)
+          color: row.open ? view.theme.accentWash : over.hovered ? view.theme.elevated : "transparent"
+          border.width: row.current ? 2 : 0
+          border.color: side.keyed ? view.theme.accent : view.theme.cursorIdle
+
+          HoverHandler { id: over }
 
           MouseArea {
             anchors.fill: parent
-            onClicked: view.point(function() { view.sourceCursor = row.index }, false)
-            onDoubleClicked: view.point(function() { view.sourceCursor = row.index }, true)
+            onClicked: view.point(row.point, false)
+            onDoubleClicked: view.point(row.point, true)
           }
 
-          ServerImage {
+          WidgetPanel.SourceTile {
             id: sourceIcon
-            x: view.theme.fontSize * 0.5
+            x: view.theme.px(10)
             anchors.verticalCenter: parent.verticalCenter
-            width: view.theme.fontSize * 1.7
-            height: width
+            theme: view.theme
             config: view.config
             url: row.modelData.icon
-            sourceSize.width: width
-            asynchronous: true
+            name: row.modelData.name
           }
 
-          Text {
-            id: sourceName
-            textFormat: Text.PlainText
+          Column {
             anchors.left: sourceIcon.right
-            anchors.leftMargin: view.theme.fontSize * 0.75
+            anchors.leftMargin: view.theme.px(10)
+            anchors.right: pin.left
             anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.name
-            color: row.current ? view.theme.selectedText : view.theme.foreground
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSize
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              elide: Text.ElideRight
+              text: row.modelData.name
+              color: view.theme.textPrimary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(13)
+              font.weight: Font.DemiBold
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              width: parent.width
+              elide: Text.ElideRight
+              text: [Browse.languageName(row.modelData.lang).toUpperCase()].concat(row.modelData.configurable ? ["Configurable"] : [], row.modelData.warning === "NSFW" ? ["18+"] : []).join(" · ")
+              color: view.theme.textMuted
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(11)
+            }
           }
 
-          Text {
-            textFormat: Text.PlainText
-            anchors.left: sourceName.right
-            anchors.leftMargin: view.theme.fontSize * 0.75
+          // A pin moves the row: the second press of a double click stops here, or
+          // it would open the row that took its place. The handler makes it stop.
+          MouseArea {
+            anchors.fill: pin
+            onDoubleClicked: function() {}
+          }
+
+          IconButton {
+            id: pin
+            anchors.right: parent.right
+            anchors.rightMargin: view.theme.px(6)
             anchors.verticalCenter: parent.verticalCenter
-            text: row.modelData.lang + (row.modelData.warning === "NSFW" ? "   18+" : "") + (row.modelData.pinned ? "   pinned" : "")
-            color: view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
+            width: view.theme.px(28)
+            height: width
+            theme: view.theme
+            visible: row.modelData.pinned || over.hovered || row.current && side.keyed
+            hoverFill: view.theme.activeFill
+            holdOff: pinned.running
+            tip: row.modelData.pinned ? "Unpin the source" : "Pin the source"
+            command: "sources.pin"
+            onRun: function(id) {
+              pinned.restart()
+              view.press(id, row.point)
+            }
+
+            Shape {
+              anchors.centerIn: parent
+              width: 24
+              height: 24
+              scale: view.theme.px(15) / 24
+              preferredRendererType: Shape.CurveRenderer
+
+              ShapePath {
+                strokeColor: row.modelData.pinned ? view.theme.accent : view.theme.textMuted
+                strokeWidth: 1.85
+                fillColor: row.modelData.pinned ? view.theme.accent : "transparent"
+                capStyle: ShapePath.RoundCap
+                joinStyle: ShapePath.RoundJoin
+                PathSvg { path: "M12 16v5M8 3h8M9 3v6l-3 4v3h12v-3l-3-4V3" }
+              }
+            }
           }
         }
       }
     }
 
+    Timer {
+      id: pinned
+      interval: Application.styleHints.mouseDoubleClickInterval
+    }
+
     Text {
       textFormat: Text.PlainText
       anchors.centerIn: sourceList
+      width: Math.min(implicitWidth, sourceList.width)
+      horizontalAlignment: Text.AlignHCenter
+      wrapMode: Text.Wrap
       // The local source is always listed (#374), so a new install still needs the way to extensions.
       readonly property bool noExtension: !view.src.sources.some(function(s) { return s.id !== Browse.LOCAL_SOURCE })
       visible: (view.sourceRows.length === 0 || noExtension) && Model.problem(view.src, view.configPath) === null
       text: view.src.state !== "ok" ? "Loading sources" : noExtension ? "No source yet. Press tab, then install an extension." : "No source in the languages shown. Press l to pick them."
-      color: view.theme.muted
+      color: view.theme.textMuted
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      font.pixelSize: view.theme.px(13)
     }
   }
 
-  SourceGrid {
-    id: grid
+  Text {
+    textFormat: Text.PlainText
+    anchors.centerIn: gridLoader
+    visible: view.stageShown && view.listing === null && view.src.state === "ok"
+    text: "Choose a source"
+    color: view.theme.textMuted
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.px(15)
+  }
+
+  Loader {
+    id: gridLoader
     anchors.fill: parent
-    visible: view.screen === "source"
-    theme: view.theme
-    config: view.config
-    listing: view.listing
-    items: view.gridItems
-    display: view.prefs.sourceDisplay
-    hideInLibrary: view.prefs.hideInLibrary === "on"
-    cursor: view.gridCursor
-    editing: view.editing === "source"
-    prompt: view.saving ? "save as " : "search "
-    notice: view.listing ? Browse.notice(view.listing, view.configPath, view.localFolder, view.gridItems) : null
-    onKey: function(event) { view.key(event) }
-    onNearEnd: view.autoMore()
-    onMore: view.userMore()
-    onChosen: function(key, value) {
-      view.autoPages = 0
-      store.set([{ key: key, value: value }])
+    anchors.topMargin: view.headHeight
+    anchors.leftMargin: view.wide ? view.sideWidth : 0
+    visible: view.stageShown && view.listing !== null
+    active: view.listing !== null || status === Loader.Ready
+    sourceComponent: SourceGrid {
+      theme: view.theme
+      config: view.config
+      listing: view.listing
+      pinned: view.listing !== null && Browse.pinned(view.prefs).indexOf(view.listing.source.id) !== -1
+      items: view.gridItems
+      display: view.prefs.sourceDisplay
+      hideInLibrary: view.prefs.hideInLibrary === "on"
+      savedCount: view.savedList.length
+      cursor: view.gridCursor
+      keyed: view.scope === "source" && !view.editing
+      alone: !view.wide
+      editing: view.editing === "source"
+      saving: view.saving
+      webviewBusy: view.webviewSource !== null
+      notice: view.listing ? Browse.notice(view.listing, view.configPath, view.localFolder, view.gridItems) : null
+      onKey: function(event) { view.key(event) }
+      onCommand: function(id) { view.press(id, function() { view.turn("source") }) }
+      onNearEnd: view.autoMore()
+      onMore: view.userMore()
+      onChosen: function(key, value) {
+        view.point(function() {
+          view.turn("source")
+          view.autoPages = 0
+          store.set([{ key: key, value: value }])
+        }, false)
+      }
+      onPicked: function(index, twice) { view.point(function() { view.turn("source"); view.moveGrid(index - view.gridCursor) }, twice) }
     }
-    onPicked: function(index, twice) { view.point(function() { view.moveGrid(index - view.gridCursor) }, twice) }
   }
 
   Timer {
@@ -851,86 +1139,105 @@ Item {
     onTriggered: view.expireGlobal()
   }
 
-  GlobalSearchView {
-    id: globalView
+  Loader {
+    id: globalLoader
     anchors.fill: parent
-    visible: view.screen === "global" || view.screen === "feed"
-    feed: view.screen === "feed"
-    theme: view.theme
-    config: view.config
-    search: view.screen === "feed" ? view.global : view.globalShown
-    cursor: view.globalCursor
-    editing: view.editing === "global"
-    configPath: view.configPath
-    filters: GlobalSearch.filterLabel(view.globalPinnedOnly, view.globalOnlyResults)
-    empty: view.screen === "feed" ? (view.global ? (view.global.groups.length ? "" : "The feed is empty. Press a on a source or a saved search to add a row.") : view.src.state === "ok" || view.src.state === "loading" ? "Loading" : view.src.message || view.src.state) : view.global ? GlobalSearch.empty(view.global, view.globalShown, view.globalPinnedOnly) : ""
-    onKey: function(event) { view.key(event) }
-    onPicked: function(row, col, twice) { view.point(function() { view.globalCursor = { row: row, col: Math.max(0, col) } }, twice) }
+    anchors.topMargin: view.headHeight
+    active: view.screen === "global" || view.screen === "feed"
+    sourceComponent: GlobalSearchView {
+      screen: view.screen
+      theme: view.theme
+      config: view.config
+      search: feed ? view.global : view.globalShown
+      cursor: view.globalCursor
+      editing: view.editing === "global"
+      configPath: view.configPath
+      pinnedOnly: view.globalPinnedOnly
+      onlyResults: view.globalOnlyResults
+      confirming: view.feedConfirm
+      empty: feed ? (view.global ? (view.global.groups.length ? "" : "The feed is empty. Press a on a source or a saved search to add a row.") : view.src.state === "ok" || view.src.state === "loading" ? "Loading" : view.src.message || view.src.state) : view.global ? GlobalSearch.empty(view.global, view.globalShown, view.globalPinnedOnly) : ""
+      onCommand: function(id, row) { view.press(id, row < 0 ? null : function() { view.globalCursor = { row: row, col: 0 } }) }
+      onPicked: function(row, col, twice) { view.point(function() { view.globalCursor = { row: row, col: Math.max(0, col) } }, twice) }
+    }
   }
 
-  // Under the filter, settings or languages panel: a click outside it never
-  // reaches the screen below, where a double click's Enter would act on
-  // the panel.
+  // Under an open panel: no click, hover or wheel reaches the screen below,
+  // where a double click's Enter would act on the panel.
   MouseArea {
     anchors.fill: parent
     visible: view.panel !== null || view.languagesOpen || view.savedOpen
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
   }
 
-  WidgetPanel {
-    anchors.top: parent.top
-    anchors.bottom: parent.bottom
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 34)
-    visible: view.savedOpen
+  component Side: WidgetPanel {
     theme: view.theme
-    title: "Saved searches" + (view.listing ? " of " + view.listing.source.name : "")
-    rows: Browse.savedRows(view.savedList)
-    cursor: view.savedCursor
-    problem: view.savedList.length ? "" : "No saved search here. Press s on a search to save it."
     onKey: function(event) { view.key(event) }
-    onPicked: function(index, twice) { view.point(function() { view.savedCursor = index }, twice) }
+    onRun: function(id) { view.press(id) }
   }
 
-  WidgetPanel {
+  component Drawer: Loader {
     anchors.top: parent.top
     anchors.bottom: parent.bottom
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 30)
-    visible: view.languagesOpen
-    theme: view.theme
-    title: "Languages and sources"
-    rows: view.languageRows
-    cursor: view.languagesCursor
-    problem: view.languageRows.length ? "" : "No source yet. Press tab, then install an extension."
-    onKey: function(event) { view.key(event) }
-    onPicked: function(index, twice) { view.point(function() { view.languagesCursor = index }, twice) }
+    anchors.margins: view.theme.px(12)
+    anchors.topMargin: view.headHeight + view.theme.px(12)
+    width: Math.min(parent.width - view.theme.px(24), view.theme.px(380))
   }
 
-  WidgetPanel {
-    id: panelView
-    anchors.top: parent.top
-    anchors.bottom: parent.bottom
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 34)
-    visible: view.panel !== null
-    theme: view.theme
-    title: !view.panel ? "" : view.panel.kind === "filters" ? "Filter " + view.panel.source.name : view.panel.source.name + " settings"
-    rows: view.panelRows
-    cursor: view.panel ? view.panel.cursor : 0
-    editing: view.editing === "panel"
-    editLabel: view.editing === "panel" && view.panelEditPath ? (view.panelRows.filter(function(r) { return r.option === -1 && r.path.join("/") === view.panelEditPath.join("/") }).map(function(r) { return r.label })[0] || "") : ""
-    problem: {
-      if (!view.panel) return ""
-      if (view.panel.state === "loading") return "Loading"
-      var p = Model.problem(view.panel, view.configPath)
-      if (p) return p.title + ". " + p.detail
-      if (view.panel.error) return "Not saved: " + view.panel.error
-      return view.panel.state === "ok" && view.panelRows.length === 0 ? (view.panel.kind === "filters" ? "This source has no filters." : "This source has no settings.") : ""
+  Drawer {
+    active: view.savedOpen
+    sourceComponent: Side {
+      title: "Saved searches" + (view.listing ? " of " + view.listing.source.name : "")
+      rows: Browse.savedRows(view.savedList)
+      cursor: view.savedCursor
+      problem: view.savedList.length ? "" : "No saved search here. Press s on a search to save it."
+      closeCommand: "source.savedClose"
+      tools: [{ id: "feed.addSaved", icon: "plus", tip: "Add to the feed" }, { id: "source.savedDelete", icon: "trash", tip: "Delete" }]
+      question: view.savedConfirm && view.savedList[view.savedCursor] ? "Delete \u201c" + view.savedList[view.savedCursor].name + "\u201d?" : ""
+      answers: [{ id: "source.savedYes", icon: "trash", text: "Delete", danger: true }, { id: "source.savedNo", text: "Keep" }]
+      onPicked: function(index, twice) { view.point(function() { view.savedCursor = index }, twice) }
+      onTool: function(index, id) { view.press(id, function() { view.savedCursor = index }) }
     }
-    onKey: function(event) { view.key(event) }
-    onPicked: function(index, twice) { view.point(function() { view.panel = Widgets.reducePanel(view.panel, { type: "move", delta: index - view.panel.cursor }) }, twice) }
+  }
+
+  Drawer {
+    active: view.languagesOpen
+    sourceComponent: Side {
+      title: "Languages and sources"
+      rows: view.languageRows
+      cursor: view.languagesCursor
+      problem: view.languageRows.length ? "" : "No source yet. Press tab, then install an extension."
+      closeCommand: "sources.languagesClose"
+      // One click chooses. The rows sort again, so a double click's second
+      // press would choose the row that took its place.
+      onPicked: function(index, twice) { if (!twice) view.press("sources.languagesChoose", function() { view.languagesCursor = index }) }
+    }
+  }
+
+  Drawer {
+    id: panelLoader
+    active: view.panel !== null
+    sourceComponent: Side {
+      readonly property bool filters: view.panel !== null && view.panel.kind === "filters"
+      title: !view.panel ? "" : filters ? "Filter " + view.panel.source.name : view.panel.source.name + " settings"
+      rows: view.panelRows
+      cursor: view.panel ? view.panel.cursor : 0
+      editing: view.editing === "panel"
+      editLabel: view.editing === "panel" && view.panelEditPath ? (view.panelRows.filter(function(r) { return r.option === -1 && r.path.join("/") === view.panelEditPath.join("/") }).map(function(r) { return r.label })[0] || "") : ""
+      problem: {
+        if (!view.panel) return ""
+        if (view.panel.state === "loading") return "Loading"
+        var p = Model.problem(view.panel, view.configPath)
+        if (p) return p.title + ". " + p.detail
+        if (view.panel.error) return "Not saved: " + view.panel.error
+        return view.panel.state === "ok" && view.panelRows.length === 0 ? (filters ? "This source has no filters." : "This source has no settings.") : ""
+      }
+      failed: view.panel !== null && (view.panel.error !== "" || ["loading", "ok"].indexOf(view.panel.state) === -1)
+      closeCommand: filters ? "panel.closeFilters" : "panel.closeSettings"
+      actions: filters && view.panel.state === "ok" ? [{ id: "panel.apply", text: "Apply filters", primary: true }, { id: "panel.reset", text: "Reset" }] : []
+      onPicked: function(index) { view.press("panel.choose", function() { view.panel = Widgets.reducePanel(view.panel, { type: "move", delta: index - view.panel.cursor }) }) }
+    }
   }
 }
