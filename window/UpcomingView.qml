@@ -166,7 +166,7 @@ Item {
         radius: view.theme.px(8)
         color: over.hovered ? view.theme.surface : "transparent"
         border.width: entry.current ? 2 : 0
-        border.color: view.keyScope === "upcoming" ? view.theme.accent : view.theme.cursorIdle
+        border.color: view.live ? view.theme.accent : view.theme.cursorIdle
 
         HoverHandler { id: over }
 

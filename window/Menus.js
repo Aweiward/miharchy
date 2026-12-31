@@ -37,6 +37,47 @@ var MANGA = ["manga.migrate", "manga.related", "manga.searchTitle", "manga.inter
 var DOWNLOAD = ["downloads.startNow", SEP, "downloads.top", "downloads.bottom", "downloads.mangaTop", "downloads.mangaBottom", SEP, "downloads.retry", "downloads.dequeue", "downloads.dequeueManga"]
 var DOWNLOAD_SORT = ["downloads.sortNumber", "downloads.sortDate"]
 
+// The list screens' clicks. A double click's second press may land on what the
+// first one put there (a confirm, what Keep brings back, the chips under a
+// closed field): takes() drops that, and a quick repeat of a one-shot action.
+// Chips, toggles and arrows take every click.
+var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true }
+// The row moves away under the pointer, so the next press is on another row's.
+var MOVES = { "categories.moveUp": true, "categories.moveDown": true, "downloads.moveUp": true, "downloads.moveDown": true }
+// Row controls that also take a click right after the rows changed.
+var EVERY = Object.assign({ "categories.autoDownload": true, "categories.update": true, "categories.keepDownloads": true, "categories.hide": true, "updates.select": true }, MOVES)
+
+// Whether the window's scope is the pane's: a click on a list view then takes
+// the keys back from it. The tracker question and the overlays keep theirs.
+function paneHas(scope) {
+  return /^manga(?!-track)/.test(scope)
+}
+
+function presses() {
+  return { n: 0, at: 0, x: 0, y: 0, interval: 0, again: false, last: null }
+}
+
+// Every pointer press on the screen, a control's or not.
+function pressed(p, x, y, now, interval, distance) {
+  p.again = now - p.at < interval && Math.abs(x - p.x) <= distance && Math.abs(y - p.y) <= distance
+  p.interval = interval
+  p.at = now
+  p.x = x
+  p.y = y
+  p.n++
+}
+
+// Whether the last press runs command id on row. once: this command is a
+// one-shot right now, as a key that answers a waiting confirm.
+function takes(p, id, row, once) {
+  var last = p.last
+  var same = !!last && last.id === id && last.row === row
+  if (same && (once || ONCE[id]) && p.at - last.at < p.interval) return false
+  if (p.again && !(last && last.n === p.n - 1 && last.id === id && (same || MOVES[id]))) return false
+  p.last = { id: id, row: row, n: p.n, at: p.at }
+  return true
+}
+
 var TABLES = { download: DOWNLOAD, downloadSort: DOWNLOAD_SORT, cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION, manga: MANGA }
 
 var LABELS = {
@@ -222,6 +263,10 @@ if (typeof module !== "undefined") {
     clears: clears,
     move: move,
     first: first,
-    place: place
+    place: place,
+    paneHas: paneHas,
+    presses: presses,
+    pressed: pressed,
+    takes: takes
   }
 }

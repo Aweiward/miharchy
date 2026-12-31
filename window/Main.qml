@@ -650,6 +650,8 @@ Scope {
     historyView.paneNote = ""
     if (id !== "updates.deleteDownload") updatesView.armed = false
     if (id !== "downloads.clear") downloadsView.armed = false
+    if (id !== "history.remove" && id !== "history.clear") historyView.armed = ""
+    if (id !== "categories.remove") categoriesView.armed = -1
     if (id !== null) run(id)
     return id !== null
   }
@@ -666,6 +668,8 @@ Scope {
     historyView.paneNote = ""
     if (command !== "updates.deleteDownload") updatesView.armed = false
     if (command !== "downloads.clear") downloadsView.armed = false
+    if (command !== "history.remove" && command !== "history.clear") historyView.armed = ""
+    if (command !== "categories.remove") categoriesView.armed = -1
     run(command)
   }
 
@@ -1540,6 +1544,8 @@ Scope {
           scope: root.keyProblems === null || root.overlay.editing || setupView.confirming ? "" : root.overlay.scope
           maxWidth: parent.width - theme.fontSize * 4
           theme: theme
+          commandOf: function(event) { return Commands.dispatch({ palette: root.paletteOpen, view: root.overlay.scope, editing: root.overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
+          confirming: Overlays.armed(root.overlay.scope, { libraryView: libraryView, updatesView: updatesView, historyView: historyView, downloadsView: downloadsView, categoriesView: categoriesView, extensionsView: extensionsView, settingsView: settingsView })
           onKey: function(event) { root.handleKey(event) }
         }
       }
@@ -1573,23 +1579,6 @@ Scope {
         covered: syncView.open || restoreView.open || downloadsView.open || readingCard.open || stats.open
       }
 
-      // Over the views, the hint bar, and the reader (for page right-click).
-      ContextMenu {
-        id: contextMenu
-        anchors.fill: parent
-        // Not "theme: theme": the id shadows the property, and qmllint says so.
-        theme: libraryView.theme
-        onChosen: function(ids) {
-          ids.forEach(function(id) {
-            libraryView.keyed(id)
-            updatesView.paneNote = ""
-            historyView.paneNote = ""
-            if (id !== "updates.deleteDownload") updatesView.armed = false
-            root.run(id)
-          })
-        }
-      }
-
       DownloadsView {
         id: downloadsView
         keyScope: root.overlay.scope
@@ -1606,6 +1595,9 @@ Scope {
           updatesView.load()
         }
         onKey: function(event) { root.handleKey(event) }
+        onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
+        // The menu acts on the cursor's download: it closes when that is another one.
+        onCursorChapterChanged: if (contextMenu.open && contextMenu.kind === "download") contextMenu.close()
       }
 
       NextChaptersMenu {
@@ -1684,6 +1676,24 @@ Scope {
           color: theme.foreground
           font.family: theme.fontFamily
           font.pixelSize: theme.fontSize
+        }
+      }
+
+      // Over the views, the hint bar, the overlays and the reader (for page
+      // right-click); only the palette is over it.
+      ContextMenu {
+        id: contextMenu
+        anchors.fill: parent
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        onChosen: function(ids) {
+          ids.forEach(function(id) {
+            libraryView.keyed(id)
+            updatesView.paneNote = ""
+            historyView.paneNote = ""
+            if (id !== "updates.deleteDownload") updatesView.armed = false
+            root.run(id)
+          })
         }
       }
 

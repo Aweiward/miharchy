@@ -82,47 +82,59 @@ Item {
   property bool blocked: false
   readonly property bool live: !blocked && keyScope === scope
   // The pane or an overlay has the keys: the cursor's ring goes quiet.
-  readonly property color ring: keyScope === scope ? theme.accent : theme.cursorIdle
+  readonly property color ring: !blocked && keyScope === "updates" ? theme.accent : theme.cursorIdle
 
   readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
   readonly property bool compact: width < theme.px(760)
   readonly property bool barShown: selected.length > 0
   readonly property bool busy: updates.running || updates.checking
-  readonly property bool deletable: Downloads.removePayload(targets, queue) !== null
+  // Only the selection bar asks, and the queue changes on every page.
+  readonly property bool deletable: {
+    if (!visible || !barShown) return false
+    const queued = {}
+    queue.forEach(function(i) { queued[i.chapterId] = true })
+    return targets.some(function(c) { return c.downloaded || queued[c.id] })
+  }
   readonly property string order: rows.map(function(r) { return r.id }).join()
   readonly property string targetKey: targets.map(function(r) { return r.id }).join()
 
   // What a waiting x was asked about changed: it is not asked about the rest.
   onTargetKeyChanged: armed = false
-  // Other controls may now be under the pointer: the second press of a double
-  // click must not act on them.
+  // A confirm does not wait behind an overlay, a panel or the focused pane.
+  onLiveChanged: if (!live) armed = false
+  // Rows, or Check and Stop, moved under the pointer on their own.
   onOrderChanged: settle.restart()
-  onBarShownChanged: settle.restart()
   onBusyChanged: settle.restart()
-  onArmedChanged: if (armed) settle.restart()
 
   Timer {
     id: settle
     interval: Application.styleHints.mouseDoubleClickInterval
   }
 
-  property string lastPress: ""
-  property real lastAt: 0
+  property var presses: Menus.presses()
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
 
   // A click on a control: its command's key. rowKey: the row it is on, where
-  // the cursor goes first. A checkbox (steady) stays where it is, so only its
-  // own double click is dropped.
-  function press(id, rowKey, steady) {
+  // the cursor goes first.
+  function press(id, rowKey) {
     if (blocked) return
     // A click while the pane asks to remove its manga is that question's cancel.
     const asking = keyScope === "manga-remove"
-    poked()
-    if (asking || !live || (!steady && settle.running)) return
-    const what = id + "/" + rowKey
-    const now = Date.now()
-    if (what === lastPress && now - lastAt < settle.interval) return
-    lastPress = what
-    lastAt = now
+    if (Menus.paneHas(keyScope)) poked()
+    // Under the filters, only Filter's own button.
+    if (asking || !live || (filterOpen && id !== "updates.filterClose")) return
+    const moved = rowKey !== undefined ? !Menus.EVERY[id] : id === "updates.check" || id === "updates.stop"
+    if ((moved && settle.running) || !Menus.takes(presses, id, rowKey)) return
     // Esc with no selection quits the window.
     if (id === "updates.clearSelection" && !selected.length) return
     if (rowKey !== undefined) cursorId = rowKey
@@ -134,24 +146,28 @@ Item {
   // Any key but x keeps what x asked to delete, and so does Keep. Not the
   // key Esc, which quits from here.
   function keep() {
-    if (live && !settle.running) armed = false
+    if (live && Menus.takes(presses, "keep")) armed = false
   }
 
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function point(rowKey, twice) {
     if (blocked) return
-    poked()
-    if (!live) return
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live) return
+    // A double click opens only if its first press was on this row too.
+    const same = Menus.takes(presses, "row", rowKey)
     armed = false
     cursorId = rowKey
-    if (twice) key(Commands.enter())
+    if (twice && same) key(Commands.enter())
   }
 
   // The menu at x, y (window coordinates) for the clicked row.
   function context(rowKey, x, y) {
     if (blocked) return
-    poked()
-    if (!live) return
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live || !Menus.takes(presses, "menu", rowKey)) return
     armed = false
     if (Menus.clears(selected, rowKey)) selected = []
     cursorId = rowKey
@@ -634,7 +650,7 @@ Item {
             theme: view.theme
             mark: "check"
             value: entry.chosen ? "on" : "off"
-            onClicked: view.press("updates.select", entry.modelData.id, true)
+            onClicked: view.press("updates.select", entry.modelData.id)
           }
         }
 
@@ -745,6 +761,8 @@ Item {
         // no double click on the row.
         MouseArea {
           anchors.fill: entry.asked ? confirm : acts
+          // Only over buttons that are there: a click with no hover first is the row's.
+          enabled: entry.asked || over.hovered || entry.current
           onDoubleClicked: function() {}
         }
 

@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import "Commands.js" as Commands
 import "Hints.js" as Hints
+import "Menus.js" as Menus
 
 // The key hints: each part is a keycap and a label, and a part that takes a
 // click sends its key through the same path as the keyboard
@@ -24,6 +25,18 @@ Item {
   property bool plain: false
 
   signal key(var event)
+
+  // The command a key runs now. A bar that has it drops a double click's
+  // second press as the list screens do (Menus.takes); confirming: a two-press
+  // confirm waits, so Enter is a one-shot too.
+  property var commandOf: null
+  property bool confirming: false
+  property var presses: Menus.presses()
+
+  function send(event) {
+    if (commandOf && !Menus.takes(presses, commandOf(event), undefined, confirming && event.key === Qt.Key_Return)) return
+    key(event)
+  }
 
   // Only a bar that shows makes its parts: most bars sit in closed overlays,
   // and start-up would build them all. visible is true in every item until the
@@ -146,7 +159,20 @@ Item {
       labelColor: !bar.plain && index < bar.noteCount && bar.color === bar.theme.muted ? bar.theme.textPrimary : bar.color
       clickable: modelData.key !== null
       place: bar.placed.places[index] || null
-      onClicked: bar.key(Object.assign({}, modelData.key))
+      onClicked: bar.send(Object.assign({}, modelData.key))
+    }
+  }
+
+  // Sees each press first and leaves it to the key under the pointer. In
+  // window coordinates: a new hint can move the bar.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    visible: bar.commandOf !== null
+    onPressed: function(mouse) {
+      const at = mapToItem(null, mouse.x, mouse.y)
+      Menus.pressed(bar.presses, at.x, at.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
     }
   }
 

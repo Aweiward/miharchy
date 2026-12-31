@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 import "History.js" as History
@@ -65,24 +66,34 @@ Item {
   property bool blocked: editing
   readonly property bool live: !blocked && keyScope === "history"
   // The pane or an overlay has the keys: the cursor's ring goes quiet.
-  readonly property color ring: keyScope === "history" ? theme.accent : theme.cursorIdle
+  readonly property color ring: !blocked && keyScope === "history" ? theme.accent : theme.cursorIdle
 
   readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
   readonly property bool compact: width < theme.px(820)
   readonly property string order: entries.map(function(e) { return e.mangaId }).join()
 
-  // Other controls may now be under the pointer: the second press of a double
-  // click must not act on them.
+  // A confirm does not wait behind an overlay or the focused pane.
+  onLiveChanged: if (!live) armed = ""
+  // Rows moved under the pointer on their own.
   onOrderChanged: settle.restart()
-  onArmedChanged: if (armed !== "") settle.restart()
 
   Timer {
     id: settle
     interval: Application.styleHints.mouseDoubleClickInterval
   }
 
-  property string lastPress: ""
-  property real lastAt: 0
+  property var presses: Menus.presses()
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
 
   // A click on a control: its command's key. index: the row it is on, where
   // the cursor goes first.
@@ -90,13 +101,9 @@ Item {
     if (blocked) return
     // A click while the pane asks to remove its manga is that question's cancel.
     const asking = keyScope === "manga-remove"
-    poked()
-    if (asking || !live || settle.running) return
-    const what = id + "/" + (index === undefined ? "" : entries[index] && entries[index].mangaId)
-    const now = Date.now()
-    if (what === lastPress && now - lastAt < settle.interval) return
-    lastPress = what
-    lastAt = now
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live || (index !== undefined && settle.running)) return
+    if (!Menus.takes(presses, id, index === undefined ? undefined : entries[index] && entries[index].mangaId)) return
     // Esc with no search quits the window.
     if (id === "history.clearSearch" && !query) return
     if (index !== undefined) cursor = index
@@ -107,24 +114,28 @@ Item {
 
   // Keep: not the key Esc, which quits from here.
   function keep() {
-    if (live && !settle.running) armed = ""
+    if (live && Menus.takes(presses, "keep")) armed = ""
   }
 
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function point(index, twice) {
     if (blocked) return
-    poked()
-    if (!live) return
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live) return
+    // A double click opens only if its first press was on this row too.
+    const same = Menus.takes(presses, "row", entries[index] && entries[index].mangaId)
     armed = ""
     cursor = index
-    if (twice) key(Commands.enter())
+    if (twice && same) key(Commands.enter())
   }
 
   // The menu at x, y (window coordinates) for the clicked row.
   function context(index, x, y) {
     if (blocked) return
-    poked()
-    if (!live) return
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live || !Menus.takes(presses, "menu", entries[index] && entries[index].mangaId)) return
     armed = ""
     cursor = index
     menuRequested(x, y)
@@ -506,6 +517,8 @@ Item {
         // no double click on the row.
         MouseArea {
           anchors.fill: entry.asked ? confirm : acts
+          // Only over buttons that are there: a click with no hover first is the row's.
+          enabled: entry.asked || over.hovered || entry.current
           onDoubleClicked: function() {}
         }
 

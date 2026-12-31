@@ -3,6 +3,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import Quickshell
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 import "Downloads.js" as Downloads
@@ -50,6 +51,7 @@ Rectangle {
   signal leftQueue(var items)
   // A click on a key in the hint sends that key, as typed.
   signal key(var event)
+  signal toolMenuRequested(string kind, var context, real x, real y)
 
   visible: open
   color: theme.scrim
@@ -63,31 +65,21 @@ Rectangle {
   readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
   readonly property string order: queue.items.map(function(i) { return i.chapterId }).join()
   readonly property int cursorChapter: queue.items[cursor] ? queue.items[cursor].chapterId : -1
-  // Main.qml's context menu, a sibling: the rows' "…" and Sort open it, over
-  // this overlay, and it runs what is chosen.
-  readonly property ContextMenu menu: {
-    const all = parent ? parent.children : []
-    for (let i = 0; i < all.length; i++) if (all[i] instanceof ContextMenu) return all[i]
-    return null
-  }
-
-  Binding {
-    target: view.menu
-    property: "z"
-    value: 1
-    when: view.open && view.menu !== null
-  }
-
-  // The menu acts on the cursor's download: it closes when that is another one.
-  onCursorChapterChanged: if (menu && menu.open && menu.kind === "download") menu.close()
+  // Rows moved under the pointer on their own, or just showed.
+  onOrderChanged: guard.restart()
   onOpenChanged: {
     armed = false
     guard.restart()
+    if (!open) closedAt = list.contentY - list.originY
+    else {
+      place(closedAt)
+      Qt.callLater(show)
+    }
   }
-  // Other rows may now be under the pointer: the second press of a double
-  // click must not act on them.
-  onOrderChanged: guard.restart()
-  onArmedChanged: if (armed) guard.restart()
+  // The list's place when the queue closed: a closed queue's changes do not keep it.
+  property real closedAt: 0
+  // A confirm does not wait behind the menu, the palette or the tracker question.
+  onLiveChanged: if (!live) armed = false
   onCursorChanged: Qt.callLater(show)
 
   Timer {
@@ -95,8 +87,24 @@ Rectangle {
     interval: Application.styleHints.mouseDoubleClickInterval
   }
 
-  property string lastPress: ""
-  property real lastAt: 0
+  property var presses: Menus.presses()
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
+
+  // The list at this far down, after its rows changed.
+  function place(at) {
+    list.forceLayout()
+    list.contentY = list.originY + Math.max(0, Math.min(at, list.contentHeight - list.height))
+  }
 
   function show() {
     if (cursor >= 0) list.positionViewAtIndex(cursor, ListView.Contain)
@@ -105,12 +113,8 @@ Rectangle {
   // A click on a control: its command's key. chapterId: the row it is on,
   // where the cursor goes first; -1 the summary line.
   function press(id, chapterId) {
-    if (!live || guard.running) return
-    const what = id + "/" + chapterId
-    const now = Date.now()
-    if (what === lastPress && now - lastAt < guard.interval) return
-    lastPress = what
-    lastAt = now
+    const moved = chapterId !== undefined && chapterId !== -1 && !Menus.EVERY[id]
+    if (!live || (moved && guard.running) || !Menus.takes(presses, id, chapterId)) return
     if (chapterId !== undefined) {
       const at = chapterId === -1 ? -1 : queue.items.findIndex(function(i) { return i.chapterId === chapterId })
       if (chapterId !== -1 && at === -1) return
@@ -123,7 +127,7 @@ Rectangle {
 
   // Keep: not the key Esc, which closes the queue.
   function keep() {
-    if (live && !guard.running) armed = false
+    if (live && Menus.takes(presses, "keep")) armed = false
   }
 
   // A click moves the cursor as j and k do. The queue has no Enter.
@@ -138,13 +142,14 @@ Rectangle {
     return item ? { failed: item.state === "ERROR" } : null
   }
 
-  // The row's menu, or the sort menu, at x, y (window coordinates).
+  // The row's menu, or the sort menu, at x, y (window coordinates). Main.qml
+  // shows it and runs what is chosen.
   function openMenu(kind, index, x, y) {
-    if (!live || !menu) return
+    if (!live || (index !== undefined && guard.running) || !Menus.takes(presses, "menu." + kind, index)) return
     if (index !== undefined) cursor = index
     armed = false
     const state = kind === "download" ? menuContext() : {}
-    if (state) menu.show(kind, state, x, y)
+    if (state) toolMenuRequested(kind, state, x, y)
   }
 
   // The first look at the queue; the subscription takes over once the
@@ -171,10 +176,11 @@ Rectangle {
     var next = Downloads.reduce(queue, event)
     var gone = Downloads.left(queue.items, next.items)
     // A sort rebuilds most rows, and the list would jump to its top.
+    // Progress moves no row, and nobody sees a closed queue's place.
+    var shifted = open && queue.items.map(function(i) { return i.chapterId }).join() !== next.items.map(function(i) { return i.chapterId }).join()
     var at = list.contentY - list.originY
     queue = next
-    list.forceLayout()
-    list.contentY = list.originY + Math.max(0, Math.min(at, list.contentHeight - list.height))
+    if (shifted) place(at)
     cursor = Math.max(summaryShown ? -1 : 0, Math.min(cursor, queue.items.length - 1))
     reasons = Downloads.failed(queue.items, reasons).reasons
     follow()
@@ -468,7 +474,7 @@ Rectangle {
           radius: view.theme.px(8)
           color: view.theme.surface
           border.width: view.cursor === -1 ? 2 : 0
-          border.color: view.theme.accent
+          border.color: view.live ? view.theme.accent : view.theme.cursorIdle
 
           MouseArea {
             anchors.fill: parent
@@ -571,7 +577,7 @@ Rectangle {
           radius: view.theme.px(8)
           color: over.hovered ? view.theme.activeFill : "transparent"
           border.width: current ? 2 : 0
-          border.color: view.theme.accent
+          border.color: view.live ? view.theme.accent : view.theme.cursorIdle
 
           HoverHandler { id: over }
 
@@ -729,6 +735,7 @@ Rectangle {
     text: view.hint
     maxWidth: parent.width - view.theme.fontSize * 4
     scope: "downloads"
+    commandOf: function(event) { return Commands.dispatch({ view: "downloads" }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
     onKey: function(event) { if (view.live) view.key(event) }
   }
 }

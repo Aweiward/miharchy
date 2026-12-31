@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 import "Categories.js" as Categories
@@ -45,9 +46,11 @@ Item {
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function point(id, twice) {
     if (!live) return
+    // A double click renames only if its first press was on this row too.
+    const same = Menus.takes(presses, "row", id)
     armed = -1
     cursorId = id
-    if (twice) key(Commands.enter())
+    if (twice && same) key(Commands.enter())
   }
 
   onCursorChanged: list.positionViewAtIndex(cursor, ListView.Contain)
@@ -65,28 +68,33 @@ Item {
   readonly property string order: rows.map(function(r) { return r.id }).join()
 
   onVisibleChanged: armed = -1
-  // Other rows may now be under the pointer: the second press of a double
-  // click must not act on them.
+  // A confirm does not wait behind an overlay.
+  onLiveChanged: if (!live) armed = -1
+  // Rows moved under the pointer on their own.
   onOrderChanged: settle.restart()
-  onArmedChanged: if (armed !== -1) settle.restart()
 
   Timer {
     id: settle
     interval: Application.styleHints.mouseDoubleClickInterval
   }
 
-  property string lastPress: ""
-  property real lastAt: 0
+  property var presses: Menus.presses()
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
 
   // A click on a control: its command's key. rowId: the row it is on, where
   // the cursor goes first.
   function press(id, rowId) {
-    if (!live || settle.running) return
-    const what = id + "/" + rowId
-    const now = Date.now()
-    if (what === lastPress && now - lastAt < settle.interval) return
-    lastPress = what
-    lastAt = now
+    if (!live || (rowId !== undefined && !Menus.EVERY[id] && settle.running) || !Menus.takes(presses, id, rowId)) return
     if (rowId !== undefined) cursorId = rowId
     const event = Commands.press(id, "categories")
     if (event) key(event)
@@ -95,7 +103,7 @@ Item {
 
   // Keep: not the key Esc, which leaves the categories.
   function keep() {
-    if (live && !settle.running) armed = -1
+    if (live && Menus.takes(presses, "keep")) armed = -1
   }
 
   function send(payload, done) {
@@ -362,7 +370,7 @@ Item {
         id: chips
         x: view.wide ? acts.x - width - view.theme.px(16) : view.theme.px(12)
         // Never under the rename field.
-        visible: !(view.editing === "rename" && entry.current && view.wide && x < name.width)
+        visible: !(view.editing === "rename" && entry.current && view.wide && x < name.x - list.x + name.width)
         y: view.wide ? (entry.height - height) / 2 : entry.height - height - view.theme.px(8)
         spacing: view.theme.px(6)
 
@@ -408,7 +416,8 @@ Item {
         id: acts
         x: entry.width - width - view.theme.px(8)
         y: view.wide ? (entry.height - height) / 2 : view.theme.px(10)
-        width: view.theme.px(146)
+        // Room for Delete and Keep on every row, so arming one moves no chip.
+        width: view.theme.px(160)
         height: view.theme.px(32)
 
         Row {
