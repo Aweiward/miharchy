@@ -129,6 +129,15 @@ Scope {
     paneState = Pane.reduce(paneState, { type: "focusPane" })
   }
 
+  // Before a click on a control in the pane runs its command: a search field
+  // closes and keeps its query, and the pane takes the keys, so the command's
+  // key means what it means there.
+  function panePointed() {
+    if (libraryView.editing) libraryView.closeSearch()
+    if (historyView.editing) historyView.run("history.commit")
+    paneFocusNow()
+  }
+
   function reloadDetails() {
     mangaDetail.reload()
     if (paneDetail) paneDetail.reload()
@@ -779,9 +788,10 @@ Scope {
       return
     }
     if (id === "manga.duplicateMigrate") {
-      var dupe = mangaDetail.dupes[mangaDetail.dupesCursor]
-      mangaDetail.dupes = []
-      migrateView.startWith(dupe, mangaDetail.manga)
+      const detail = keyedDetail
+      const dupe = detail.dupes[detail.dupesCursor]
+      detail.dupes = []
+      migrateView.startWith(dupe, detail.manga)
       return
     }
     if (id === "nextChapters.upNext") {
@@ -1306,10 +1316,22 @@ Scope {
               libraryManga: root.connection.manga
               onRead: function(chapters, chapterId) { reader.start(paneItem.manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
               onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
-              onPoked: root.paneFocusNow()
+              // As the overlay's, once the click has given the pane the keys.
+              keyScope: root.trackAsk ? root.overlay.scope : ownScope
+              tipLayer: keyRoot
+              onPoked: root.panePointed()
+              onToolMenuRequested: function(kind, context, x, y) {
+                root.panePointed()
+                contextMenu.show(kind, context, x, y)
+              }
+              // "Open full page" is the list's own command, on its cursor.
+              onCommand: function(id) {
+                if (id.indexOf("manga.") === 0) root.panePointed()
+                root.runFromPointer(id)
+              }
               onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
               onKey: function(event) {
-                root.paneFocusNow()
+                root.panePointed()
                 event.accepted = root.handleKey(event)
               }
               onEditEnded: keyRoot.forceActiveFocus()
@@ -1419,6 +1441,11 @@ Scope {
           onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
+          backLabel: Model.viewIndex(root.view) === -1 ? "Back" : Model.VIEWS[Model.viewIndex(root.view)].title
+          keyScope: root.overlay.scope
+          tipLayer: keyRoot
+          onCommand: function(id) { root.runFromPointer(id) }
+          onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
           onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
           skipFiltered: root.settingsState.values.skipFiltered
         }
@@ -1427,14 +1454,19 @@ Scope {
         MouseArea {
           anchors.fill: parent
           visible: trackPanel.open
+          hoverEnabled: true
+          onWheel: function(wheel) { wheel.accepted = true }
         }
 
         TrackPanel {
           id: trackPanel
           anchors.top: parent.top
           anchors.right: parent.right
-          anchors.margins: theme.fontSize * 2
-          width: Math.min(parent.width - theme.fontSize * 4, theme.fontSize * 52)
+          anchors.margins: libraryView.theme.px(24)
+          width: Math.min(parent.width - libraryView.theme.px(48), libraryView.theme.px(520))
+          keyScope: root.overlay.scope
+          tipLayer: keyRoot
+          onCommand: function(id) { root.runFromPointer(id) }
           theme: theme
           config: root.config
           configPath: root.configPath

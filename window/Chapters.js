@@ -319,6 +319,13 @@ function invertShown(shown, cursor, anchor, picked, selecting) {
   return invert(shown, current.map(function(c) { return c.id }))
 }
 
+// A row's check box: the ids now selected, with this chapter put in or taken
+// out. A v range becomes such a set, so its other rows stay.
+function toggleShown(shown, cursor, anchor, picked, id) {
+  var have = marked(shown, cursor, anchor, picked).map(function(c) { return c.id })
+  return hasId(have, id) ? have.filter(function(h) { return h !== id }) : have.concat([id])
+}
+
 // Mihon's "mark previous as read": the chapters before the one under the
 // cursor in reading order, among those shown. shown: apply()'s list.
 function previous(shown, cursor, prefs) {
@@ -409,6 +416,7 @@ if (typeof module !== "undefined") {
     selectAll: selectAll,
     invert: invert,
     invertShown: invertShown,
+    toggleShown: toggleShown,
     previous: previous,
     nextUnread: nextUnread,
     resumeLabel: resumeLabel

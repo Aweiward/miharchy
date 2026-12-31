@@ -30,7 +30,10 @@ var PAGE = ["reader.savePage", "reader.copyPage", "reader.setAsCover"]
 var LIBRARY = ["library.update", SEP, "library.group", "library.showHidden", "library.categories", SEP, "feed.open"]
 var SELECTION = ["library.deleteDownloads"]
 
-var TABLES = { cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION }
+// The "…" of the manga page and the pane: what has no button there.
+var MANGA = ["manga.migrate", "manga.related", "manga.searchTitle", "manga.interval", SEP, "manga.copyTitle", SEP, "manga.setCover", "manga.resetCover", "manga.saveCover", "manga.copyCover"]
+
+var TABLES = { cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION, manga: MANGA }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -57,6 +60,14 @@ var LABELS = {
   "manga.categories": "Categories",
   "manga.migrate": "Migrate",
   "manga.library": "Remove from library",
+  "manga.related": "Related titles",
+  "manga.searchTitle": "Search every source for the title",
+  "manga.interval": "Change the update interval",
+  "manga.copyTitle": "Copy title",
+  "manga.setCover": "Set the cover from a file",
+  "manga.resetCover": "Reset the cover",
+  "manga.saveCover": "Save the cover",
+  "manga.copyCover": "Copy the cover",
   "reader.savePage": "Save page",
   "reader.copyPage": "Copy page",
   "reader.setAsCover": "Set as cover",
@@ -82,7 +93,8 @@ function keyOf(id) {
 // Whether a row runs now, from the predicates the keys already use. ctx for
 // a cover: { config, unread (the manga's), chosen, count (selected) }; for a
 // chapter: { chapter (one is under the cursor), previous (some chapter is
-// before it), offered (Downloads.offered), inLibrary }.
+// before it), offered (Downloads.offered), inLibrary }; for the manga page's
+// "…": { inLibrary, related (its row shows), interval (the release period is on) }.
 var ENABLED = {
   "library.continue": function(c) { return c.config && c.unread > 0 },
   "library.markRead": function(c) { return c.config },
@@ -102,6 +114,8 @@ var ENABLED = {
   "manga.bookmark": function(c) { return c.chapter },
   "manga.download": function(c) { return c.chapter && c.offered },
   "manga.migrate": function(c) { return c.inLibrary },
+  "manga.related": function(c) { return c.related },
+  "manga.interval": function(c) { return c.inLibrary && c.interval },
   "reader.savePage": function(c) { return c.ready },
   "reader.copyPage": function(c) { return c.ready },
   "reader.setAsCover": function(c) { return c.ready },
@@ -183,6 +197,7 @@ if (typeof module !== "undefined") {
     PAGE: PAGE,
     LIBRARY: LIBRARY,
     SELECTION: SELECTION,
+    MANGA: MANGA,
     LABELS: LABELS,
     keyOf: keyOf,
     items: items,

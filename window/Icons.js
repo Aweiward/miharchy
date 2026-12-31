@@ -34,7 +34,14 @@ var PATHS = {
   migrate: "M4 12h15M13 6l6 6l-6 6",
   trash: "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5",
   selectAll: "M4 4h16v16H4zM8 12l3 3l5-6",
-  invert: "M4 4h10v10H4zM18 10h2v10H10v-2"
+  invert: "M4 4h10v10H4zM18 10h2v10H10v-2",
+  heart: "M12 20l-7.2-7.1a4.6 4.6 0 0 1 6.5-6.5l.7.7l.7-.7a4.6 4.6 0 0 1 6.5 6.5z",
+  bookmark: "M12 4l2.5 5.1l5.5.8l-4 3.9l1 5.5l-5-2.6l-5 2.6l1-5.5l-4-3.9l5.5-.8z",
+  external: "M13 4h7v7M20 4l-9 9M17 14v6H4V7h6",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  notes: "M4 20h4L19 9l-4-4L4 16zM13 7l4 4",
+  tracking: "M3 12h4l3-8l4 16l3-8h4",
+  onDisk: "M12 3a9 9 0 1 1 0 18a9 9 0 0 1 0-18zM8 12.5l2.8 2.8L16 9.5"
 }
 
 // The logo (icons/miharchy-symbolic.svg) in a 48 x 48 box: the slash, and the M.

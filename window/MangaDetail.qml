@@ -10,11 +10,12 @@ import "Chapters.js" as Chapters
 import "Commands.js" as Commands
 import "Prefs.js" as Prefs
 import "NextChapters.js" as NextChapters
+import "Overlays.js" as Overlays
 import "Reader.js" as Reader
 import "Scan.js" as Scan
 
-// A manga's detail over the view that opened it, Library or Browse: cover
-// and metadata beside the chapter list, filtered and sorted as the manga's
+// A manga's detail over the view that opened it, Library or Browse: the
+// hero (cover, details, Related) and the chapters, filtered and sorted as the manga's
 // chapter choices say (Chapters.js). It talks to the server itself;
 // Browse.js decides. Main.qml forwards every "manga."
 // command to run().
@@ -34,16 +35,15 @@ Rectangle {
   // cover URL ("" in the cache: the cover gave none). Off, nothing loads.
   property bool coverAccent: false
   property var accents: ({})
-  readonly property string coverKey: coverAccent ? coverBox.imageUrl : ""
+  readonly property string coverKey: coverAccent && coverBox ? coverBox.imageUrl : ""
   readonly property string accent: coverKey && accents[coverKey] ? accents[coverKey] : theme.accent
-  readonly property color selectedText: coverKey && accents[coverKey] ? accents[coverKey] : theme.selectedText
   // A picked color was read against one background.
   readonly property string themeBg: theme.palette.background
-  readonly property string coverFile: coverAccent ? coverBox.fileUrl : ""
+  readonly property string coverFile: coverAccent && coverBox ? coverBox.fileUrl : ""
   onThemeBgChanged: { accents = ({}); accentWant() }
   onCoverFileChanged: accentWant()
   function accentWant() {
-    var url = coverBox.loadedUrl
+    var url = coverBox ? coverBox.loadedUrl : ""
     if (coverFile === "" || !url || url in accents || !accentLoader.item) return
     (accentLoader.item as AccentProbe).scan(url, coverFile, themeBg)
   }
@@ -114,8 +114,10 @@ Rectangle {
   // The pane's description, shown in full.
   property bool descOpen: false
   readonly property int shownId: detail ? detail.mangaId : -1
-  onShownIdChanged: descOpen = false
-  readonly property real pad: pane ? theme.fontSize : theme.fontSize * 2
+  onShownIdChanged: {
+    descOpen = false
+    if (page.item) (page.item as PageBody).scroller.contentY = 0
+  }
 
   property int pickCursor: 0
   // -1, or the chapter where v started a selection.
@@ -165,6 +167,10 @@ Rectangle {
   // The Save pages to setting, where S saves the cover as the reader saves a page.
   property string pageFolder: ""
   readonly property bool editing: counting || writing || coverEditing || intervalEditing
+  // The open field's text.
+  property string fieldText: ""
+  // The panel that shows, "" for none.
+  readonly property string panel: writing ? "notes" : coverEditing ? "cover" : intervalEditing ? "interval" : dupesOpen ? "duplicates" : picking ? "categories" : optionsOpen ? "options" : downloadsOpen ? "downloads" : ""
   // What the last o, y, Y or a cover command did, until the next manga command.
   property string note: ""
   // The source's suggestions (Browse.related), asked once the detail has
@@ -177,6 +183,12 @@ Rectangle {
   readonly property bool open: detail !== null
   // Set by Main.qml for the Library/Updates/History pane: names the view Esc returns to.
   property string paneBack: "grid"
+  // The Back button's text: the view the page lies on.
+  property string backLabel: "Back"
+  // The scope a click's key runs in (Commands.press), and the item that holds the tooltips.
+  readonly property string ownScope: Overlays.mangaScope(view)
+  property string keyScope: ownScope
+  property Item tipLayer: null
   readonly property var manga: detail ? detail.manga : null
   // A local manga has nothing to download or delete.
   readonly property bool offered: Downloads.offered(manga)
@@ -190,6 +202,16 @@ Rectangle {
   readonly property var next: Chapters.nextUnread(shown, prefs)
   readonly property string resume: detail ? Chapters.resumeLabel(detail.chapters, next) : ""
   readonly property var optionRows: optionsOpen ? Chapters.rows(prefs, detail ? Chapters.scanlators(detail.chapters) : []) : []
+  readonly property string counts: {
+    if (!detail) return ""
+    if (detail.state === "loading") return "Loading"
+    const all = detail.chapters
+    const count = function(test) { return all.filter(test).length }
+    const parts = [all.length + (all.length === 1 ? " chapter" : " chapters"), count(function(c) { return !c.read }) + " unread", count(function(c) { return c.downloaded }) + " downloaded", (all.length - shown.length) + " hidden by the filter"]
+    return parts.filter(function(p) { return p.indexOf("0 ") !== 0 }).join(" · ")
+  }
+  readonly property string categoryLine: !manga || !manga.inLibrary || !categories.length ? "" : categories.filter(function(c) { return view.manga.categories.indexOf(c.id) !== -1 }).map(function(c) { return c.name }).join(", ") || "Default"
+  readonly property string libraryLabel: detail && detail.busy ? "Saving" : manga && manga.inLibrary ? "In library" : "Add to library"
   readonly property var notice: detail ? Browse.notice(detail, configPath) : null
   readonly property string hint: deleting ? "x again to delete " + (deleting.length === 1 ? "the download" : deleting.length + " downloads") + "   esc keep   "
     : removing ? "a again to remove from the library   " + (offered ? "d also delete the downloads   " : "") + "esc keep   "
@@ -206,6 +228,10 @@ Rectangle {
   // A right click on a chapter: the context menu opens at x, y (window
   // coordinates).
   signal menuRequested(real x, real y)
+  // A click on the "…": its menu (Menus.js) opens at x, y.
+  signal toolMenuRequested(string kind, var context, real x, real y)
+  // A click on a control whose command has no key here (runFromPointer).
+  signal command(string id)
   signal libraryChanged(int mangaId, bool inLibrary)
   signal read(var chapters, int chapterId)
   // Main.qml's markChapters() applies it and answers with markReply().
@@ -227,8 +253,15 @@ Rectangle {
   visible: open
   color: theme.background
 
-  onCursorChanged: chapters.positionViewAtIndex(cursor, ListView.Contain)
-  onRelatedCursorChanged: relatedList.positionViewAtIndex(relatedCursor, ListView.Contain)
+  onOpenChanged: if (open) page.active = true
+  onCursorChanged: if (chapterList) chapterList.positionViewAtIndex(cursor, ListView.Contain)
+  onRelatedCursorChanged: if (page.item) (page.item as PageBody).relatedRow.positionViewAtIndex(relatedCursor, ListView.Contain)
+  // The Related row is the hero's last, and can lie below its edge.
+  onRelatedFocusChanged: {
+    if (!page.item) return
+    const hero = (page.item as PageBody).scroller
+    hero.contentY = relatedFocus ? Math.max(0, hero.contentHeight - hero.height) : 0
+  }
   onRelatedShownChanged: if (!relatedShown) relatedFocus = false
   onConfigChanged: close()
   // A mark or a filter change can take rows away under the cursor.
@@ -275,7 +308,7 @@ Rectangle {
 
   // Where the keyboard's menu opens: the cursor's row, in window coordinates.
   function cursorCorner() {
-    var row = chapters.itemAtIndex(cursor)
+    var row = chapterList ? chapterList.itemAtIndex(cursor) : null
     return row ? row.mapToItem(null, theme.fontSize, row.height) : view.mapToItem(null, theme.fontSize * 2, theme.fontSize * 4)
   }
 
@@ -320,6 +353,28 @@ Rectangle {
   function endSelect() {
     anchor = -1
     picked = null
+  }
+
+  // A click on a row, or on a control of it. The Related row lets the keys go.
+  function point(index) {
+    relatedFocus = false
+    cursor = index
+    poked()
+  }
+
+  // A click on a row's check box: the first starts the selection as v does,
+  // the next put rows in and take them out.
+  function check(index) {
+    if (!selecting) {
+      point(index)
+      const event = Commands.press("manga.select", keyScope)
+      if (event) key(event)
+      else command("manga.select")
+      return
+    }
+    picked = Chapters.toggleShown(shown, cursor, anchor, picked, shown[index].id)
+    point(index)
+    if (!picked.length) endSelect()
   }
 
   // The chapters mark, bookmark, download and delete act on: the set A or I
@@ -486,7 +541,7 @@ Rectangle {
   // Saved as manga meta, which sync maps to Mihon's notes.
   function saveNotes() {
     var mangaId = detail.mangaId
-    var text = notesField.text
+    var text = fieldText
     var cfg = config
     notesNote = "Saving"
     send(Prefs.savePayload("notes", text, mangaId), function(reply) {
@@ -521,7 +576,7 @@ Rectangle {
   }
 
   function setCover() {
-    var made = Browse.setCoverPayload(detail, coverField.text, Quickshell.env("HOME"))
+    var made = Browse.setCoverPayload(detail, fieldText, Quickshell.env("HOME"))
     if (made.error) {
       coverNote = made.error
       return
@@ -532,7 +587,7 @@ Rectangle {
 
   // Saves the interval field (#440); the detail reads the new next update back.
   function setInterval() {
-    var made = Browse.intervalPayload(detail, intervalField.text)
+    var made = Browse.intervalPayload(detail, fieldText)
     if (made.error) {
       intervalNote = made.error
       return
@@ -551,14 +606,6 @@ Rectangle {
       view.note = "Interval saved"
       view.reload()
     })
-  }
-
-  onIntervalEditingChanged: {
-    if (!intervalEditing) return
-    intervalNote = ""
-    intervalField.text = manga && manga.fetchInterval < 0 ? String(-manga.fetchInterval) : "0"
-    intervalField.selectAll()
-    intervalField.forceActiveFocus()
   }
 
   // S saves the cover shown, C copies it, as S and Y do a page in the
@@ -617,13 +664,6 @@ Rectangle {
     }
   }
 
-  onCoverEditingChanged: {
-    if (!coverEditing) return
-    coverNote = ""
-    coverField.text = ""
-    coverField.forceActiveFocus()
-  }
-
   // Queues what the menu row picks, and closes the menu, as Mihon's does.
   // A queued chapter counts as on its way, as Mihon's download state does.
   function downloadRow(row, n) {
@@ -634,14 +674,6 @@ Rectangle {
     }
     downloadsOpen = false
     sendDownloads(Downloads.enqueuePayload(list))
-  }
-
-  onWritingChanged: {
-    if (!writing) return
-    notesNote = ""
-    notesField.text = manga.notes
-    notesField.cursorPosition = notesField.length
-    notesField.forceActiveFocus()
   }
 
   function markReply(reply) {
@@ -801,12 +833,15 @@ Rectangle {
         else downloadRow(row, row.count)
         break
       case "manga.notes":
+        notesNote = ""
         if (manga) writing = true
         break
       case "manga.setCover":
+        coverNote = ""
         if (manga) coverEditing = true
         break
       case "manga.interval":
+        intervalNote = ""
         if (manga && manga.inLibrary && releasePeriod) intervalEditing = true
         break
       case "manga.resetCover":
@@ -829,7 +864,7 @@ Rectangle {
           setInterval()
           break
         }
-        var n = Chapters.count(downloadMenu.countText)
+        var n = Chapters.count(fieldText)
         if (!n) {
           downloadsNote = "Type a whole number above 0"
           break
@@ -883,907 +918,1163 @@ Rectangle {
   // Over the view it opened from: a click never reaches the grid below.
   MouseArea {
     anchors.fill: parent
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
   }
 
-  Cover {
-    id: coverBox
-    anchors.top: parent.top
-    anchors.left: parent.left
-    anchors.margins: view.pad
-    width: view.pane ? 104 : view.theme.fontSize * 16
-    height: view.pane ? 156 : width * 1.5
+  // Made at the first open, so start-up builds none of it, and kept.
+  Loader {
+    id: page
+    anchors.fill: parent
+    active: false
+    sourceComponent: pageBody
+  }
+  readonly property Cover coverBox: page.item ? (page.item as PageBody).cover : null
+  readonly property ListView chapterList: page.item ? (page.item as PageBody).list : null
+
+  component PageBody: Item {
+    property Cover cover
+    property ListView list
+    property ListView relatedRow
+    property Flickable scroller
+  }
+
+  // A labeled button of the page.
+  component Act: Button {
     theme: view.theme
-    config: view.config
-    source: view.manga ? view.manga.cover : ""
-    title: view.manga ? view.manga.title : ""
+    height: view.theme.px(36)
+    scope: view.keyScope
+    tipLayer: view.tipLayer
+    onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
   }
 
-  Column {
-    id: info
-    anchors.top: parent.top
-    anchors.left: coverBox.right
-    anchors.right: parent.right
-    anchors.margins: view.pad
-    spacing: view.theme.fontSize * 0.5
+  component Tile: IconButton {
+    theme: view.theme
+    restFill: theme.surface
+    restBorder: theme.borderSubtle
+    scope: view.keyScope
+    tipLayer: view.tipLayer
+    onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
+  }
+
+  component MoreTile: Tile {
+    id: moreTile
+    icon: "more"
+    tip: "More"
+    onClicked: {
+      const at = moreTile.mapToItem(null, 0, height + 4)
+      view.toolMenuRequested("manga", { inLibrary: !!view.manga && view.manga.inLibrary, related: view.relatedShown, interval: view.releasePeriod }, at.x, at.y)
+    }
+  }
+
+  component Line: Text {
+    textFormat: Text.PlainText
+    wrapMode: Text.Wrap
+    visible: text !== ""
+    color: view.theme.textSecondary
+    font.family: view.theme.fontFamily
+    font.pixelSize: view.theme.px(12)
+  }
+
+  component Pill: Rectangle {
+    id: pill
+    property string text: ""
+    property color ink: view.theme.textPrimary
+    visible: text !== ""
+    width: pillText.width + view.theme.px(22)
+    height: view.theme.px(26)
+    radius: height / 2
+    color: Qt.alpha(view.theme.elevated, 0.8)
+    border.width: 1
+    border.color: view.theme.borderSubtle
 
     Text {
+      id: pillText
       textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      maximumLineCount: view.pane ? 3 : 2147483647
-      elide: view.pane ? Text.ElideRight : Text.ElideNone
-      text: view.manga ? view.manga.title : "Loading"
-      color: view.theme.foreground
+      anchors.centerIn: parent
+      width: Math.min(implicitWidth, view.theme.px(240))
+      elide: Text.ElideRight
+      text: pill.text
+      color: pill.ink
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontHeading
+      font.pixelSize: view.theme.px(12)
+      font.weight: Font.Medium
     }
+  }
 
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      visible: text !== ""
-      text: {
-        if (!view.manga) return ""
-        var people = [view.manga.author, view.manga.artist].filter(function(p, i, all) { return p && all.indexOf(p) === i })
-        return people.join(", ")
-      }
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
-    }
+  Component {
+    id: pageBody
 
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      text: view.manga ? [view.manga.status, view.manga.source].filter(function(s) { return s }).join("   ") : ""
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
+    PageBody {
+      id: body
+      cover: coverItem
+      list: chapters
+      relatedRow: relatedList
+      scroller: hero
 
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      visible: text !== ""
-      text: view.detail ? Browse.sourceHelp(view.manga, view.detail.extension) : ""
-      color: view.theme.urgent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
+      // The hero stands beside the chapters where the page is too short for
+      // both; there, and in the pane, it is narrow.
+      readonly property bool beside: !view.pane && height < view.theme.px(600)
+      readonly property bool narrow: view.pane || beside
+      // A pane too short for its cover shows it small.
+      readonly property bool low: view.pane && height < view.theme.px(600)
+      readonly property bool wide: width >= view.theme.px(1000)
+      readonly property real pad: view.theme.px(view.pane ? 12 : wide ? 32 : 20)
+      readonly property real heroTop: view.pane ? pad : topBar.y + topBar.height + view.theme.px(16)
+      readonly property real barHeight: view.theme.px(view.pane ? 44 : 52)
+      readonly property real listGap: view.theme.px(8)
+      // The chapters keep five rows, whatever the hero holds.
+      readonly property real room: height - heroTop - barHeight - listGap * 2 - 5 * view.theme.px(view.pane ? 40 : 48)
 
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      maximumLineCount: view.pane ? 2 : 2147483647
-      elide: view.pane ? Text.ElideRight : Text.ElideNone
-      visible: text !== ""
-      text: view.manga ? view.manga.genres : ""
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      visible: text !== "" && !view.pane
-      text: Browse.releaseLabel(view.manga, view.releasePeriod)
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    HintBar {
-      theme: view.theme
-      scope: "manga"
-      maxWidth: view.pane ? parent.width : Infinity
-      text: !view.manga ? "" : view.detail.busy ? "saving" : view.manga.inLibrary ? "In library   a remove from library" : "a add to library"
-      color: view.manga && view.manga.inLibrary ? view.accent : view.theme.foreground
-      pixelSize: view.theme.fontSize
-      onKey: function(event) { view.key(event) }
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      visible: text !== ""
-      text: !view.manga || !view.manga.inLibrary || !view.categories.length ? "" : view.categories.filter(function(c) { return view.manga.categories.indexOf(c.id) !== -1 }).map(function(c) { return c.name }).join(", ") || "Default"
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    Text {
-      textFormat: Text.PlainText
-      width: parent.width
-      wrapMode: Text.Wrap
-      visible: text !== ""
-      text: view.detail && view.detail.libraryError ? view.detail.libraryError : view.notice ? view.notice.title + ". " + view.notice.detail : ""
-      color: view.theme.urgent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    // Six lines until a click; then whole, and scrolled once past a third of
-    // the view, so the chapters stay.
-    Flickable {
-      width: parent.width
-      height: Math.min(fullDesc.implicitHeight, view.descOpen ? view.height * 0.35 : fullDesc.implicitHeight)
-      visible: !view.pane && fullDesc.text !== ""
-      clip: true
-      contentHeight: fullDesc.implicitHeight
-      interactive: view.descOpen
-      boundsBehavior: Flickable.StopAtBounds
-      onContentHeightChanged: contentY = 0
-
-      Text {
-        id: fullDesc
-        textFormat: Text.PlainText
+      // The backdrop: the cover decoded tiny and drawn large, so it blurs with
+      // no shader and no layer, fading into the canvas.
+      Item {
         width: parent.width
-        wrapMode: Text.Wrap
-        maximumLineCount: view.descOpen ? 2147483647 : 6
-        elide: Text.ElideRight
-        text: view.manga ? view.manga.description : ""
-        color: view.theme.foreground
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+        height: view.theme.px(420)
+        visible: !view.pane
+        clip: true
 
-        MouseArea {
+        Image {
           anchors.fill: parent
-          enabled: fullDesc.truncated || view.descOpen
-          cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
-          onClicked: view.descOpen = !view.descOpen
+          source: view.pane || !view.open ? "" : coverItem.fileUrl
+          sourceSize.width: 32
+          sourceSize.height: 48
+          fillMode: Image.PreserveAspectCrop
+          smooth: true
+          asynchronous: true
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.alpha(view.theme.canvas, 0.72) }
+            GradientStop { position: 0.45; color: Qt.alpha(view.theme.canvas, 0.5) }
+            GradientStop { position: 1; color: Qt.alpha(view.theme.canvas, 0.62) }
+          }
+        }
+
+        Rectangle {
+          anchors.fill: parent
+          gradient: Gradient {
+            GradientStop { position: 0; color: Qt.alpha(view.theme.canvas, 0.25) }
+            GradientStop { position: 0.62; color: Qt.alpha(view.theme.canvas, 0.68) }
+            GradientStop { position: 1; color: view.theme.canvas }
+          }
         }
       }
-    }
 
-    // Mihon's notes section, Markdown. maximumLineCount does not cap
-    // Markdown, so the height does: long notes must leave the chapters room.
-    Text {
-      width: parent.width
-      height: Math.min(implicitHeight, view.theme.fontSize * 9)
-      clip: true
-      visible: text !== "" && !view.pane
-      wrapMode: Text.Wrap
-      // Markdown, as Mihon shows notes; Browse.notesMarkdown keeps out images, HTML and links.
-      textFormat: Text.MarkdownText
-      text: view.manga ? Browse.notesMarkdown(view.manga.notes) : ""
-      color: view.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-  }
+      Item {
+        id: topBar
+        x: body.pad
+        y: view.theme.px(16)
+        width: parent.width - body.pad * 2
+        height: view.theme.px(34)
+        visible: !view.pane
 
-  // The source's suggestions, under the details. No row for a source
-  // without them or an empty reply; one line for an error.
-  Column {
-    id: relatedBox
-    anchors.top: (info.height > coverBox.height ? info : coverBox).bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: view.theme.fontSize * 2
-    anchors.rightMargin: view.theme.fontSize * 2
-    anchors.topMargin: visible ? view.theme.fontSize * 2 : 0
-    height: visible ? implicitHeight : 0
-    visible: !view.pane && (view.relatedShown || relatedError.text !== "")
-    spacing: view.theme.fontSize * 0.5
+        Act {
+          height: parent.height
+          radius: height / 2
+          icon: "back"
+          text: view.backLabel
+          tip: "Back"
+          command: "manga.back"
+        }
 
-    Text {
-      id: relatedError
-      textFormat: Text.PlainText
-      width: parent.width
-      elide: Text.ElideRight
-      visible: text !== ""
-      text: Browse.relatedLine(view.related)
-      color: view.theme.urgent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
+        Row {
+          anchors.right: parent.right
+          spacing: view.theme.px(8)
 
-    Text {
-      textFormat: Text.PlainText
-      visible: view.relatedShown
-      text: "Related"
-      color: view.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
+          Tile { icon: "reload"; tip: "Refresh from the source"; command: "manga.refresh" }
+          Tile { icon: "external"; tip: "Open in the browser"; command: "manga.openWeb" }
+          Tile { icon: "link"; tip: "Copy the link"; command: "manga.copyLink" }
+          MoreTile {}
+        }
+      }
 
-    ListView {
-      id: relatedList
-      width: parent.width
-      height: view.theme.fontSize * 11
-      visible: view.relatedShown
-      orientation: ListView.Horizontal
-      spacing: view.theme.fontSize
-      clip: true
-      model: view.related.items
+      Flickable {
+        id: hero
+        x: body.pad
+        y: body.heroTop
+        width: body.beside ? Math.round((parent.width - body.pad * 3) * 0.44) : parent.width - body.pad * 2
+        height: body.beside ? parent.height - y - body.listGap : Math.max(0, Math.min(contentHeight, body.room))
+        contentHeight: heroBody.height
+        interactive: contentHeight > height
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
 
-      delegate: Item {
-        id: suggestion
-        required property var modelData
-        required property int index
-        readonly property bool current: view.relatedFocus && index === view.relatedCursor
-        width: view.theme.fontSize * 6
-        height: relatedList.height
-
-        Column {
-          id: suggestionColumn
-          width: parent.width
-          spacing: view.theme.fontSize * 0.25
+        Item {
+          id: heroBody
+          // Room at the right for the scroll bar.
+          width: hero.width - (hero.interactive ? view.theme.px(10) : 0)
+          height: relatedBox.visible ? relatedBox.y + relatedBox.height : Math.max(coverItem.height, details.y + details.height)
 
           Cover {
-            width: parent.width
-            height: width * 1.5
+            id: coverItem
+            width: view.theme.px(body.low ? 48 : body.narrow ? 82 : body.wide ? 212 : 172)
+            height: view.theme.px(body.low ? 72 : body.narrow ? 122 : body.wide ? 318 : 258)
             theme: view.theme
             config: view.config
-            source: suggestion.modelData.cover
-            title: suggestion.modelData.title
-            current: suggestion.current
+            source: view.manga ? view.manga.cover : ""
+            title: view.manga ? view.manga.title : ""
+            card: true
           }
 
-          Text {
-            textFormat: Text.PlainText
+          Column {
+            id: head
+            anchors.left: coverItem.right
+            anchors.leftMargin: view.theme.px(body.narrow ? 12 : 28)
+            anchors.right: parent.right
+            spacing: view.theme.px(body.narrow ? 4 : 10)
+
+            Flow {
+              width: parent.width
+              spacing: view.theme.px(8)
+              visible: !body.narrow && view.manga !== null
+
+              Pill { text: view.manga ? view.manga.status : ""; ink: view.theme.download }
+              Pill { text: view.manga ? view.manga.source : "" }
+
+              // The release label also opens its field.
+              Clickable {
+                id: release
+                theme: view.theme
+                visible: releaseText.text !== ""
+                width: releaseText.implicitWidth + view.theme.px(16)
+                height: view.theme.px(26)
+                radius: view.theme.px(6)
+                tip: "Change the update interval"
+                tipLayer: view.tipLayer
+                command: "manga.interval"
+                scope: view.keyScope
+                onKey: function(event) { view.key(event) }
+                onRun: function(id) { view.command(id) }
+
+                Text {
+                  id: releaseText
+                  textFormat: Text.PlainText
+                  anchors.centerIn: parent
+                  text: Browse.releaseLabel(view.manga, view.releasePeriod).replace("   ", " · ")
+                  color: release.hovered ? view.theme.textPrimary : view.theme.textSecondary
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.px(12)
+                }
+              }
+            }
+
+            Item {
+              width: parent.width
+              height: title.height
+
+              Text {
+                id: title
+                textFormat: Text.PlainText
+                width: parent.width - (backToGrid.visible ? backToGrid.width + view.theme.px(6) : 0)
+                wrapMode: Text.Wrap
+                maximumLineCount: body.low ? 2 : body.narrow ? 3 : 2147483647
+                elide: body.narrow ? Text.ElideRight : Text.ElideNone
+                text: view.manga ? view.manga.title : "Loading"
+                color: view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                // A long light novel title leaves the buttons in view.
+                font.pixelSize: view.theme.px(body.narrow ? 15 : text.length > 80 ? 20 : body.wide ? 28 : 24)
+                font.weight: Font.Bold
+              }
+
+              // Ctrl+Left: the keys go back, and the pane stays.
+              Tile {
+                id: backToGrid
+                anchors.right: parent.right
+                width: view.theme.px(26)
+                height: width
+                visible: view.pane && view.focused
+                icon: "back"
+                iconSize: view.theme.px(14)
+                tip: "Back to the " + view.paneBack
+                command: "manga.paneBack"
+              }
+            }
+
+            Line {
+              width: parent.width
+              font.pixelSize: view.theme.px(body.narrow ? 12 : 14)
+              maximumLineCount: body.narrow ? 1 : 3
+              elide: Text.ElideRight
+              text: {
+                if (!view.manga) return ""
+                const people = [view.manga.author, view.manga.artist].filter(function(p, i, all) { return p && all.indexOf(p) === i }).join(", ")
+                return [people, body.narrow ? "" : view.categoryLine].filter(function(s) { return s }).join("   ·   ")
+              }
+            }
+
+            Line {
+              width: parent.width
+              visible: body.narrow && !body.low && text !== ""
+              maximumLineCount: 1
+              elide: Text.ElideRight
+              color: view.theme.textMuted
+              text: view.manga ? [view.manga.status, view.manga.source].filter(function(s) { return s }).join(" · ") : ""
+            }
+
+            Line {
+              width: parent.width
+              visible: body.narrow && !body.low && text !== ""
+              maximumLineCount: 1
+              elide: Text.ElideRight
+              color: view.theme.textMuted
+              text: view.categoryLine
+            }
+          }
+
+          Column {
+            id: details
+            x: body.narrow ? 0 : head.x
+            y: body.narrow ? Math.max(coverItem.height, head.height) + view.theme.px(body.low ? 8 : 12) : head.height + view.theme.px(16)
+            width: parent.width - x
+            spacing: view.theme.px(body.low ? 8 : 12)
+
+            Flow {
+              width: parent.width
+              spacing: view.theme.px(8)
+              visible: !body.narrow
+
+              Act {
+                variant: "primary"
+                height: view.theme.px(40)
+                visible: view.resume !== ""
+                icon: "play"
+                text: view.resume
+                tip: "Read the next unread chapter"
+                command: "manga.resume"
+              }
+
+              Act {
+                height: view.theme.px(40)
+                icon: "heart"
+                text: view.libraryLabel
+                selected: !!view.manga && view.manga.inLibrary
+                disabled: !view.manga || view.detail.busy
+                tip: selected ? "Remove from the library" : "Add to the library"
+                command: "manga.library"
+              }
+
+              Act { height: view.theme.px(40); icon: "tag"; text: "Categories"; tip: "Categories"; command: "manga.categories" }
+              Act { height: view.theme.px(40); icon: "tracking"; text: "Tracking"; tip: "Tracking"; command: "manga.track" }
+              Act { height: view.theme.px(40); visible: view.offered; icon: "downloads"; text: "Download"; tip: "Download chapters"; command: "manga.downloads" }
+              Act { height: view.theme.px(40); icon: "notes"; text: "Notes"; tip: "Write notes"; command: "manga.notes" }
+            }
+
+            Row {
+              id: resumeRow
+              visible: body.narrow && (view.pane || view.resume !== "")
+              spacing: view.theme.px(6)
+
+              Act {
+                id: resumeButton
+                variant: "primary"
+                readonly property real most: details.width - (openPage.visible ? openPage.width + resumeRow.spacing : 0)
+                // "Resume ch. N" where "Resume chapter N" does not fit.
+                readonly property bool fits: full.advanceWidth + view.theme.px(14 + 28 + 10) <= most
+                visible: view.resume !== ""
+                width: view.pane ? most : Math.min(implicitWidth, most)
+                icon: "play"
+                text: fits ? view.resume : view.resume.replace(/^Resume chapter /, "Resume ch. ")
+                tip: "Read the next unread chapter"
+                command: "manga.resume"
+
+                TextMetrics {
+                  id: full
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.px(13)
+                  font.weight: Font.DemiBold
+                  text: view.resume
+                }
+              }
+
+              Act {
+                id: openPage
+                visible: view.pane
+                text: "Open full page"
+                tip: "Open full page"
+                command: view.paneBack === "grid" ? "library.open" : view.paneBack + ".open"
+              }
+            }
+
+            Row {
+              id: tiles
+              visible: body.narrow
+              spacing: view.theme.px(view.pane ? 4 : 8)
+              readonly property int count: (view.pane ? 9 : 5) - (view.offered ? 0 : 1)
+              readonly property real tile: Math.min(view.theme.px(34), Math.floor((details.width - (count - 1) * spacing) / count))
+
+              Tile {
+                width: tiles.tile
+                icon: "heart"
+                selected: !!view.manga && view.manga.inLibrary
+                disabled: !view.manga || view.detail.busy
+                tip: selected ? "In library. Remove" : "Add to the library"
+                command: "manga.library"
+              }
+              Tile { width: tiles.tile; icon: "tag"; tip: "Categories"; command: "manga.categories" }
+              Tile { width: tiles.tile; icon: "tracking"; tip: "Tracking"; command: "manga.track" }
+              Tile { width: tiles.tile; visible: view.offered; icon: "downloads"; tip: "Download chapters"; command: "manga.downloads" }
+              Tile { width: tiles.tile; icon: "notes"; tip: "Notes"; command: "manga.notes" }
+              Tile { width: tiles.tile; visible: view.pane; icon: "reload"; tip: "Refresh from the source"; command: "manga.refresh" }
+              Tile { width: tiles.tile; visible: view.pane; icon: "external"; tip: "Open in the browser"; command: "manga.openWeb" }
+              Tile { width: tiles.tile; visible: view.pane; icon: "link"; tip: "Copy the link"; command: "manga.copyLink" }
+              MoreTile { width: tiles.tile; visible: view.pane }
+            }
+
+            // What the last command did or could not do, and what is wrong.
+            Line {
+              width: parent.width
+              color: view.theme.urgent
+              text: view.detail && view.detail.libraryError ? view.detail.libraryError : view.notice ? view.notice.title + ". " + view.notice.detail : ""
+            }
+
+            Line {
+              width: parent.width
+              color: view.theme.urgent
+              text: view.detail ? Browse.sourceHelp(view.manga, view.detail.extension) : ""
+            }
+
+            Flow {
+              width: parent.width
+              spacing: view.theme.px(6)
+              visible: !view.pane && genres.count > 0
+
+              Repeater {
+                id: genres
+                model: view.manga && view.manga.genres ? view.manga.genres.split(", ") : []
+                Pill {
+                  required property string modelData
+                  text: modelData
+                  ink: view.theme.textSecondary
+                }
+              }
+            }
+
+            // Six lines until a click, four in the pane; then whole, and
+            // scrolled once past a third of the view, so the chapters stay.
+            Flickable {
+              width: Math.min(parent.width, view.theme.px(760))
+              height: Math.min(story.implicitHeight, view.descOpen ? view.height * 0.35 : story.implicitHeight)
+              visible: story.text !== ""
+              clip: true
+              contentHeight: story.implicitHeight
+              interactive: view.descOpen
+              boundsBehavior: Flickable.StopAtBounds
+              onContentHeightChanged: contentY = 0
+
+              Text {
+                id: story
+                textFormat: Text.PlainText
+                width: parent.width
+                wrapMode: Text.Wrap
+                maximumLineCount: view.descOpen ? 2147483647 : view.pane ? 4 : 6
+                elide: Text.ElideRight
+                lineHeight: 1.25
+                text: view.manga ? view.manga.description : ""
+                color: view.theme.textSecondary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(view.pane ? 12 : 13)
+
+                MouseArea {
+                  id: storyArea
+                  anchors.fill: parent
+                  enabled: story.truncated || view.descOpen
+                  cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+                  onClicked: {
+                    view.descOpen = !view.descOpen
+                    view.poked()
+                  }
+                }
+              }
+            }
+
+            Text {
+              textFormat: Text.PlainText
+              visible: story.text !== "" && storyArea.enabled
+              text: view.descOpen ? "Show less" : "Show more"
+              color: view.accent
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(12)
+              font.weight: Font.Medium
+
+              MouseArea {
+                anchors.fill: parent
+                anchors.margins: -view.theme.px(4)
+                cursorShape: Qt.PointingHandCursor
+                onClicked: {
+                  view.descOpen = !view.descOpen
+                  view.poked()
+                }
+              }
+            }
+
+            Line {
+              width: parent.width
+              visible: view.pane && text !== ""
+              maximumLineCount: 2
+              elide: Text.ElideRight
+              color: view.theme.textMuted
+              text: view.manga ? view.manga.genres : ""
+            }
+
+            // Mihon's notes section, Markdown. maximumLineCount does not cap
+            // Markdown, so the height does.
+            Rectangle {
+              width: Math.min(parent.width, notes.implicitWidth + view.theme.px(24), view.theme.px(760))
+              height: notes.height + view.theme.px(16)
+              visible: notes.text !== "" && !view.pane
+              radius: view.theme.px(8)
+              color: Qt.alpha(view.theme.bookmark, 0.1)
+              border.width: 1
+              border.color: Qt.alpha(view.theme.bookmark, 0.4)
+
+              Text {
+                id: notes
+                x: view.theme.px(12)
+                y: view.theme.px(8)
+                width: Math.min(details.width, view.theme.px(760)) - view.theme.px(24)
+                height: Math.min(implicitHeight, view.theme.px(108))
+                clip: true
+                wrapMode: Text.Wrap
+                // Markdown, as Mihon shows notes; Browse.notesMarkdown keeps out images, HTML and links.
+                textFormat: Text.MarkdownText
+                text: view.manga ? Browse.notesMarkdown(view.manga.notes) : ""
+                color: view.theme.bookmark
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(12)
+              }
+            }
+          }
+
+          // The source's suggestions, under the details. No row for a source
+          // without them or an empty reply; one line for an error.
+          Column {
+            id: relatedBox
+            y: Math.max(coverItem.height, details.y + details.height) + view.theme.px(20)
             width: parent.width
-            elide: Text.ElideRight
-            text: suggestion.modelData.title
-            color: suggestion.current ? view.accent : suggestion.modelData.inLibrary ? view.theme.muted : view.theme.foreground
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
-          }
-        }
+            visible: !view.pane && (view.relatedShown || relatedError.text !== "")
+            spacing: view.theme.px(8)
 
-        MouseArea {
-          anchors.fill: parent
-          onClicked: {
-            view.relatedFocus = true
-            view.relatedCursor = suggestion.index
-          }
-          onDoubleClicked: {
-            view.relatedFocus = true
-            view.relatedCursor = suggestion.index
-            view.key(Commands.enter())
-          }
-        }
-      }
-    }
-  }
+            Line {
+              id: relatedError
+              width: parent.width
+              color: view.theme.urgent
+              text: Browse.relatedLine(view.related)
+            }
 
-  // The pane's description (a click shows it whole) and its count line
-  // with the Resume button, where the full page has the related row and the
-  // list's header.
-  Column {
-    id: paneBlock
-    visible: view.pane
-    anchors.top: (info.height > coverBox.height ? info : coverBox).bottom
-    anchors.topMargin: view.pad * 0.5
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: view.pad
-    anchors.rightMargin: view.pad
-    spacing: view.theme.fontSize * 0.5
+            Item {
+              width: parent.width
+              height: view.theme.px(26)
+              visible: view.relatedShown
 
-    Flickable {
-      width: parent.width
-      height: Math.min(descText.implicitHeight, view.descOpen ? view.height * 0.35 : descText.implicitHeight)
-      visible: descText.text !== ""
-      clip: true
-      contentHeight: descText.implicitHeight
-      interactive: view.descOpen
-      boundsBehavior: Flickable.StopAtBounds
+              Text {
+                textFormat: Text.PlainText
+                anchors.verticalCenter: parent.verticalCenter
+                text: "Related"
+                color: view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(15)
+                font.weight: Font.DemiBold
+              }
 
-      Text {
-        id: descText
-        textFormat: Text.PlainText
-        width: parent.width
-        wrapMode: Text.Wrap
-        maximumLineCount: view.descOpen ? 2147483647 : 4
-        elide: Text.ElideRight
-        text: view.manga ? view.manga.description : ""
-        color: view.theme.foreground
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+              Tile {
+                anchors.right: parent.right
+                width: view.theme.px(26)
+                height: width
+                visible: view.relatedFocus
+                icon: "close"
+                iconSize: view.theme.px(14)
+                tip: "Back to the chapters"
+                command: "manga.relatedClose"
+              }
+            }
 
-        MouseArea {
-          anchors.fill: parent
-          onClicked: {
-            view.descOpen = !view.descOpen
-            view.poked()
-          }
-        }
-      }
-    }
+            ListView {
+              id: relatedList
+              width: parent.width
+              height: view.theme.px(182)
+              visible: view.relatedShown
+              orientation: ListView.Horizontal
+              spacing: view.theme.px(12)
+              clip: true
+              model: view.related.items
 
-    Item {
-      width: parent.width
-      height: view.theme.fontSize * 2
+              delegate: Item {
+                id: suggestion
+                required property var modelData
+                required property int index
+                readonly property bool current: view.relatedFocus && index === view.relatedCursor
+                width: view.theme.px(100)
+                height: relatedList.height
 
-      Text {
-        textFormat: Text.PlainText
-        anchors.left: parent.left
-        anchors.right: resumeButton.visible ? resumeButton.left : parent.right
-        anchors.rightMargin: view.theme.fontSize
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        text: {
-          if (!view.detail) return ""
-          if (view.detail.state === "loading") return "Loading chapters"
-          var hidden = view.detail.chapters.length - view.shown.length
-          return [view.detail.chapters.length + " chapters", hidden ? hidden + " hidden" : ""].filter(function(s) { return s }).join("   ")
-        }
-        color: view.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
+                Cover {
+                  id: suggested
+                  x: view.theme.px(4)
+                  y: view.theme.px(4)
+                  width: parent.width - view.theme.px(8)
+                  height: width * 1.5
+                  theme: view.theme
+                  config: view.config
+                  source: suggestion.modelData.cover
+                  title: suggestion.modelData.title
+                  current: suggestion.current
+                }
 
-      Rectangle {
-        id: resumeButton
-        anchors.right: parent.right
-        anchors.verticalCenter: parent.verticalCenter
-        visible: view.resume !== ""
-        width: Math.min(resumeText.implicitWidth + view.theme.fontSize, parent.width * 0.7)
-        height: resumeText.implicitHeight + view.theme.fontSize * 0.5
-        color: view.accent
+                Text {
+                  textFormat: Text.PlainText
+                  anchors.top: suggested.bottom
+                  anchors.topMargin: view.theme.px(8)
+                  x: suggested.x
+                  width: suggested.width
+                  elide: Text.ElideRight
+                  text: suggestion.modelData.title
+                  color: suggestion.current ? view.accent : suggestion.modelData.inLibrary ? view.theme.textMuted : view.theme.textPrimary
+                  font.family: view.theme.fontFamily
+                  font.pixelSize: view.theme.px(12)
+                }
 
-        Text {
-          id: resumeText
-          textFormat: Text.PlainText
-          anchors.centerIn: parent
-          width: parent.width - view.theme.fontSize
-          horizontalAlignment: Text.AlignHCenter
-          elide: Text.ElideRight
-          text: view.resume.replace(/^Resume chapter /, "Resume Ch.") + "  space"
-          color: view.theme.background
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
-        }
-
-        MouseArea {
-          anchors.fill: parent
-          cursorShape: Qt.PointingHandCursor
-          onClicked: {
-            view.poked()
-            view.run("manga.resume")
-          }
-        }
-      }
-    }
-  }
-
-  ListView {
-    id: chapters
-    anchors.top: view.pane ? paneBlock.bottom : relatedBox.bottom
-    anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.pad
-    clip: true
-    model: view.shown
-
-    header: Text {
-      textFormat: Text.PlainText
-      visible: !view.pane
-      height: view.pane ? 0 : implicitHeight
-      bottomPadding: view.theme.fontSize * 0.5
-      text: {
-        if (!view.detail) return ""
-        if (view.detail.state === "loading") return "Loading chapters"
-        var hidden = view.detail.chapters.length - view.shown.length
-        return [view.detail.chapters.length + " chapters", hidden ? hidden + " hidden by the filter" : "", view.resume ? view.resume + ": space" : ""].filter(function(s) { return s }).join("   ")
-      }
-      color: view.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    delegate: Rectangle {
-      id: row
-      required property var modelData
-      required property int index
-      readonly property bool current: index === view.cursor
-      readonly property bool inRange: {
-        if (!view.selecting) return false
-        if (!view.picked) return index >= Math.min(view.cursor, view.anchor) && index <= Math.max(view.cursor, view.anchor)
-        for (let i = 0; i < view.picked.length; i++) if (view.picked[i] === modelData.id) return true
-        return false
-      }
-      readonly property string marker: Downloads.marker(modelData, view.queue)
-      width: chapters.width
-      height: view.theme.fontSize * 2
-      // While selecting, the background marks the cursor and the bar the
-      // selected rows, as in the Library.
-      color: current ? view.theme.selected : "transparent"
-
-      Rectangle {
-        visible: row.inRange
-        width: view.theme.fontSize * 0.25
-        height: parent.height
-        color: view.accent
-      }
-
-      MouseArea {
-        anchors.fill: parent
-        onClicked: {
-          view.cursor = row.index
-          view.poked()
-        }
-        onDoubleClicked: {
-          view.cursor = row.index
-          view.poked()
-          view.key(Commands.enter())
-        }
-      }
-
-      // A right click ends a chapter selection, so the menu's actions take
-      // this chapter alone.
-      TapHandler {
-        acceptedButtons: Qt.RightButton
-        onTapped: function(eventPoint) {
-          view.endSelect()
-          view.cursor = row.index
-          view.poked()
-          view.menuRequested(eventPoint.scenePosition.x, eventPoint.scenePosition.y)
-        }
-      }
-
-      Text {
-        textFormat: Text.PlainText
-        anchors.left: parent.left
-        anchors.leftMargin: view.theme.fontSize * 0.5
-        anchors.right: mark.left
-        anchors.rightMargin: view.theme.fontSize
-        anchors.verticalCenter: parent.verticalCenter
-        elide: Text.ElideRight
-        // Mihon marks a bookmark with an icon and the accent color.
-        text: (row.modelData.bookmarked ? "★ " : "") + Chapters.label(row.modelData.name, row.modelData.number, view.prefs.chapterDisplay)
-        color: row.current ? view.selectedText : row.modelData.read ? view.theme.muted : row.modelData.bookmarked ? view.accent : view.theme.foreground
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-      }
-
-      Text {
-        id: mark
-        textFormat: Text.PlainText
-        anchors.right: meta.left
-        anchors.rightMargin: text ? view.theme.fontSize * 1.5 : 0
-        anchors.verticalCenter: parent.verticalCenter
-        text: row.marker
-        color: row.marker === "failed" ? view.theme.urgent : view.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-
-      Text {
-        id: meta
-        textFormat: Text.PlainText
-        anchors.right: parent.right
-        anchors.rightMargin: view.theme.fontSize * 0.5
-        anchors.verticalCenter: parent.verticalCenter
-        // The pane has no room for the scanlator.
-        text: (view.pane ? [row.modelData.date] : [row.modelData.scanlator, row.modelData.date]).filter(function(s) { return s }).join("   ")
-        color: view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-    }
-  }
-
-  // Under an open panel: a click outside it never reaches a chapter.
-  MouseArea {
-    anchors.fill: parent
-    visible: view.optionsOpen || view.picking || view.downloadsOpen || view.writing || view.coverEditing || view.intervalEditing || view.dupesOpen || view.removing || view.deleting !== null
-    // An armed confirm takes every button, so a right click opens no menu.
-    acceptedButtons: view.removing || view.deleting !== null ? Qt.AllButtons : Qt.LeftButton
-    onClicked: view.disarm()
-  }
-
-  // The cover path field (e): an image file's path, as Settings takes a folder's.
-  Rectangle {
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 44)
-    height: coverColumn.height + view.theme.fontSize * 2
-    visible: view.coverEditing
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
-
-    Column {
-      id: coverColumn
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
-      spacing: view.theme.fontSize * 0.5
-
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        wrapMode: Text.Wrap
-        text: "Cover image file" + (view.coverNote ? "   " + view.coverNote : "")
-        color: view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-
-      TextInput {
-        id: coverField
-        width: parent.width
-        clip: true
-        color: view.theme.foreground
-        selectionColor: view.theme.selected
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-        Keys.onPressed: function(event) { view.key(event) }
-      }
-    }
-  }
-
-  // The interval field (i, #440): days between library updates, 0 for automatic.
-  Rectangle {
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 44)
-    height: intervalColumn.height + view.theme.fontSize * 2
-    visible: view.intervalEditing
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
-
-    Column {
-      id: intervalColumn
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
-      spacing: view.theme.fontSize * 0.5
-
-      Text {
-        textFormat: Text.PlainText
-        width: parent.width
-        wrapMode: Text.Wrap
-        text: "Days between updates, 0 for automatic" + (view.intervalNote ? "   " + view.intervalNote : "")
-        color: view.theme.muted
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-
-      TextInput {
-        id: intervalField
-        width: parent.width
-        clip: true
-        color: view.theme.foreground
-        selectionColor: view.theme.selected
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-        Keys.onPressed: function(event) { view.key(event) }
-      }
-    }
-  }
-
-  // The notes editor: Markdown as typed, shown rendered on the manga.
-  Rectangle {
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 44)
-    height: Math.min(parent.height - view.theme.fontSize * 4, view.theme.fontSize * 20)
-    visible: view.writing
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
-
-    Text {
-      id: notesTitle
-      textFormat: Text.PlainText
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
-      elide: Text.ElideRight
-      text: "Notes" + (view.notesNote ? "   " + view.notesNote : "")
-      color: view.theme.muted
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    Flickable {
-      id: notesScroll
-      anchors.top: notesTitle.bottom
-      anchors.bottom: parent.bottom
-      anchors.left: parent.left
-      anchors.right: parent.right
-      anchors.margins: view.theme.fontSize
-      clip: true
-      contentHeight: notesField.contentHeight
-
-      TextEdit {
-        id: notesField
-        textFormat: TextEdit.PlainText
-        width: notesScroll.width
-        wrapMode: TextEdit.Wrap
-        color: view.theme.foreground
-        selectionColor: view.theme.selected
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-        onCursorRectangleChanged: {
-          if (cursorRectangle.y < notesScroll.contentY) notesScroll.contentY = cursorRectangle.y
-          else if (cursorRectangle.y + cursorRectangle.height > notesScroll.contentY + notesScroll.height) notesScroll.contentY = cursorRectangle.y + cursorRectangle.height - notesScroll.height
-        }
-        // Shift+Enter is a new line; the window takes Enter (save) and Esc.
-        Keys.onPressed: function(event) {
-          if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ShiftModifier)) event.accepted = false
-          else view.key(event)
-        }
-      }
-    }
-  }
-
-  // Mihon's download menu.
-  DownloadMenu {
-    id: downloadMenu
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    visible: view.downloadsOpen
-    width: Math.min(view.theme.fontSize * 30, view.width - view.theme.fontSize * 4)
-    theme: view.theme
-    cursor: view.downloadsCursor
-    counting: view.counting
-    note: view.downloadsNote
-    onMoved: function(index) { view.downloadsCursor = index }
-    onKey: function(event) { view.key(event) }
-  }
-
-  // The chapter filter and sort, drawn as the Library's panel.
-  Rectangle {
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    // The clamp binds only while the panel is open: bound all the time it costs +20 MB of peak VRAM at start-up.
-    width: view.optionsOpen ? Math.min(view.theme.fontSize * 30, view.width - view.theme.fontSize * 4) : view.theme.fontSize * 30
-    // A manga with many scanlators scrolls the rows rather than run off.
-    height: Math.min(parent.height - view.theme.fontSize * 4, options.contentHeight + optionsNoteText.height + view.theme.fontSize * 2)
-    visible: view.optionsOpen
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
-
-    ListView {
-      id: options
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
-      height: parent.height - optionsNoteText.height - view.theme.fontSize * 2
-      clip: true
-      model: view.optionRows
-      currentIndex: view.optionsCursor
-      onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
-
-      delegate: Column {
-        id: option
-        required property var modelData
-        required property int index
-        readonly property bool current: index === view.optionsCursor
-        readonly property bool on: modelData.state !== "" && modelData.state !== "off"
-        width: options.width
-
-        Text {
-          textFormat: Text.PlainText
-          visible: option.index === 0 || !view.optionRows[option.index - 1] || option.modelData.kind !== view.optionRows[option.index - 1].kind
-          topPadding: option.index === 0 ? 0 : view.theme.fontSize * 0.8
-          text: ({ filter: "Filter", scanlator: "Scanlators (exclude)", sort: "Sort", display: "Chapter label", "default": "Default", reset: "Reset" })[option.modelData.kind]
-          color: view.theme.muted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          width: parent.width
-          elide: Text.ElideRight
-          text: ({ off: "[ ] ", include: "[+] ", exclude: "[-] ", "": "    ", asc: " ↑  ", desc: " ↓  ", on: " *  " })[option.modelData.state] + option.modelData.label
-          color: option.current ? view.accent : option.on || option.modelData.kind === "default" ? view.theme.foreground : view.theme.muted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-
-          MouseArea {
-            anchors.fill: parent
-            onClicked: view.optionsCursor = option.index
-            onDoubleClicked: {
-              view.optionsCursor = option.index
-              view.key(Commands.enter())
+                MouseArea {
+                  anchors.fill: parent
+                  cursorShape: Qt.PointingHandCursor
+                  onClicked: {
+                    view.relatedFocus = true
+                    view.relatedCursor = suggestion.index
+                  }
+                  onDoubleClicked: {
+                    view.relatedFocus = true
+                    view.relatedCursor = suggestion.index
+                    view.key(Commands.enter())
+                  }
+                }
+              }
             }
           }
         }
       }
-    }
 
-    Text {
-      id: optionsNoteText
-      textFormat: Text.PlainText
-      anchors.top: options.bottom
-      x: options.x
-      width: options.width
-      height: text === "" ? 0 : implicitHeight
-      topPadding: view.theme.fontSize * 0.8
-      wrapMode: Text.Wrap
-      text: view.optionsNote
-      color: view.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-  }
-
-  Rectangle {
-    id: picker
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(view.theme.fontSize * 28, view.width - view.theme.fontSize * 4)
-    height: Math.min(parent.height - view.theme.fontSize * 4, pickList.contentHeight + view.theme.fontSize * 2)
-    visible: view.picking
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
-
-    ListView {
-      id: pickList
-      anchors.fill: parent
-      anchors.margins: view.theme.fontSize
-      clip: true
-      model: view.categories
-      currentIndex: view.pickCursor
-
-      header: Text {
-        textFormat: Text.PlainText
-        width: pickList.width
-        bottomPadding: view.theme.fontSize * 0.5
-        wrapMode: Text.Wrap
-        text: !view.manga || view.manga.inLibrary ? (view.categories.length ? "Categories" : "No categories yet. Press c in the Library to make one.") : "Add the manga to the library first: a"
-        color: view.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
-      }
-
-      delegate: Rectangle {
-        id: pick
-        required property var modelData
-        required property int index
-        readonly property bool current: index === view.pickCursor
-        readonly property bool member: view.manga !== null && view.manga.categories.indexOf(modelData.id) !== -1
-        width: pickList.width
-        height: view.theme.fontSize * 2
-        color: current ? view.theme.selected : "transparent"
-
-        MouseArea {
-          anchors.fill: parent
-          onClicked: view.pickCursor = pick.index
-          onDoubleClicked: {
-            view.pickCursor = pick.index
-            view.key(Commands.enter())
-          }
-        }
-
-        Text {
-          textFormat: Text.PlainText
-          anchors.left: parent.left
-          anchors.leftMargin: view.theme.fontSize * 0.5
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
-          elide: Text.ElideRight
-          text: (pick.member ? "[x] " : "[ ] ") + pick.modelData.name
-          color: pick.current ? view.selectedText : pick.member ? view.theme.foreground : view.theme.muted
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
+      // The hero fades out where more of it lies below, and a bar shows how much.
+      Rectangle {
+        x: hero.x
+        width: hero.width
+        height: view.theme.px(body.low ? 10 : 32)
+        y: hero.y + hero.height - height
+        visible: hero.interactive && !hero.atYEnd
+        gradient: Gradient {
+          GradientStop { position: 0; color: Qt.alpha(view.theme.canvas, 0) }
+          GradientStop { position: 1; color: Qt.alpha(view.theme.canvas, 0.8) }
         }
       }
-    }
-  }
 
-  // Mihon's DuplicateMangaDialog: Enter opens the library manga, M
-  // migrates it to this one, a adds this one anyway.
-  Rectangle {
-    anchors.top: parent.top
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    width: Math.min(view.theme.fontSize * 40, view.width - view.theme.fontSize * 4)
-    height: Math.min(parent.height - view.theme.fontSize * 4, dupesHead.height + dupeList.contentHeight + dupesHint.height + view.theme.fontSize * 3)
-    visible: view.dupesOpen
-    color: Qt.alpha(view.theme.panel, 1)
-    border.width: 1
-    border.color: view.theme.panelBorder
+      Rectangle {
+        x: hero.x + hero.width - width
+        y: hero.y + hero.visibleArea.yPosition * hero.height
+        width: view.theme.px(4)
+        height: Math.max(view.theme.px(20), hero.visibleArea.heightRatio * hero.height)
+        radius: width / 2
+        visible: hero.interactive
+        color: Qt.alpha(view.theme.textMuted, 0.5)
+      }
 
-    Text {
-      id: dupesHead
-      textFormat: Text.PlainText
-      x: view.theme.fontSize
-      y: view.theme.fontSize
-      width: parent.width - view.theme.fontSize * 2
-      bottomPadding: view.theme.fontSize * 0.5
-      wrapMode: Text.Wrap
-      text: "Possible duplicates. You have manga in your library with a similar name."
-      color: view.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
+      ChapterBar {
+        id: chapterBar
+        x: body.beside ? hero.x + hero.width + body.pad : body.pad
+        y: body.beside ? body.heroTop - view.theme.px(8) : hero.y + hero.height + body.listGap
+        // An armed confirm is over what blocks the page.
+        z: armed !== "" ? 2 : 0
+        width: parent.width - x - body.pad
+        height: body.barHeight
+        theme: view.theme
+        accent: view.accent
+        narrow: body.narrow
+        counts: view.counts
+        selecting: view.selecting
+        selected: view.selecting ? view.markedChapters().length : 0
+        armed: view.deleting ? "delete" : view.removing ? "remove" : ""
+        doomed: view.deleting ? view.deleting.length : 0
+        offered: view.offered
+        scope: view.keyScope
+        tipLayer: view.tipLayer
+        onKey: function(event) { view.key(event) }
+        onRun: function(id) { view.command(id) }
+      }
 
-    ListView {
-      id: dupeList
-      anchors.top: dupesHead.bottom
-      x: dupesHead.x
-      width: dupesHead.width
-      height: parent.height - dupesHead.height - dupesHint.height - view.theme.fontSize * 3
-      clip: true
-      model: view.dupes
-      currentIndex: view.dupesCursor
-      onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+      Rectangle {
+        anchors.top: chapterBar.bottom
+        x: chapterBar.x
+        width: chapterBar.width
+        height: 1
+        color: view.theme.borderSubtle
+      }
 
-      delegate: Rectangle {
-        id: dupe
-        required property var modelData
-        required property int index
-        readonly property bool current: index === view.dupesCursor
-        width: dupeList.width
-        height: dupeText.implicitHeight + view.theme.fontSize * 0.6
-        color: current ? view.theme.selected : "transparent"
+      ListView {
+        id: chapters
+        anchors.top: chapterBar.bottom
+        anchors.topMargin: view.theme.px(4)
+        anchors.bottom: parent.bottom
+        x: chapterBar.x
+        width: chapterBar.width
+        clip: true
+        model: view.shown
 
-        MouseArea {
-          anchors.fill: parent
-          onClicked: view.dupesCursor = dupe.index
-          onDoubleClicked: {
-            view.dupesCursor = dupe.index
+        delegate: ChapterRow {
+          id: row
+          required property var modelData
+          required property int index
+          readonly property bool inRange: {
+            if (!view.selecting) return false
+            if (!view.picked) return index >= Math.min(view.cursor, view.anchor) && index <= Math.max(view.cursor, view.anchor)
+            for (let i = 0; i < view.picked.length; i++) if (view.picked[i] === modelData.id) return true
+            return false
+          }
+          width: chapters.width
+          theme: view.theme
+          accent: view.accent
+          narrow: view.pane
+          name: Chapters.label(modelData.name, modelData.number, view.prefs.chapterDisplay)
+          scanlator: modelData.scanlator
+          date: modelData.date
+          read: modelData.read
+          bookmarked: modelData.bookmarked
+          marker: Downloads.marker(modelData, view.queue)
+          offered: view.offered
+          current: index === view.cursor
+          cursorColor: view.pane && !view.focused ? view.theme.cursorIdle : view.accent
+          chosen: inRange
+          selecting: view.selecting
+          scope: view.keyScope
+          tipLayer: view.tipLayer
+          onPointed: view.point(index)
+          onOpened: {
+            view.point(index)
             view.key(Commands.enter())
           }
+          onChecked: view.check(index)
+          // A right click ends a chapter selection, so the menu's actions take
+          // this chapter alone.
+          onMenu: function(x, y) {
+            view.endSelect()
+            view.point(index)
+            view.menuRequested(x, y)
+          }
+          onKey: function(event) { view.key(event) }
+          onRun: function(id) { view.command(id) }
         }
+      }
+
+      // Under an open panel: a click outside it never reaches a chapter.
+      MouseArea {
+        anchors.fill: parent
+        z: 1
+        visible: view.panel !== "" || view.removing || view.deleting !== null
+        hoverEnabled: true
+        // An armed confirm takes every button, so a right click opens no menu.
+        acceptedButtons: view.removing || view.deleting !== null ? Qt.AllButtons : Qt.LeftButton
+        onClicked: view.disarm()
+        onWheel: function(wheel) { wheel.accepted = true }
+      }
+
+      Loader {
+        id: panelLoader
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: body.panelMargin
+        z: 3
+        sourceComponent: ({ notes: notesPanel, cover: coverPanel, interval: intervalPanel, duplicates: dupesPanel, categories: categoriesPanel, options: optionsPanel, downloads: downloadsPanel })[view.panel] || null
+      }
+      readonly property real panelMargin: view.theme.px(view.pane ? 10 : 24)
+      // What a panel may take, and what is left of that under its header.
+      function panelWidth(n) { return Math.min(view.theme.px(n), width - panelMargin * 2) }
+      readonly property real panelRoom: height - panelMargin * 2 - view.theme.px(48 + 16)
+
+      component Frame: Panel {
+        theme: view.theme
+        scope: view.keyScope
+        tipLayer: view.tipLayer
+        onKey: function(event) { view.key(event) }
+        onRun: function(id) { view.command(id) }
+      }
+
+      // A panel with a field: its close button, as Cancel, sends Esc.
+      component FieldFrame: Frame {
+        id: frame
+        // What the field takes, until note says how the save went.
+        property string help: ""
+        property string note: ""
+        default property alias fields: slot.data
+        onClosed: view.key(Commands.escape())
 
         Column {
-          id: dupeText
-          anchors.left: parent.left
-          anchors.leftMargin: view.theme.fontSize * 0.5
-          anchors.right: parent.right
-          anchors.verticalCenter: parent.verticalCenter
+          width: parent.width
+          spacing: view.theme.px(12)
 
-          Text {
-            textFormat: Text.PlainText
+          Item {
+            id: slot
             width: parent.width
-            elide: Text.ElideRight
-            text: dupe.modelData.title
-            color: dupe.current ? view.selectedText : view.theme.foreground
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSize
+            height: childrenRect.height
           }
 
-          Text {
-            textFormat: Text.PlainText
+          Line {
             width: parent.width
-            elide: Text.ElideRight
-            text: [dupe.modelData.source, dupe.modelData.author, dupe.modelData.total + (dupe.modelData.total === 1 ? " chapter" : " chapters")].filter(function(t) { return t !== "" }).join("   ")
-            color: dupe.current ? view.selectedText : view.theme.muted
-            font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
+            color: frame.note !== "" ? view.theme.accentText : view.theme.textSecondary
+            text: frame.note || frame.help
+          }
+
+          Row {
+            spacing: view.theme.px(8)
+            Button { theme: view.theme; text: "Save"; onClicked: view.key(Commands.enter()) }
+            Button { theme: view.theme; text: "Cancel"; onClicked: view.key(Commands.escape()) }
           }
         }
       }
-    }
 
-    HintBar {
-      id: dupesHint
-      anchors.top: dupeList.bottom
-      anchors.topMargin: view.theme.fontSize
-      x: dupesHead.x
-      maxWidth: dupesHead.width
-      theme: view.theme
-      text: "enter open   M migrate to this   a add anyway   esc cancel"
-      scope: "manga-duplicates"
-      color: view.theme.foreground
-      pixelSize: view.theme.fontSmall
-      onKey: function(event) { view.key(event) }
+      component Input: TextInput {
+        anchors.fill: parent
+        verticalAlignment: TextInput.AlignVCenter
+        color: view.theme.textPrimary
+        selectionColor: view.theme.accentWash
+        selectedTextColor: view.theme.textPrimary
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.px(13)
+        Keys.onPressed: function(event) { view.key(event) }
+        onTextChanged: view.fieldText = text
+      }
+
+      // The cover path field (e): an image file's path, as Settings takes a folder's.
+      Component {
+        id: coverPanel
+        FieldFrame {
+          width: body.panelWidth(520)
+          title: "Set the cover"
+          note: view.coverNote
+
+          Field {
+            theme: view.theme
+            width: parent.width
+            input: coverField
+            placeholder: "Path of an image file"
+            Input {
+              id: coverField
+              Component.onCompleted: { view.fieldText = ""; forceActiveFocus() }
+            }
+          }
+        }
+      }
+
+      // The interval field (i, #440): days between library updates, 0 for automatic.
+      Component {
+        id: intervalPanel
+        FieldFrame {
+          width: body.panelWidth(400)
+          title: "Update interval"
+          help: "Days between updates, 0 for automatic"
+          note: view.intervalNote
+
+          Field {
+            theme: view.theme
+            width: parent.width
+            input: intervalField
+            Input {
+              id: intervalField
+              Component.onCompleted: {
+                text = view.manga && view.manga.fetchInterval < 0 ? String(-view.manga.fetchInterval) : "0"
+                selectAll()
+                forceActiveFocus()
+              }
+            }
+          }
+        }
+      }
+
+      // The notes editor: Markdown as typed, shown rendered on the manga.
+      Component {
+        id: notesPanel
+        FieldFrame {
+          width: body.panelWidth(520)
+          title: "Notes"
+          help: "Shift+Enter starts a new line"
+          note: view.notesNote
+
+          Rectangle {
+            width: parent.width
+            height: Math.max(view.theme.px(60), Math.min(view.theme.px(200), body.panelRoom - view.theme.px(80)))
+            radius: view.theme.px(6)
+            color: view.theme.surface
+            border.width: 2
+            border.color: view.theme.accent
+
+            Flickable {
+              id: notesScroll
+              anchors.fill: parent
+              anchors.margins: view.theme.px(10)
+              clip: true
+              contentHeight: notesField.contentHeight
+
+              TextEdit {
+                id: notesField
+                textFormat: TextEdit.PlainText
+                width: notesScroll.width
+                height: Math.max(notesScroll.height, contentHeight)
+                wrapMode: TextEdit.Wrap
+                color: view.theme.textPrimary
+                selectionColor: view.theme.accentWash
+                selectedTextColor: view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+                onTextChanged: view.fieldText = text
+                Component.onCompleted: {
+                  text = view.manga.notes
+                  view.fieldText = text
+                  cursorPosition = length
+                  forceActiveFocus()
+                }
+                onCursorRectangleChanged: {
+                  if (cursorRectangle.y < notesScroll.contentY) notesScroll.contentY = cursorRectangle.y
+                  else if (cursorRectangle.y + cursorRectangle.height > notesScroll.contentY + notesScroll.height) notesScroll.contentY = cursorRectangle.y + cursorRectangle.height - notesScroll.height
+                }
+                // Shift+Enter is a new line; the window takes Enter (save) and Esc.
+                Keys.onPressed: function(event) {
+                  if ((event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && (event.modifiers & Qt.ShiftModifier)) event.accepted = false
+                  else view.key(event)
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // Mihon's download menu.
+      Component {
+        id: downloadsPanel
+        DownloadMenu {
+          width: body.panelWidth(360)
+          theme: view.theme
+          cursor: view.downloadsCursor
+          counting: view.counting
+          note: view.downloadsNote
+          room: body.panelRoom
+          scope: view.keyScope
+          tipLayer: view.tipLayer
+          onMoved: function(index) { view.downloadsCursor = index }
+          onCounted: function(text) { view.fieldText = text }
+          onClosed: view.endEdit()
+          onKey: function(event) { view.key(event) }
+          onRun: function(id) { view.command(id) }
+        }
+      }
+
+      // The chapter filter and sort. A manga with many scanlators scrolls the
+      // rows rather than run off.
+      Component {
+        id: optionsPanel
+        Frame {
+          width: body.panelWidth(360)
+          title: "Filter & sort"
+          closeCommand: "manga.optionsClose"
+
+          Column {
+            x: -view.theme.px(8)
+            width: parent.width + view.theme.px(16)
+
+            ListView {
+              id: options
+              width: parent.width
+              height: Math.min(contentHeight, body.panelRoom - optionsNoteText.height)
+              clip: true
+              model: view.optionRows
+              currentIndex: view.optionsCursor
+              onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+
+              delegate: Column {
+                id: option
+                required property var modelData
+                required property int index
+                readonly property string kind: modelData.kind
+                width: options.width
+
+                Line {
+                  visible: option.index === 0 || !view.optionRows[option.index - 1] || option.kind !== view.optionRows[option.index - 1].kind
+                  x: view.theme.px(8)
+                  topPadding: option.index === 0 ? 0 : view.theme.px(10)
+                  bottomPadding: view.theme.px(4)
+                  color: view.theme.textMuted
+                  font.weight: Font.DemiBold
+                  text: ({ filter: "Filter", scanlator: "Hide scanlators", sort: "Sort", display: "Chapter label", "default": "Default", reset: "Reset" })[option.kind]
+                }
+
+                OptionRow {
+                  width: parent.width
+                  theme: view.theme
+                  mark: option.kind === "filter" || option.kind === "scanlator" ? "check" : option.kind === "sort" || option.kind === "display" ? "radio" : ""
+                  value: ({ include: "on", exclude: "exclude", asc: "on", desc: "on", on: "on" })[option.modelData.state] || "off"
+                  text: option.modelData.label
+                  detail: ({ asc: "Ascending", desc: "Descending" })[option.modelData.state] || ""
+                  current: option.index === view.optionsCursor
+                  command: "manga.optionsChoose"
+                  scope: view.keyScope
+                  onClicked: view.optionsCursor = option.index
+                  onKey: function(event) { view.key(event) }
+                  onRun: function(id) { view.command(id) }
+                }
+              }
+            }
+
+            Line {
+              id: optionsNoteText
+              x: view.theme.px(8)
+              width: parent.width - view.theme.px(16)
+              height: visible ? implicitHeight : 0
+              topPadding: view.theme.px(10)
+              color: view.theme.accentText
+              text: view.optionsNote
+            }
+          }
+        }
+      }
+
+      Component {
+        id: categoriesPanel
+        Frame {
+          width: body.panelWidth(320)
+          title: "Categories"
+          closeCommand: "manga.categoriesClose"
+
+          Column {
+            x: -view.theme.px(8)
+            width: parent.width + view.theme.px(16)
+
+            Line {
+              id: pickNote
+              x: view.theme.px(8)
+              width: parent.width - view.theme.px(16)
+              height: visible ? implicitHeight : 0
+              bottomPadding: view.theme.px(8)
+              text: view.manga && !view.manga.inLibrary ? "Add the manga to the library first" : view.categories.length ? "" : "No categories yet. Make one in the Library, under Edit categories."
+            }
+
+            ListView {
+              id: pickList
+              width: parent.width
+              height: Math.min(contentHeight, body.panelRoom - pickNote.height)
+              clip: true
+              model: view.categories
+              currentIndex: view.pickCursor
+              onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+
+              delegate: OptionRow {
+                required property var modelData
+                required property int index
+                width: pickList.width
+                theme: view.theme
+                mark: "check"
+                value: view.manga !== null && view.manga.categories.indexOf(modelData.id) !== -1 ? "on" : "off"
+                text: modelData.name
+                current: index === view.pickCursor
+                command: "manga.categoryToggle"
+                scope: view.keyScope
+                onClicked: view.pickCursor = index
+                onKey: function(event) { view.key(event) }
+                onRun: function(id) { view.command(id) }
+              }
+            }
+          }
+        }
+      }
+
+      // Mihon's DuplicateMangaDialog: open the library manga, migrate it to
+      // this one, or add this one anyway.
+      Component {
+        id: dupesPanel
+        Frame {
+          width: body.panelWidth(480)
+          title: "Possible duplicates"
+          closeCommand: "manga.duplicatesClose"
+
+          Column {
+            width: parent.width
+            spacing: view.theme.px(10)
+
+            Line {
+              id: dupesHead
+              width: parent.width
+              text: "You have manga in your library with a similar name."
+            }
+
+            ListView {
+              id: dupeList
+              width: parent.width
+              height: Math.min(contentHeight, Math.max(view.theme.px(44), body.panelRoom - dupesHead.height - dupeActs.height - parent.spacing * 2))
+              clip: true
+              model: view.dupes
+              currentIndex: view.dupesCursor
+              onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
+
+              delegate: Rectangle {
+                id: dupe
+                required property var modelData
+                required property int index
+                readonly property bool current: index === view.dupesCursor
+                width: dupeList.width
+                height: view.theme.px(44)
+                radius: view.theme.px(6)
+                color: current || dupeArea.containsMouse ? view.theme.activeFill : "transparent"
+                border.width: current ? 2 : 0
+                border.color: view.theme.accent
+
+                MouseArea {
+                  id: dupeArea
+                  anchors.fill: parent
+                  hoverEnabled: true
+                  onClicked: view.dupesCursor = dupe.index
+                  onDoubleClicked: {
+                    view.dupesCursor = dupe.index
+                    view.key(Commands.enter())
+                  }
+                }
+
+                Column {
+                  anchors.left: parent.left
+                  anchors.right: parent.right
+                  anchors.margins: view.theme.px(10)
+                  anchors.verticalCenter: parent.verticalCenter
+
+                  Line {
+                    width: parent.width
+                    wrapMode: Text.NoWrap
+                    elide: Text.ElideRight
+                    text: dupe.modelData.title
+                    color: view.theme.textPrimary
+                    font.pixelSize: view.theme.px(13)
+                  }
+
+                  Line {
+                    width: parent.width
+                    wrapMode: Text.NoWrap
+                    elide: Text.ElideRight
+                    text: [dupe.modelData.source, dupe.modelData.author, dupe.modelData.total + (dupe.modelData.total === 1 ? " chapter" : " chapters")].filter(function(t) { return t !== "" }).join(" · ")
+                  }
+                }
+              }
+            }
+
+            Flow {
+              id: dupeActs
+              width: parent.width
+              spacing: view.theme.px(8)
+
+              Act { text: "Open"; command: "manga.duplicateOpen" }
+              Act { text: "Migrate to this"; command: "manga.duplicateMigrate" }
+              Act { text: "Add anyway"; command: "manga.addAnyway" }
+              Act { text: "Cancel"; command: "manga.duplicatesClose" }
+            }
+          }
+        }
+      }
     }
   }
 }
