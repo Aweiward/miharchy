@@ -134,16 +134,23 @@ Item {
   signal editEnded()
   signal openManga(int mangaId)
 
-  // A note from Open in WebView belongs to the screen it ran on.
-  onScreenChanged: {
+  // What belongs to one screen: the saved searches, a delete that waits, a note.
+  function leave() {
     feedConfirm = false
+    savedConfirm = false
     savedNote = ""
     savedOpen = false
+  }
+
+  // A note from Open in WebView belongs to the screen it ran on.
+  onScreenChanged: {
+    leave()
     if (!webviewSource) webviewNote = ""
   }
   onActiveChanged: if (active && screen === "sources" && src.state === "idle") loadSources()
   onConfigChanged: {
     if (editing) closeSearch()
+    leave()
     sourcesSeq++
     listingSeq++
     globalSeq++
@@ -229,7 +236,7 @@ Item {
   // A manga's title searched in every source, as a tap on the title does in
   // Mihon. Browse may not have loaded its sources yet.
   function searchEverywhere(query) {
-    if (editing) closeSearch()
+    closePanels()
     screen = "global"
     if (src.state === "ok") startGlobal(query)
     else loadSources(function() { if (view.screen === "global") view.startGlobal(query) })
@@ -245,11 +252,16 @@ Item {
     pumpGlobal()
   }
 
-  function openFeed() {
+  // Another view can open the Feed or a global search with a panel open here.
+  function closePanels() {
     if (editing) closeSearch()
+    if (panel) closePanel()
     panelSeq++
-    panel = null
     languagesOpen = false
+  }
+
+  function openFeed() {
+    closePanels()
     if (screen !== "feed") globalCursor = { row: 0, col: 0 }
     screen = "feed"
     if (src.state === "ok") startFeed()
@@ -342,17 +354,18 @@ Item {
     pumpGlobal()
   }
 
-  readonly property var keys: WidgetPanel.KeyCheck {
-    scope: view.scope
-    mine: /^(browse|sources|source|global|panel|feed)\./
-    onKey: function(event) { view.key(event) }
-  }
+  // The window's command scope, and whether a field, the palette or Setup's
+  // confirm has the keys. A click acts only while the keys are here, so it
+  // never skips one of those, the tracker question or an overlay.
+  property string keyScope: scope
+  property bool blocked: editing !== ""
+  readonly property bool live: !blocked && keyScope === scope
   readonly property bool confirming: savedConfirm || feedConfirm
 
   // A click moves the cursor as the keys do (move() makes the change); a
   // double click then sends Enter. Not while a field types or a confirm waits.
   function point(move, twice) {
-    if (!keys.live() || confirming) return
+    if (!live || confirming) return
     move()
     if (twice) key(Commands.enter())
   }
@@ -360,7 +373,7 @@ Item {
   // A click on a control: its command's key, or the command, after move() has
   // given its pane the keys. A confirm takes its two answers alone.
   function press(id, move) {
-    if (!keys.live() || confirming && !/(Yes|No)$/.test(id)) return
+    if (!live || confirming && !/(Yes|No)$/.test(id)) return
     if (move) move()
     const event = Commands.press(id, scope)
     if (event) key(event)
@@ -368,10 +381,12 @@ Item {
   }
 
   // A click in the header, which shows over the extensions too: to gives
-  // "sources", "extensions" or "feed" the keys. False when it may not.
+  // "sources", "extensions" or "feed" the keys. False when it may not. An
+  // extension's details end first, as Tab has no key there.
   function go(to) {
     const there = screen === "extensions"
-    if (panel || languagesOpen || savedOpen || confirming || !(there && extensions ? extensions.keys : keys).live()) return false
+    if (panel || languagesOpen || savedOpen || confirming || !(there && extensions ? extensions : view).live) return false
+    if (there && extensions && extensions.details) extensions.run("extension.back")
     if (to === (screen === "source" ? "sources" : screen)) return true
     if (to === "feed") {
       openFeed()
@@ -379,7 +394,7 @@ Item {
     }
     const step = function(id) {
       const event = Commands.press(id, scope)
-      if (event && !(there && extensions && extensions.details)) key(event)
+      if (event) key(event)
       else run(id)
     }
     if (screen !== "sources") step(there ? "browse.tab" : "browse.back")
@@ -388,7 +403,7 @@ Item {
   }
 
   function searchAll() {
-    if (screen === "global" ? keys.live() : go("sources")) {
+    if (screen === "global" ? live : go("sources")) {
       turn("sources")
       press("global.search")
     }
@@ -474,7 +489,6 @@ Item {
   }
 
   function run(id) {
-    if (keys.heard()) return
     switch (id) {
       case "browse.tab":
         screen = screen === "sources" ? "extensions" : "sources"
@@ -804,7 +818,8 @@ Item {
     active: view.active || status === Loader.Ready
     sourceComponent: Item {
       readonly property alias field: searchAll.field
-      readonly property bool home: view.screen === "sources" || view.screen === "source"
+      // Too narrow for the field beside the sources' controls: an icon opens it.
+      readonly property bool tight: view.sideShown && view.width - view.pad * 2 - segments.width - view.theme.px(16) < view.theme.px(310)
 
       WidgetPanel.Segments {
         id: segments
@@ -828,6 +843,7 @@ Item {
         WidgetPanel.Entry {
           id: searchAll
           theme: view.theme
+          visible: !parent.parent.tight
           width: Math.max(view.theme.px(110), Math.min(view.theme.px(300), view.width - view.pad * 2 - segments.width - view.theme.px(16) - (languages.visible ? languages.width + view.theme.px(34 * 2 + 8 * 3) : 0)))
           placeholder: "Search every source"
           doneTip: "Search every source"
@@ -839,13 +855,24 @@ Item {
           onSent: function(event) { view.key(event) }
         }
 
+        IconButton {
+          theme: view.theme
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          visible: parent.parent.tight
+          icon: "search"
+          tip: "Search every source"
+          command: "global.search"
+          onRun: view.searchAll()
+        }
+
         Button {
           id: languages
           theme: view.theme
-          visible: parent.parent.home
+          visible: view.sideShown
           readonly property var on: Browse.enabled(view.src.sources, view.prefs, true)
           readonly property var langs: on.map(function(s) { return s.lang }).filter(function(l, i, a) { return l !== "all" && l !== "other" && a.indexOf(l) === i })
-          text: (langs.length === 1 ? langs[0].toUpperCase() : langs.length + " langs") + " · " + on.length
+          text: (parent.parent.tight ? "" : (langs.length === 1 ? langs[0].toUpperCase() : langs.length + " langs") + " · ") + on.length
           tip: "Languages and sources"
           command: "sources.languages"
           onRun: function(id) { view.press(id, function() { view.turn("sources") }) }
@@ -855,7 +882,7 @@ Item {
           theme: view.theme
           restFill: theme.surface
           restBorder: theme.borderSubtle
-          visible: parent.parent.home
+          visible: view.sideShown
           icon: "migrate"
           tip: "Migrate a source"
           command: "migrate.batch"
@@ -866,7 +893,7 @@ Item {
           theme: view.theme
           restFill: theme.surface
           restBorder: theme.borderSubtle
-          visible: parent.parent.home
+          visible: view.sideShown
           icon: "reload"
           tip: "Refresh the sources"
           command: "sources.refresh"
@@ -935,6 +962,28 @@ Item {
       onCurrentIndexChanged: positionViewAtIndex(currentIndex, ListView.Contain)
       footer: Item { height: view.theme.px(10) }
 
+      // A click on a row: Enter's command, but the source that shows on the right
+      // stays as it is, and the row stays where it is. The rows are new after an
+      // open, so the list starts from the top and only guesses where contentY was.
+      function pick(index) {
+        view.point(function() {
+          const top = itemAtIndex(index).y - contentY, s = view.sourceRows[index]
+          settle.restart()
+          if (view.stageShown && view.listing && view.listing.source.id === s.id) {
+            view.turn("source")
+            view.sourceCursor = Browse.rowIndex(view.sourceRows, s.id)
+          } else {
+            view.turn("sources")
+            view.sourceCursor = index
+            view.press("sources.open")
+          }
+          const now = s.lastUsed ? 0 : view.sourceCursor
+          positionViewAtIndex(now, ListView.Beginning)
+          contentY = Math.max(originY, Math.min(originY + contentHeight - height, itemAtIndex(now).y - top))
+          positionViewAtIndex(now, ListView.Contain)
+        }, false)
+      }
+
       delegate: Column {
         id: row
         required property var modelData
@@ -975,8 +1024,9 @@ Item {
 
           MouseArea {
             anchors.fill: parent
-            onClicked: view.point(row.point, false)
-            onDoubleClicked: view.point(row.point, true)
+            onClicked: sourceList.pick(row.index)
+            // The first press opened it, and Last used may have moved the rows.
+            onDoubleClicked: function() {}
           }
 
           WidgetPanel.SourceTile {
@@ -1120,7 +1170,7 @@ Item {
       onKey: function(event) { view.key(event) }
       onCommand: function(id) { view.press(id, function() { view.turn("source") }) }
       onNearEnd: view.autoMore()
-      onMore: view.userMore()
+      onMore: if (view.live && !view.confirming) view.userMore()
       onChosen: function(key, value) {
         view.point(function() {
           view.turn("source")
@@ -1130,6 +1180,19 @@ Item {
       }
       onPicked: function(index, twice) { view.point(function() { view.turn("source"); view.moveGrid(index - view.gridCursor) }, twice) }
     }
+  }
+
+  // In one pane the grid takes the place of the row a click opened: the second
+  // press of a double click must not reach a cover.
+  MouseArea {
+    anchors.fill: gridLoader
+    visible: settle.running && !view.sideShown
+    onDoubleClicked: function() {}
+  }
+
+  Timer {
+    id: settle
+    interval: Application.styleHints.mouseDoubleClickInterval
   }
 
   Timer {

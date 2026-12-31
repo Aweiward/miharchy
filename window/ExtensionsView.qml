@@ -58,25 +58,27 @@ Item {
   // Enter on a source in the details: BrowseView's settings panel opens.
   signal openSettings(var source)
 
-  readonly property var keys: WidgetPanel.KeyCheck {
-    scope: view.details ? "extension" : "extensions"
-    mine: /^extensions?\./
-    onKey: function(event) { view.key(event) }
-  }
+  readonly property string scope: details ? "extension" : "extensions"
+  // The window's command scope, and whether a field, the palette or Setup's
+  // confirm has the keys. A click acts only while the keys are here, so it
+  // never skips one of those, the tracker question or an overlay.
+  property string keyScope: scope
+  property bool blocked: editing !== ""
+  readonly property bool live: !blocked && keyScope === scope
 
   // A click on a control: its command's key, or the command. rowKey: the row
   // it is on, where the cursor goes first.
   function press(id, rowKey) {
-    if (!keys.live()) return
+    if (!live) return
     if (rowKey) cursorKey = rowKey
-    const event = Commands.press(id, keys.scope)
+    const event = Commands.press(id, scope)
     if (event) key(event)
     else run(id)
   }
 
   // Any key but x keeps what x asked to remove, and so does a click elsewhere.
   function keep() {
-    if (keys.live()) armed = ""
+    if (live) armed = ""
   }
 
   // The confirm, or the details, appear under the pointer that asked for them:
@@ -89,14 +91,14 @@ Item {
 
   // A click moves the cursor as j and k do; a double click then sends Enter.
   function pointSource(index, twice) {
-    if (!keys.live()) return
+    if (!live) return
     armed = ""
     details = Extensions.reduceDetails(details, { type: "move", delta: index - details.cursor })
     if (twice) key(Commands.enter())
   }
 
   function point(rowKey, twice) {
-    if (!keys.live()) return
+    if (!live) return
     armed = ""
     cursorKey = rowKey
     if (twice) key(Commands.enter())
@@ -183,7 +185,6 @@ Item {
   }
 
   function run(id) {
-    if (keys.heard()) return
     var row = rows[cursor] || null
     var wasArmed = armed
     armed = ""

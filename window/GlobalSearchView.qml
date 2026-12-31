@@ -183,7 +183,8 @@ Item {
     spacing: view.theme.px(12)
     model: RowModel {
       items: view.search ? view.search.groups : []
-      key: function(g) { return g.source.id }
+      // The Feed can have more than one row of a source.
+      key: function(g) { return g.entry ? JSON.stringify([g.entry.source, g.entry.savedSearch]) : g.source.id }
     }
 
     delegate: Column {

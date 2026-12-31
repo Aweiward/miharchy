@@ -8,9 +8,9 @@ import "Menus.js" as Menus
 // state; the field sends every key to `key`, so the window's one dispatcher
 // decides what Esc and Enter do.
 //
-// What the Browse files share is here too: Segments, Entry, SourceTile and
-// KeyCheck. So this file has no "pragma ComponentBehavior: Bound", which would
-// keep them from other files: a delegate reaches the panel through its parent.
+// What the Browse files share is here too: Segments, Entry and SourceTile. So
+// this file has no "pragma ComponentBehavior: Bound", which would keep them
+// from other files: a delegate reaches the panel through its parent.
 Panel {
   id: view
 
@@ -181,11 +181,17 @@ Panel {
       Keys.onPressed: function(event) { entry.sent(event) }
     }
 
-    // Over the whole frame, so a click the owner refuses takes no focus.
+    // Over the whole frame but the clear button, so a click the owner refuses
+    // takes no focus.
     MouseArea {
       parent: entry
       anchors.fill: parent
-      anchors.rightMargin: typed.text === "" ? 0 : entry.theme.px(32)
+      containmentMask: QtObject {
+        function contains(at: point): bool {
+          const size = entry.theme.px(26), x = entry.width - entry.theme.px(4) - size, y = (entry.height - size) / 2
+          return typed.text === "" || at.x < x || at.x >= x + size || at.y < y || at.y >= y + size
+        }
+      }
       visible: !entry.typing
       cursorShape: Qt.IBeamCursor
       onClicked: entry.opened()
@@ -257,49 +263,6 @@ Panel {
     }
   }
 
-  // Whether the window gives a view its keys now. A click asks this first, so
-  // it never acts under a text field, a confirm or the tracker question, which
-  // take the keys and do not cover the view. It presses a key of the view's
-  // scope and sees whether that key's command comes back; run() gives heard()
-  // each command first, so the command itself does nothing.
-  component KeyCheck: QtObject {
-    id: check
-    property string scope: ""
-    // The commands the window gives the view's run().
-    property var mine: /./
-    property bool asking: false
-    property bool answered: false
-    signal key(var event)
-
-    // A key the question, a field or the palette would take is no use: it would act there.
-    function probe() {
-      const list = Commands.commandsIn(scope).filter(function(c) { return c.view && check.mine.test(c.id) })
-      const elsewhere = [{ view: "track-ask" }, { editing: "field" }, { palette: true }, { confirming: true }]
-      for (let i = 0; i < list.length; i++) for (let j = 0; j < list[i].keys.length; j++) {
-        const event = Commands.labelEvent(list[i].keys[j])
-        const as = Commands.keyEvent(event.key, event.text, event.modifiers)
-        if (Commands.dispatch({ view: scope }, as) === list[i].id && elsewhere.every(function(s) { return Commands.dispatch(s, as) === null })) return event
-      }
-      return null
-    }
-
-    function live() {
-      const event = probe()
-      if (!event) return false
-      answered = false
-      asking = true
-      key(event)
-      asking = false
-      // Nobody set accepted: no window has the keys (a test's view on its own).
-      return answered || event.accepted === undefined
-    }
-
-    function heard() {
-      if (asking) answered = true
-      return asking
-    }
-  }
-
   component Line: Item {
     id: row
     required property int index
@@ -312,15 +275,15 @@ Panel {
     readonly property string glyph: entry.mark.charAt(1)
     // An option of an open sort: its arrow, or none.
     readonly property bool sorts: entry.kind === "sort" && entry.option >= 0
-    // More than one line, or no option: the ring goes around all of it.
-    readonly property bool tall: summary.visible || heading
+    // More than one line, icons, or no option: the ring goes around all of it.
+    readonly property bool tall: summary.visible || heading || panel.tools.length > 0
     width: ListView.view.width
     height: line.height + (summary.visible ? summary.implicitHeight + theme.px(6) : 0)
 
     OptionRow {
       id: line
       x: row.theme.px(16) * row.entry.depth
-      width: parent.width - x
+      width: parent.width - x - (row.panel.tools.length ? icons.width + row.theme.px(4) : 0)
       height: row.theme.px(row.panel.tight ? 22 : 32)
       theme: row.theme
       visible: !row.heading

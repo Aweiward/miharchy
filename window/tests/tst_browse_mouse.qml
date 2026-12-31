@@ -13,14 +13,17 @@ Item {
   height: 860
   property var ran: []
   property int opened: 0
+  // Every key the window gets, taken or not.
+  property int heard: 0
   property bool asking: false
   readonly property string scope: asking ? "track-ask" : browse.scope === "extensions" && extensions.details ? "extension" : browse.scope
   readonly property string editing: browse.editing || (extensions.editing ? "extensions" : "")
 
   function handleKey(event) {
+    heard++
     const id = Commands.dispatch({ palette: false, view: scope, editing: editing, confirming: false }, Commands.keyEvent(event.key, event.text, event.modifiers))
     if (id === null) return false
-    if (!browse.keys.asking && !extensions.keys.asking) ran.push(id)
+    ran.push(id)
     if (id.indexOf("trackAsk.") === 0) asking = false
     else if (/^extensions?\./.test(id)) extensions.run(id)
     else if (/^(browse|sources|source|global|panel|feed)\./.test(id)) browse.run(id)
@@ -41,6 +44,8 @@ Item {
       id: extensions
       anchors.fill: parent
       visible: browse.screen === "extensions"
+      keyScope: win.scope
+      blocked: win.editing !== ""
       active: visible
       theme: Theme {}
       config: browse.config
@@ -53,6 +58,8 @@ Item {
       id: browse
       anchors.fill: parent
       visible: screen !== "extensions" || panel !== null
+      keyScope: win.scope
+      blocked: win.editing !== ""
       active: true
       theme: Theme {}
       onKey: function(event) { event.accepted = win.handleKey(event) }
@@ -60,6 +67,9 @@ Item {
       onOpenManga: win.opened++
     }
   }
+
+  // TestCase has no late second press of a double click.
+  TestEvent { id: events }
 
   TestCase {
     name: "BrowseMouse"
@@ -312,15 +322,138 @@ Item {
       }
     }
 
-    // A row: one click takes the cursor, a double click runs Enter.
-    function test_rows() {
-      to("sources")
-      click(row("S3"), "S3")
-      compare([browse.sourceRows[browse.sourceCursor].name, browse.screen], ["S3", "sources"])
-      compare(win.ran, [])
-      wait(interval())
-      mouseDoubleClickSequence(row("S1"))
+    // One click on a source opens it, as Enter does on its row.
+    function test_one_click_opens_a_source_data() { return [{ tag: "two panes", from: "sources", width: 1200 }, { tag: "one pane", from: "sources", width: 690 }, { tag: "from the right pane", from: "source", width: 1200 }, { tag: "one pane, back from the source", from: "searched", name: "S1", width: 690 }] }
+    function test_one_click_opens_a_source(data) {
+      const name = data.name || "S3"
+      win.width = data.width
+      to(data.from)
+      if (data.from !== "sources") browse.run("browse.back")
+      browse.sourceCursor = browse.sourceRows.findIndex(function(s) { return s.name === name })
+      win.handleKey(Commands.enter())
+      wait(120)
+      const after = state(), sent = JSON.stringify(writes())
+      init()
+      win.width = data.width
+      to(data.from)
+      if (data.width === 690 && data.from !== "sources") {
+        browse.run("browse.back")
+        wait(50)
+        win.ran = []
+      }
+      click(one(function(i) { return i.text === name && i.elide !== undefined && i.parent && i.tipText === undefined && i.mapToItem(win, 0, 0).x < browse.sideWidth }), name)
+      wait(120)
       compare(win.ran, ["sources.open"])
+      compare([browse.sourceRows[browse.sourceCursor].name, browse.listing.source.name, browse.screen, browse.sideShown], [name, name, "source", data.width === 1200])
+      compare(state(), after)
+      compare(JSON.stringify(writes()), sent)
+    }
+
+    // The source on the right keeps its search, filters, cursor and scroll
+    // under a click on either of its rows, and gets the keys.
+    function test_a_click_on_the_open_source_keeps_it_data() {
+      const data = [];
+      ["source", "sources"].forEach(function(from) { [0, 1].forEach(function(nth) { [false, true].forEach(function(twice) { data.push({ tag: "from " + from + ", row " + nth + (twice ? ", twice" : ""), from: from, nth: nth, twice: twice }) }) }) })
+      return data
+    }
+    function test_a_click_on_the_open_source_keeps_it(data) {
+      to("source")
+      browse.openListing("search", "abc", [{ index: 0, value: true }], 1)
+      tryVerify(function() { return browse.listing.state === "ok" })
+      const grid = one(function(i) { return i.cellHeight !== undefined && i.contentY !== undefined })
+      browse.run("source.down")
+      grid.contentY = 150
+      wait(50)
+      if (data.from === "sources") browse.run("browse.back")
+      const list = browse.listing, cursor = browse.gridCursor
+      verify(cursor > 0)
+      wait(50)
+      win.ran = []
+      post("test.log")
+      const rows = all(win, function(i) { return i.text === "S1" && i.elide !== undefined && i.tipText === undefined && i.mapToItem(win, 0, 0).x < browse.sideWidth && i.mapToItem(win, 0, 0).y > browse.headHeight }, []).sort(function(a, b) { return a.mapToItem(win, 0, 0).y - b.mapToItem(win, 0, 0).y })
+      compare(rows.length, 2, "Last used and its own row")
+      const at = rows[data.nth].mapToItem(win, 10, 8)
+      if (data.twice) mouseDoubleClickSequence(win, at.x, at.y)
+      else mouseClick(win, at.x, at.y)
+      wait(150)
+      verify(browse.listing === list, "the same listing")
+      compare([browse.scope, browse.gridCursor, grid.contentY, win.ran, win.opened], ["source", cursor, 150, [], 0])
+      compare(post("test.log").log, [])
+    }
+
+    // Opening a source makes the list's rows new: under a click, the row stays where it is.
+    function test_a_click_keeps_the_lists_scroll_data() {
+      const data = [];
+      ["", "x7"].forEach(function(last) { [[45, 50], [0, 3], [12, 14], [59, 59], [30, 31]].forEach(function(r) { data.push({ tag: "row " + r[1] + (last && ", with Last used"), last: last, top: r[0], at: r[1] }) }) })
+      return data.concat([{ tag: "Last used", last: "x7", top: 0, at: 0 }])
+    }
+    function test_a_click_keeps_the_lists_scroll(data) {
+      const langs = ["en", "es", "fr", "de", "it"]
+      post("meta.set", { metas: [{ key: "miharchy.enabledLanguages", value: JSON.stringify(langs) }, { key: "miharchy.lastUsedSource", value: data.last }] })
+      browse.config = { url: "@URL@", n: Math.random() }
+      tryVerify(function() { return browse.src.state === "ok" && browse.prefs.enabledLanguages === JSON.stringify(langs) })
+      browse.src = Object.assign({}, browse.src, { sources: Array.from({ length: 60 }, function(_, i) { return Object.assign({}, browse.src.sources[0], { id: "x" + i, name: "X" + i, lang: langs[i % 5] }) }) })
+      const list = one(function(i) { return i.contentY !== undefined && i.count === browse.sourceRows.length })
+      const place = function(id, last) {
+        const i = browse.sourceRows.findIndex(function(s) { return s.id === id && s.lastUsed === last })
+        return list.itemAtIndex(i) ? list.itemAtIndex(i).mapToItem(list, 0, list.itemAtIndex(i).height).y : null
+      }
+      wait(50)
+      list.positionViewAtIndex(data.top, ListView.Beginning)
+      wait(50)
+      const s = browse.sourceRows[data.at], before = place(s.id, s.lastUsed)
+      mouseClick(list, 60, before - 22)
+      wait(150)
+      compare([browse.listing.source.id, browse.sourceRows[browse.sourceCursor].id, browse.prefs.lastUsedSource], [s.id, s.id, s.id])
+      fuzzyCompare(place(s.id, s.lastUsed), before, 1)
+      verify(list.contentY >= list.originY && list.contentY <= list.originY + list.contentHeight - list.height + 1)
+    }
+
+    // Last used moves the rows after the first press, and in one pane the grid
+    // takes their place: the second press must do nothing there.
+    function test_a_double_click_opens_a_source_once_data() {
+      const data = [];
+      [1200, 690].forEach(function(w) { ["S1", "S2", "S3"].forEach(function(s) { [0, 100].forEach(function(gap) { data.push({ tag: s + " at " + w + ", gap " + gap, name: s, width: w, gap: gap }) }) }) })
+      return data
+    }
+    function test_a_double_click_opens_a_source_once(data) {
+      win.width = data.width
+      to("sources")
+      const name = row(data.name), at = name.mapToItem(win, 20, name.height / 2)
+      if (data.gap) {
+        mouseClick(win, at.x, at.y)
+        wait(data.gap)
+        // The page is in, so what the second press meets is all there.
+        if (data.name !== "S3") tryVerify(function() { return browse.gridItems.length > 0 }, 250)
+        mousePress(win, at.x, at.y)
+        events.mouseDoubleClick(win, at.x, at.y, Qt.LeftButton, Qt.NoModifier, -1)
+        mouseRelease(win, at.x, at.y)
+      } else mouseDoubleClickSequence(win, at.x, at.y)
+      wait(150)
+      compare([win.ran, browse.listing.source.name, browse.screen, win.opened, browse.gridCursor], [["sources.open"], data.name, "source", 0, 0])
+      compare([browse.sourceRows[browse.sourceCursor].name, browse.prefs.lastUsedSource], [data.name, browse.listing.source.id])
+      const sent = post("test.log")
+      compare(sent.log.filter(function(r) { return r.route === "source.popular" }).length, 1)
+    }
+    function test_a_pin_click_opens_nothing() {
+      to("left")
+      browse.openListing("search", "abc", [], 0)
+      tryVerify(function() { return browse.listing.state === "ok" })
+      post("test.log")
+      const name = one(function(i) { return i.text === "S2" && i.elide !== undefined && i.parent && i.tipText === undefined })
+      mouseMove(name, 4, 4)
+      wait(30)
+      const y = name.mapToItem(win, 0, 0).y
+      click(all(win, function(i) { return i.command === "sources.pin" && Math.abs(i.mapToItem(win, 0, 0).y - y) < 30 }, [])[0], "the pin")
+      wait(100)
+      compare([win.ran, browse.prefs.pinnedSources], [["sources.pin"], "[\"2\"]"])
+      compare([browse.screen, browse.listing.source.name, browse.listing.query, browse.sourceRows[browse.sourceCursor].name], ["sources", "S1", "abc", "S2"])
+      verify(!post("test.log").log.some(function(r) { return r.route.indexOf("source.") === 0 }))
+    }
+
+    // A cover or a row of the extensions: one click takes the cursor, a double click runs Enter.
+    function test_rows() {
+      to("source")
       tryVerify(function() { return browse.listing.state === "ok" })
       const cell = function(title) { return one(function(i) { return i.inLibrary !== undefined && i.title === title }) }
       click(cell("Manga 1003"), "a cover")
@@ -524,8 +657,7 @@ Item {
       tryVerify(function() { return browse.listing.state === "ok" })
       win.handleKey(Commands.labelEvent("p"))
       compare([browse.listing.mode, browse.prefs.pinnedSources], ["popular", "[\"1\"]"])
-      click(row("S3"), "a source")
-      compare(browse.scope, "sources")
+      browse.run("browse.back")
       compare(rings(), ["left"])
       win.handleKey(Commands.labelEvent("Enter"))
       compare(rings(), ["right"].slice(0, browse.gridItems.length ? 1 : 0))
@@ -554,7 +686,7 @@ Item {
       browse.run("source.savedRun")
       wait(interval())
       compare(browse.listing.source.id, "1")
-      mouseDoubleClickSequence(row("S2"))
+      click(row("S2"), "S2")
       tryVerify(function() { return browse.listing.source.id === "2" && browse.listing.state === "ok" })
       post("test.release")
       wait(200)
@@ -589,6 +721,220 @@ Item {
       verify(browse.sideShown && !browse.stageShown)
       win.width = 700
       verify(browse.sideShown && browse.stageShown)
+    }
+
+    // A delete that waits goes with its screen or its config: later clicks act again.
+    function test_a_waiting_delete_does_not_stay_data() { return [{ tag: "feed" }, { tag: "global" }, { tag: "config" }] }
+    function test_a_waiting_delete_does_not_stay(data) {
+      to("saved-confirm")
+      if (data.tag === "feed") browse.openFeed()
+      else if (data.tag === "global") browse.searchEverywhere("abc")
+      else browse.config = { url: "@URL@", n: Math.random() }
+      compare([browse.savedOpen, browse.savedConfirm, browse.feedConfirm, browse.savedNote], [false, false, false, ""])
+      // The covers load first: a click that drops one with its load in Qt.callLater warns.
+      wait(300)
+      click(named("Extensions"), "Extensions")
+      compare(browse.screen, "extensions")
+    }
+    function test_a_config_change_drops_the_note() {
+      to("sources")
+      browse.run("feed.add")
+      verify(browse.savedNote !== "")
+      browse.config = { url: "@URL@", n: Math.random() }
+      compare(browse.savedNote, "")
+    }
+
+    // Page 1 with every manga in the library, and hidden.
+    function allHidden(more) {
+      to("source")
+      click(named("Hide in library"), "Hide in library")
+      tryVerify(function() { return browse.prefs.hideInLibrary === "on" })
+      wait(100)
+      browse.autoPages = 3
+      browse.listing = Object.assign({}, browse.listing, { items: browse.listing.items.map(function(m) { return Object.assign({}, m, { inLibrary: true }) }) }, more)
+      wait(50)
+      compare(browse.gridItems.length, 0)
+      win.ran = []
+      post("test.log")
+    }
+    function pages() { return post("test.log").log.filter(function(r) { return r.route === "source.popular" }).length }
+    function test_the_notice_keeps_the_guards() {
+      allHidden({})
+      const notice = row("Every manga here is in your library")
+      verify(notice, "the notice shows")
+      const at = notice.mapToItem(win, notice.width / 2, notice.height / 2)
+      const poke = function() {
+        mouseClick(win, at.x, at.y)
+        mouseWheel(win, at.x, at.y, 0, -120)
+        wait(100)
+      }
+      win.asking = true
+      poke()
+      compare(pages(), 0, "under the question")
+      win.asking = false
+      browse.run("source.search")
+      poke()
+      compare(pages(), 0, "under the field")
+      win.handleKey(Commands.escape())
+      mouseClick(win, at.x, at.y)
+      wait(100)
+      verify(pages() > 0, "then a click loads more")
+    }
+    function test_try_again_over_hidden_manga() {
+      allHidden({ state: "error", message: "no answer" })
+      click(control("source.retry"), "Try again")
+      compare(win.ran, ["source.retry"])
+      verify(pages() > 0)
+    }
+
+    // The frame around a field's clear button is the field's too.
+    function test_the_frame_by_the_clear_button_data() { return [{ tag: "source", screen: "searched", id: "source.search" }, { tag: "global", screen: "global", id: "global.search" }, { tag: "extensions", screen: "extensions", id: "extensions.filter" }] }
+    function test_the_frame_by_the_clear_button(data) {
+      to(data.screen)
+      if (data.tag === "extensions") extensions.query = "x"
+      wait(50)
+      const entry = control(data.id), text = entry.field.text
+      verify(text !== "")
+      const spots = [[entry.width - 2, entry.height / 2], [entry.width - 17, 2], [entry.width - 17, entry.height - 2], [entry.width - 31, entry.height / 2]]
+      win.asking = true
+      spots.forEach(function(s) {
+        mouseClick(entry, s[0], s[1])
+        compare([entry.field.activeFocus, keyRoot.activeFocus], [false, true], "under the question, at " + s)
+      })
+      win.asking = false
+      spots.forEach(function(s) {
+        mouseClick(entry, s[0], s[1])
+        verify(win.editing !== "", "opens at " + s)
+        verify(entry.field.activeFocus)
+        browse.editing = extensions.editing = ""
+        keyRoot.forceActiveFocus()
+      })
+      click(all(entry, function(i) { return i.icon === "close" && i.tip === "Clear" }, [])[0], "Clear")
+      verify(entry.field.text === "" || !entry.visible, "the button still clears")
+    }
+
+    // A search in every source from another view closes what was open here.
+    function test_a_search_everywhere_closes_the_panels_data() { return ["languages", "filters", "settings", "saved"].map(function(s) { return { tag: s } }) }
+    function test_a_search_everywhere_closes_the_panels(data) {
+      to(data.tag)
+      browse.searchEverywhere("abc")
+      compare([browse.scope, browse.panel, browse.languagesOpen, browse.savedOpen], ["global", null, false, false])
+    }
+    function test_a_saved_setting_still_loads_the_source_again() {
+      to("settings")
+      click(row("HD"), "HD")
+      tryVerify(function() { return browse.panel.saved })
+      post("test.log")
+      browse.searchEverywhere("abc")
+      wait(100)
+      compare(pages(), 1)
+    }
+
+    function test_a_long_saved_name_ends_before_its_icons() {
+      const long = "A search whose name goes on and on for as long as it can, and then on"
+      to("searched")
+      browse.run("source.save")
+      browse.grid.searchField.text = long
+      browse.run("source.commit")
+      browse.run("source.saved")
+      wait(50)
+      const name = one(function(i) { return i.text === long && i.elide !== undefined })
+      const y = name.mapToItem(win, 0, name.height / 2).y
+      const add = all(win, function(i) { return i.command === "feed.addSaved" && Math.abs(i.mapToItem(win, 0, i.height / 2).y - y) < 20 }, [])[0]
+      verify(name.truncated)
+      verify(name.mapToItem(win, name.width, 0).x <= add.mapToItem(win, 0, 0).x)
+    }
+
+    // A click asks nothing of the window's keys, which clear other views' notes.
+    function test_a_click_sends_no_key_of_its_own() {
+      to("source")
+      win.heard = 0
+      click(one(function(i) { return i.inLibrary !== undefined && i.title === "Manga 1003" }), "a cover")
+      compare([browse.gridCursor, win.heard], [3, 0])
+      browse.run("browse.back")
+      to("extensions")
+      win.heard = 0
+      click(row("X2"), "X2")
+      compare([extensions.cursorKey, win.heard], ["x2", 0])
+      win.asking = true
+      click(row("X1"), "X1")
+      click(named("Sources"), "Sources")
+      compare([extensions.cursorKey, browse.screen, win.heard], ["x2", "extensions", 0])
+    }
+    function test_answers_work_with_other_keys_data() { return [{ tag: "saved-confirm", id: "source.savedNo" }, { tag: "saved-confirm yes", id: "source.savedYes" }, { tag: "feed-confirm", id: "feed.removeNo" }, { tag: "feed-confirm yes", id: "feed.removeYes" }] }
+    function test_answers_work_with_other_keys(data) {
+      compare(Commands.bind(JSON.stringify({ "source.savedNo": ["n", "Esc"], "feed.removeNo": ["n", "Esc"] })), [])
+      to(data.tag.split(" ")[0])
+      click(control(data.id), data.id)
+      const ran = win.ran
+      Commands.bind("")
+      compare(ran, [data.id])
+      verify(!browse.confirming)
+    }
+
+    // Leaving an extension's details by the header ends them, as Esc and Tab do.
+    function test_the_header_ends_the_details_data() { return ["Sources", "Feed", "Extensions"].map(function(s) { return { tag: s } }) }
+    function test_the_header_ends_the_details(data) {
+      to("details")
+      click(named(data.tag), data.tag)
+      compare(extensions.details, null)
+      click(named("Extensions"), "Extensions")
+      compare([browse.scope, extensions.details], ["extensions", null])
+    }
+
+    // Two Feed rows of one source: a reply changes its own row and makes none again.
+    function test_a_reply_keeps_the_feeds_rows() {
+      to("saved")
+      browse.run("feed.addSaved")
+      browse.run("source.savedClose")
+      post("test.hold", { route: "source.latest" })
+      browse.openFeed()
+      const row0 = function() { return one(function(i) { return i.modelData !== undefined && i.modelData.entry !== undefined && i.index === 0 }) }
+      tryVerify(function() { return browse.global.groups.length === 3 && browse.global.groups.filter(function(g) { return g.state === "ok" }).length === 2 })
+      const before = row0()
+      before.objectName = "kept"
+      post("test.release")
+      tryVerify(function() { return browse.global.groups.every(function(g) { return g.state === "ok" }) })
+      wait(50)
+      compare(row0().objectName, "kept")
+    }
+
+    // The narrowest window: 560 px less the rail.
+    function test_the_header_in_a_narrow_window() {
+      to("extensions")
+      browse.run("browse.tab")
+      win.width = 496
+      wait(50)
+      const right = function(i) { return i.mapToItem(win, i.width, 0).x }
+      const left = function(i) { return i.mapToItem(win, 0, 0).x }
+      const row = [named("Feed")].concat(["global.search", "sources.languages", "migrate.batch", "sources.refresh"].map(control))
+      for (let i = 1; i < row.length; i++) verify(row[i] && left(row[i]) > right(row[i - 1]), "control " + i)
+      verify(right(row[4]) <= win.width)
+      click(control("global.search"), "the search")
+      compare(browse.editing, "global")
+      verify(browse.headField.activeFocus && browse.headField.width > 40)
+      verify(left(control("global.search")) > right(named("Feed")))
+    }
+    // One pane on the source: what belongs to the sources does not show, or a click would leave the source.
+    function test_the_header_over_one_source() {
+      win.width = 690
+      to("source")
+      compare(["sources.languages", "migrate.batch", "sources.refresh"].map(control), [null, null, null])
+      browse.run("browse.back")
+      verify(["sources.languages", "migrate.batch", "sources.refresh"].map(control).every(function(c) { return c !== null }))
+    }
+
+    function test_a_list_rows_cover_has_the_rows_color() {
+      to("source")
+      click(one(function(i) { return i.text === "list" && i.tipText !== undefined }), "list")
+      const cell = one(function(i) { return i.inLibrary !== undefined && i.title === "Manga 1003" })
+      const cover = one(function(i) { return i.matte !== undefined && i.title === "Manga 1003" })
+      mouseMove(cell, cell.width / 2, cell.height / 2)
+      wait(50)
+      verify(Qt.colorEqual(cover.matte, browse.theme.elevated), "under the pointer")
+      mouseMove(win, 1, win.height - 1)
+      wait(50)
+      verify(Qt.colorEqual(cover.matte, browse.theme.canvas))
     }
   }
 }

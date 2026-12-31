@@ -373,6 +373,7 @@ Item {
         title: cell.title
         card: true
         corner: view.theme.px(grid.listed ? 4 : 8)
+        matte: grid.listed && area.containsMouse ? view.theme.elevated : view.theme.canvas
         // In steps, so a window that changes the width does not decode every cover again.
         decodeWidth: Math.ceil(width / 16) * 16
         current: cell.current && !grid.listed
@@ -522,7 +523,7 @@ Item {
   // The notice over a listing with every manga hidden loads more on a click.
   MouseArea {
     anchors.fill: message
-    visible: view.notice !== null && view.items.length === 0 && view.listing !== null && view.listing.items.length > 0 && view.listing.hasNext
+    visible: view.notice !== null && view.items.length === 0 && view.listing !== null && view.listing.items.length > 0 && view.listing.hasNext && !view.failed
     cursorShape: Qt.PointingHandCursor
     onClicked: view.more()
   }

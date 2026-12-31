@@ -1141,6 +1141,8 @@ Scope {
           id: extensionsView
           anchors.fill: parent
           visible: root.view === "browse" && browseView.screen === "extensions"
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           theme: theme
           config: root.config
           configPath: root.configPath
@@ -1156,6 +1158,8 @@ Scope {
           id: browseView
           anchors.fill: parent
           visible: root.view === "browse" && (screen !== "extensions" || panel !== null)
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           theme: theme
           config: root.config
           configPath: root.configPath
