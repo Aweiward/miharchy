@@ -1704,10 +1704,10 @@ Rectangle {
             rotation: slot.size.turn || 0
             width: rotation ? slot.size.height : slot.size.width
             height: rotation ? slot.size.width : slot.size.height
-            // A clipped image's implicit size is its clip's.
+            // A clipped or scaled image's implicit size is not the page's natural size.
             onNaturalChanged: if (natural) view.sized(loadedUrl, natural.width, natural.height)
-            onImplicitWidthChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
-            onImplicitHeightChanged: if (!slot.size.clip) view.sized(url, implicitWidth, implicitHeight)
+            onImplicitWidthChanged: if (loadedUrl === url && !natural && !slot.size.clip && !(url in view.pageSizes)) view.sized(url, implicitWidth, implicitHeight)
+            onImplicitHeightChanged: if (loadedUrl === url && !natural && !slot.size.clip && !(url in view.pageSizes)) view.sized(url, implicitWidth, implicitHeight)
             config: view.config
             keepIdle: false
             hold: view.scanning && !(url in view.scans)

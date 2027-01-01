@@ -381,10 +381,12 @@ function levelsAt(r, page, layout, half) {
 
 // A page of size shown as fit() fits the region of it (null: all of it).
 // -> { width, height, sourceWidth, sourceHeight: the whole page's decode
-// size, as fit() gives it; clip: the region in the decoded page's pixels,
-// as Image.sourceClipRect takes them, or null }. So only the region
-// decodes, at the size it shows. turn: 90 or -90 shows it sideways; width
-// and height are as shown, the source sizes and clip stay the page's own.
+// size, as fit() gives it, capped to the page's own size (Qt's Image never
+// upscales on decode, so an upscaled clip would run past the decoded
+// pixels); clip: the region in the decoded page's pixels, as
+// Image.sourceClipRect takes them, or null }. So only the region decodes,
+// at the size it shows. turn: 90 or -90 shows it sideways; width and
+// height are as shown, the source sizes and clip stay the page's own.
 function place(size, part, fitMode, box, zoom, turn) {
   var known = size.width > 0 && size.height > 0
   var p = known && part || { x: 0, y: 0, width: 1, height: 1 }
@@ -392,6 +394,8 @@ function place(size, part, fitMode, box, zoom, turn) {
   var f = fit(fitMode, turn ? { width: h, height: w } : { width: w, height: h }, box, zoom)
   var sw = Math.round((turn ? f.sourceHeight : f.sourceWidth) / p.width)
   var sh = Math.round((turn ? f.sourceWidth : f.sourceHeight) / p.height)
+  if (!known || sw > size.width) sw = 0
+  if (!known || sh > size.height) sh = 0
   var whole = sw ? { width: sw, height: sw * size.height / size.width } : sh ? { width: sh * size.width / size.height, height: sh } : size
   var clip = known && part ? { x: Math.round(p.x * whole.width), y: Math.round(p.y * whole.height), width: Math.round(p.width * whole.width), height: Math.round(p.height * whole.height) } : null
   return { width: f.width, height: f.height, sourceWidth: sw, sourceHeight: sh, clip: clip, turn: turn || 0 }

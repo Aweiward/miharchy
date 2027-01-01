@@ -770,10 +770,15 @@ const tenth = { x: 0.1, y: 0.1, width: 0.8, height: 0.8 };
 
 test("crop borders shows a page's box: fitted by the box's own shape, decoded so the box fills the page shown", () => {
   const r = loaded(12, 4, {}, "paged-ltr");
-  const it = R.spread(r, { sizes: sized(r, []), crops: scanned(r, tenth) }, "screen", square, 1).items[0];
-  assert.deepEqual([Math.round(it.width), Math.round(it.height)], [667, 1000], "640 x 960 of the page fits by its height");
+  const large = Object.fromEntries(r.pages.map((u) => [u, { width: 1600, height: 2400 }]));
+  const it = R.spread(r, { sizes: large, crops: scanned(r, tenth) }, "screen", square, 1).items[0];
+  assert.deepEqual([Math.round(it.width), Math.round(it.height)], [667, 1000], "1280 x 1920 of the page fits by its height");
   assert.deepEqual([it.sourceWidth, it.sourceHeight], [0, 1250], "the whole page decodes 1250 high, so its box is 1000");
   assert.deepEqual(it.clip, { x: 83, y: 125, width: 667, height: 1000 }, "in the decoded page's pixels, as sourceClipRect takes them");
+  const small = R.spread(r, { sizes: sized(r, []), crops: scanned(r, tenth) }, "screen", square, 1).items[0];
+  assert.deepEqual([Math.round(small.width), Math.round(small.height)], [667, 1000], "640 x 960 of the 800 x 1200 page fits by its height");
+  assert.deepEqual([small.sourceWidth, small.sourceHeight], [0, 0], "Qt never upscales past 1200 high: decode at natural size");
+  assert.deepEqual(small.clip, { x: 80, y: 120, width: 640, height: 960 }, "clip stays in natural pixels");
   const off = R.spread(r, { sizes: sized(r, []), crops: null }, "screen", square, 1).items[0];
   assert.deepEqual([off.clip, off.sourceHeight, off.height], [null, 1000, 1000], "the setting off: the page whole");
   const none = R.spread(r, { sizes: sized(r, []), crops: scanned(r, null) }, "screen", square, 1).items[0];
@@ -807,6 +812,36 @@ test("the webtoon strip crops the left and right of each page at the strip's wid
   const p = R.place({ width: 800, height: 1200 }, { x: 0.1, y: 0, width: 0.8, height: 1 }, "width", { width: 640, height: 1000 }, 1);
   assert.deepEqual([p.width, p.height, p.sourceWidth, p.clip], [640, 1200, 800, { x: 80, y: 0, width: 640, height: 1200 }]);
   assert.equal(R.place({ width: 0, height: 0 }, null, "width", { width: 640, height: 1000 }, 1).clip, null, "a page not read yet: whole");
+});
+
+test("crop borders on a small page caps decode to natural pixels so the clip stays inside the image", () => {
+  const small = { width: 400, height: 600 };
+  const view = { width: 1280, height: 800 };
+  const screen = R.place(small, tenth, "screen", view, 1);
+  assert.deepEqual([Math.round(screen.width), Math.round(screen.height)], [533, 800], "fitted display size scales up to fill the screen");
+  assert.deepEqual([screen.sourceWidth, screen.sourceHeight], [0, 0], "Qt never upscales on decode: decode at natural size");
+  assert.deepEqual(screen.clip, { x: 40, y: 60, width: 320, height: 480 }, "clip stays in natural pixels");
+
+  const width = R.place(small, tenth, "width", view, 1);
+  assert.deepEqual([Math.round(width.width), Math.round(width.height)], [1280, 1920], "fitted display size fills the width");
+  assert.deepEqual([width.sourceWidth, width.sourceHeight], [0, 0], "width fit on a small page decodes at natural size");
+  assert.deepEqual(width.clip, { x: 40, y: 60, width: 320, height: 480 }, "width fit clip stays in natural pixels");
+
+  const height = R.place(small, tenth, "height", view, 1);
+  assert.deepEqual([height.sourceWidth, height.sourceHeight], [0, 0]);
+  assert.deepEqual(height.clip, { x: 40, y: 60, width: 320, height: 480 });
+
+  const big = { width: 2000, height: 3000 };
+  const bigScreen = R.place(big, tenth, "screen", view, 1);
+  assert.deepEqual([bigScreen.sourceWidth, bigScreen.sourceHeight], [0, 1000], "a large page still downscales");
+  assert.deepEqual(bigScreen.clip, { x: 67, y: 100, width: 533, height: 800 });
+
+  const bigZoom = R.place(big, tenth, "width", view, 2);
+  assert.deepEqual([bigZoom.sourceWidth, bigZoom.sourceHeight], [0, 0], "zooming past natural size caps decode to natural pixels");
+  assert.deepEqual(bigZoom.clip, { x: 200, y: 300, width: 1600, height: 2400 });
+
+  const unknown = R.place({ width: 0, height: 0 }, tenth, "screen", view, 1);
+  assert.deepEqual([unknown.sourceWidth, unknown.sourceHeight, unknown.clip], [0, 0, null], "unknown natural size decodes whole so the real size is measured");
 });
 
 test("a page is analyzed until it has a result: a failure, as a file emptied by a fast turn, is tried again as the page shows again", () => {
