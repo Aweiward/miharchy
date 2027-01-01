@@ -474,6 +474,8 @@ Rectangle {
     scrubbing = false
     scrubPreview = -1
     hudEvent({ type: "close" })
+    panelGuardCarry = false
+    panelGuard.stop()
     autoSpeed = 0
     saveTimer.stop()
     readTimer = Reader.TIMER
@@ -596,17 +598,14 @@ Rectangle {
     }
   }
 
-  function sendCommand(id, row, once) {
-    if (!Menus.takes(presses, id, row, once === true)) return false
+  function triggerHud(id, once) {
+    if (!live) return false
+    if (!Menus.takes(presses, id, undefined, once === true)) return false
+    if (id === "reader.catchUpContinue" || id === "reader.catchUpNext" || id === "reader.retry") armPanelGuard(id === "reader.catchUpNext")
     const ev = Commands.press(id, keyScope)
     if (ev) key(ev)
     else command(id)
     return true
-  }
-
-  function triggerHud(id, once) {
-    if (!live) return false
-    return sendCommand(id, undefined, once)
   }
 
   function openReaderMenu(btn) {
@@ -619,7 +618,7 @@ Rectangle {
   function closeSettings() {
     if (!settingsLive) return
     if (!Menus.takes(presses, "reader.settingsClose", undefined, true)) return
-    panelGuard.restart()
+    armPanelGuard()
     const ev = Commands.press("reader.settingsClose", keyScope)
     if (ev) key(ev)
     else command("reader.settingsClose")
@@ -628,7 +627,7 @@ Rectangle {
   function closeChapters() {
     if (!chaptersLive) return
     if (!Menus.takes(presses, "reader.chaptersClose", undefined, true)) return
-    panelGuard.restart()
+    armPanelGuard()
     const ev = Commands.press("reader.chaptersClose", keyScope)
     if (ev) key(ev)
     else command("reader.chaptersClose")
@@ -677,7 +676,7 @@ Rectangle {
     if (!chaptersLive) return
     if (!Menus.takes(presses, "reader.chaptersChoose", index, true)) return
     chaptersCursor = index
-    panelGuard.restart()
+    armPanelGuard()
     const ev = Commands.press("reader.chaptersChoose", keyScope)
     if (ev) key(ev)
     else command("reader.chaptersChoose")
@@ -686,14 +685,14 @@ Rectangle {
   function commitGoto() {
     if (!editLive) return
     if (!Menus.takes(presses, "reader.commit", undefined, true)) return
-    panelGuard.restart()
+    armPanelGuard()
     key(Commands.enter())
   }
 
   function cancelGoto() {
     if (!editLive) return
     if (!Menus.takes(presses, "reader.cancel", undefined, true)) return
-    panelGuard.restart()
+    armPanelGuard()
     key(Commands.escape())
   }
 
@@ -726,15 +725,16 @@ Rectangle {
   }
 
   function scrubMove(x, w) {
-    if (!reader || reader.state !== "ok" || !reader.pages.length) return
+    if (!scrubbing || !reader || reader.state !== "ok" || !reader.pages.length) return
     scrubPreview = ReaderHud.scrubberPage(x, w, reader.pages.length)
   }
 
   function scrubCommit() {
     const target = scrubPreview
+    const was = scrubbing
     scrubbing = false
     scrubPreview = -1
-    if (target >= 0 && reader && reader.state === "ok" && target !== reader.page) jump(target)
+    if (was && target >= 0 && reader && reader.state === "ok" && target !== reader.page) jump(target)
   }
 
   function send(payload, done) {
@@ -789,6 +789,8 @@ Rectangle {
     hudLoaded = false
     scrubbing = false
     scrubPreview = -1
+    if (!panelGuardCarry) panelGuard.stop()
+    panelGuardCarry = false
     hudEvent({ type: "open" })
     upNext = undefined
     var own = Reader.MODES.indexOf(manga.readingMode) !== -1 ? manga.readingMode : ""
@@ -842,6 +844,7 @@ Rectangle {
     scrubbing = false
     scrubPreview = -1
     note = ""
+    if (!panelGuardCarry) panelGuard.stop()
     hudEvent({ type: "close" })
     autoSpeed = 0
     stopReading()
@@ -1085,7 +1088,6 @@ Rectangle {
     chaptersOpen = false
     scrubbing = false
     scrubPreview = -1
-    lastTapSnap = null
     autoSpeed = 0
     note = ""
     save()
@@ -2142,9 +2144,21 @@ Rectangle {
     }
   }
 
+  property real panelGuardX: 0
+  property real panelGuardY: 0
+  property bool panelGuardCarry: false
+
   Timer {
     id: panelGuard
     interval: Application.styleHints.mouseDoubleClickInterval
+    onTriggered: view.panelGuardCarry = false
+  }
+
+  function armPanelGuard(carry) {
+    panelGuardX = presses.x
+    panelGuardY = presses.y
+    panelGuardCarry = carry === true
+    panelGuard.restart()
   }
 
   // Clickable Catch-up action buttons over the transition card (above the page MouseArea).
@@ -2192,14 +2206,18 @@ Rectangle {
     }
   }
 
-  // Keeps the second press of a double click that closed a side panel or go-to
-  // dialog from landing on the page tap zone beneath.
+  // Keeps only the second press of a double click (within ~10 px and one
+  // double-click interval of the closing click) from landing on the page beneath.
+  // Clicks elsewhere and wheel events pass straight through.
   MouseArea {
-    anchors.fill: parent
+    readonly property real radius: 10
+    x: view.panelGuardX - radius
+    y: view.panelGuardY - radius
+    width: radius * 2 + 1
+    height: radius * 2 + 1
     visible: panelGuard.running && !view.panelOpen && !view.chaptersOpen && !view.editing
     acceptedButtons: Qt.AllButtons
-    hoverEnabled: true
-    onWheel: function(wheel) { wheel.accepted = true }
+    onWheel: function(wheel) { wheel.accepted = false }
   }
 
   component HudBtn: Item {
@@ -2207,6 +2225,7 @@ Rectangle {
     property string icon: ""
     property string label: ""
     property string tip: ""
+    property string reason: ""
     property string command: ""
     property bool active: false
     property bool disabled: false
@@ -2216,7 +2235,10 @@ Rectangle {
     readonly property bool down: !disabled && btnMouse.pressed && view.hudArmed
     readonly property color ink: disabled ? view.theme.textMuted : active ? activeInk : hot || down ? view.theme.textPrimary : view.theme.textSecondary
     readonly property bool iconOnly: icon !== "" && label === ""
+    readonly property string tipText: disabled && reason !== "" ? reason : tip
+    readonly property string tipKey: disabled || !tipShown || command === "" ? "" : Menus.keyOf(command)
     property bool tipShown: false
+    onDisabledChanged: tipShown = false
     signal clicked()
 
     implicitWidth: iconOnly ? view.theme.px(34) : Math.max(view.theme.px(34), btnRow.implicitWidth + view.theme.px(16))
@@ -2286,9 +2308,15 @@ Rectangle {
       }
     }
 
+    HoverHandler {
+      id: disabledHover
+      enabled: btn.disabled && btn.reason !== ""
+      onHoveredChanged: if (!hovered) btn.tipShown = false
+    }
+
     Timer {
       interval: 420
-      running: btnMouse.containsMouse && !btnMouse.pressed && view.hudArmed && !btn.disabled && btn.tip !== ""
+      running: ((!btn.disabled && btnMouse.containsMouse && !btnMouse.pressed) || (btn.disabled && disabledHover.hovered)) && view.hudArmed && btn.tipText !== ""
       onTriggered: btn.tipShown = true
     }
 
@@ -2296,8 +2324,8 @@ Rectangle {
       active: btn.tipShown && view.hudShown
       sourceComponent: Tooltip {
         theme: view.theme
-        text: btn.tip
-        keycap: btn.command !== "" ? Menus.keyOf(btn.command) : ""
+        text: btn.tipText
+        keycap: btn.tipKey
         parent: view.tipLayer || btn.Window.contentItem
         readonly property point at: parent ? btn.mapToItem(parent, btn.width / 2, 0) : Qt.point(0, 0)
         x: Math.max(4, Math.min(at.x - width / 2, (parent ? parent.width : 0) - width - 4))
@@ -2459,6 +2487,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             label: bottomBar.compact ? "‹" : "‹ Prev"
             tip: "Previous chapter"
+            reason: "No previous chapter"
             command: "reader.previousChapter"
             disabled: !view.reader || view.reader.index <= 0
           }
@@ -2525,8 +2554,8 @@ Rectangle {
                 view.scrubMove(mouse.x, width)
               }
               onPositionChanged: function(mouse) {
-                if (pressed) view.scrubMove(mouse.x, width)
-                else view.hudControlMotion(scrubMouse, mouse.x, mouse.y)
+                if (pressed && view.scrubbing) view.scrubMove(mouse.x, width)
+                else if (!pressed) view.hudControlMotion(scrubMouse, mouse.x, mouse.y)
               }
               onReleased: view.scrubCommit()
               onCanceled: {
@@ -2557,6 +2586,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             label: bottomBar.compact ? "›" : "Next ›"
             tip: "Next chapter"
+            reason: "No next chapter"
             command: "reader.nextChapter"
             disabled: !view.reader || view.reader.index + 1 >= view.reader.chapters.length
           }
@@ -2662,15 +2692,14 @@ Rectangle {
         id: autoChip
         objectName: "hudAutoScrollChip"
         anchors.top: parent.top
-        anchors.topMargin: view.hudShown ? view.topBarHeight + view.theme.px(10) : view.theme.px(12)
+        anchors.topMargin: view.theme.px(58)
         anchors.horizontalCenter: parent.horizontalCenter
         width: autoRow.implicitWidth + view.theme.px(24)
         height: view.theme.px(34)
         radius: height / 2
-        color: autoMouse.containsMouse && !view.paused ? view.theme.activeFill : Qt.alpha(view.theme.elevated, 0.94)
+        color: Qt.alpha(view.theme.elevated, 0.94)
         border.width: 1
         border.color: view.paused ? view.theme.accent : view.theme.borderStrong
-        property bool tipShown: false
 
         Rectangle {
           anchors.fill: parent
@@ -2715,37 +2744,10 @@ Rectangle {
         MouseArea {
           id: autoMouse
           anchors.fill: parent
-          hoverEnabled: true
-          acceptedButtons: Qt.LeftButton | Qt.RightButton
-          cursorShape: Qt.PointingHandCursor
-          onContainsMouseChanged: if (!containsMouse) autoChip.tipShown = false
-          onPressed: function(mouse) {
-            autoChip.tipShown = false
-            if (mouse.button === Qt.LeftButton) view.pressPause()
-          }
-          onReleased: function(mouse) {
-            if (mouse.button === Qt.LeftButton) view.releasePause()
-          }
+          acceptedButtons: Qt.LeftButton
+          onPressed: view.pressPause()
+          onReleased: view.releasePause()
           onCanceled: view.releasePause()
-        }
-
-        Timer {
-          interval: 420
-          running: autoMouse.containsMouse && !autoMouse.pressed
-          onTriggered: autoChip.tipShown = true
-        }
-
-        Loader {
-          active: autoChip.tipShown
-          sourceComponent: Tooltip {
-            theme: view.theme
-            text: "Hold to pause auto-scroll"
-            keycap: Menus.keyOf("reader.pause")
-            parent: view.tipLayer || autoChip.Window.contentItem
-            readonly property point at: parent ? autoChip.mapToItem(parent, autoChip.width / 2, 0) : Qt.point(0, 0)
-            x: Math.max(4, Math.min(at.x - width / 2, (parent ? parent.width : 0) - width - 4))
-            y: at.y + autoChip.height + 6
-          }
         }
       }
     }
@@ -3159,7 +3161,12 @@ Rectangle {
           scope: "reader-settings"
           text: "j k move   h l tab   enter change   esc close"
           commandOf: function(event) { return Commands.dispatch({ palette: false, view: "reader-settings", editing: "", confirming: false }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
-          onKey: function(event) { if (view.settingsLive) view.key(event) }
+          onKey: function(event) {
+            if (!view.settingsLive) return
+            const id = Commands.dispatch({ palette: false, view: "reader-settings", editing: "", confirming: false }, Commands.keyEvent(event.key, event.text, event.modifiers))
+            if (id === "reader.settingsClose") view.closeSettings()
+            else view.key(event)
+          }
         }
       }
     }
@@ -3294,7 +3301,13 @@ Rectangle {
           scope: "reader-chapters"
           text: "j k move   enter open   esc close"
           commandOf: function(event) { return Commands.dispatch({ palette: false, view: "reader-chapters", editing: "", confirming: false }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
-          onKey: function(event) { if (view.chaptersLive) view.key(event) }
+          onKey: function(event) {
+            if (!view.chaptersLive) return
+            const id = Commands.dispatch({ palette: false, view: "reader-chapters", editing: "", confirming: false }, Commands.keyEvent(event.key, event.text, event.modifiers))
+            if (id === "reader.chaptersClose") view.closeChapters()
+            else if (id === "reader.chaptersChoose") view.activateChapterRow(view.chaptersCursor)
+            else view.key(event)
+          }
         }
       }
     }

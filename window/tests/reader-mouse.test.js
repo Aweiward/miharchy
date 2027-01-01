@@ -45,8 +45,7 @@ test("reader one-shot commands drop a double click's second press", () => {
   for (const id of [
     "reader.close", "reader.retry", "reader.catchUpContinue", "reader.catchUpNext",
     "reader.commit", "reader.cancel", "reader.chaptersChoose",
-    "reader.settingsClose", "reader.chaptersClose",
-    "reader.openWeb", "reader.copyLink", "reader.savePage", "reader.copyPage", "reader.setAsCover"
+    "reader.settingsClose", "reader.chaptersClose"
   ]) {
     const p = Menus.presses();
     Menus.pressed(p, 100, 100, 1000, 400, 10);
@@ -56,9 +55,16 @@ test("reader one-shot commands drop a double click's second press", () => {
     Menus.pressed(p, 101, 100, 1500, 400, 10);
     assert.equal(Menus.takes(p, id), true, id + " press after interval runs");
   }
+  for (const id of ["reader.openWeb", "reader.copyLink", "reader.savePage", "reader.copyPage", "reader.setAsCover"]) {
+    const p = Menus.presses();
+    Menus.pressed(p, 100, 100, 1000, 400, 10);
+    assert.equal(Menus.takes(p, id), true);
+    Menus.pressed(p, 101, 100, 1100, 400, 10);
+    assert.equal(Menus.takes(p, id), true, id + " is chosen through ContextMenu, not ONCE");
+  }
 });
 
-test("Main wires ReaderView scope, blocked, menus, chapter change, and full-window trackAsk blocker", () => {
+test("Main wires ReaderView scope, blocked, menus, menuGuard, open/chapter close, and full-window trackAsk blocker", () => {
   const main = fs.readFileSync(path.join(__dirname, "..", "Main.qml"), "utf8");
   const readerBlock = main.slice(main.indexOf("ReaderView {\n")).split("DownloadsView {")[0];
   assert.match(readerBlock, /^ +keyScope: root\.overlay\.scope$/m, "keyScope");
@@ -68,18 +74,14 @@ test("Main wires ReaderView scope, blocked, menus, chapter change, and full-wind
   assert.match(readerBlock, /onToolMenuRequested:/, "toolMenuRequested wired");
   assert.match(readerBlock, /onCommand:.*runFromPointer/, "command fallback wired");
   assert.match(readerBlock, /onChapterChanged:.*contextMenu\.close\(\)/, "chapter change closes reader/page menu");
+  assert.match(readerBlock, /onOpenChanged:.*contextMenu\.close\(\)/, "closing reader or changing config closes reader/page menu");
+
+  assert.match(main, /id: menuGuard/, "Main has menuGuard timer");
+  assert.match(main, /onPointerClosed:[\s\S]{0,120}armMenuGuard/, "ContextMenu pointerClosed arms narrow menuGuard");
+  assert.match(main, /x: root\.menuGuardX - radius[\s\S]{0,160}visible: menuGuard\.running && !contextMenu\.open[\s\S]{0,120}wheel\.accepted = false/, "Main guards only a narrow box around the menu click and lets wheel through");
 
   const trackBlocker = main.slice(main.indexOf("// While the tracker question shows")).split("id: trackAskBar")[0];
   assert.match(trackBlocker, /anchors\.bottom: reader\.open \? parent\.bottom : hintArea\.top/, "trackAsk blocker covers reader bottom bar");
-});
-
-test("ReaderView side panel hint bars guard against double clicks", () => {
-  const qml = fs.readFileSync(path.join(__dirname, "..", "ReaderView.qml"), "utf8");
-  const hints = qml.match(/HintBar \{[\s\S]*?\n\s*\}/g) || [];
-  assert.ok(hints.length >= 2, "settings and chapters hint bars exist");
-  for (const h of hints) {
-    assert.match(h, /commandOf: function/, "HintBar uses commandOf");
-  }
 });
 
 test("stage 10 reader mouse parity, nine actions, side panels, guards, and tap zones", { skip: !fs.existsSync(runner) && "no qmltestrunner" }, () => {

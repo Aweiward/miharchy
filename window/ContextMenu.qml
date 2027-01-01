@@ -24,6 +24,8 @@ Item {
 
   // The command ids to run, in order (Menus.plan).
   signal chosen(var ids)
+  // A pointer click (row choice or outside press) closed the menu at x, y (menu coords).
+  signal pointerClosed(real x, real y)
 
   visible: open
   // A resize moves what the menu was opened on.
@@ -67,7 +69,11 @@ Item {
     acceptedButtons: Qt.AllButtons
     // Nothing behind the menu shows a hover or a tooltip.
     hoverEnabled: true
-    onPressed: if (!menu.blocked) menu.close()
+    onPressed: function(mouse) {
+      if (menu.blocked) return
+      menu.close()
+      menu.pointerClosed(mouse.x, mouse.y)
+    }
     onWheel: function(wheel) { wheel.accepted = true }
   }
 
@@ -188,13 +194,19 @@ Item {
               }
 
               MouseArea {
+                id: rowMouse
                 anchors.fill: parent
                 enabled: row.active
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 hoverEnabled: true
                 cursorShape: row.active ? Qt.PointingHandCursor : Qt.ArrowCursor
                 onEntered: if (!menu.blocked) menu.cursor = row.index
-                onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) menu.choose(row.index) }
+                onClicked: function(mouse) {
+                  if (mouse.button !== Qt.LeftButton || menu.blocked) return
+                  const pt = rowMouse.mapToItem(menu, mouse.x, mouse.y)
+                  menu.pointerClosed(pt.x, pt.y)
+                  menu.choose(row.index)
+                }
               }
             }
           }

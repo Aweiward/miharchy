@@ -27,7 +27,22 @@ Item {
   property int pageMenus: 0
   property bool trackAskOn: false
   property bool paletteOn: false
+  property bool allowRetryRun: false
+  property var onNextMangaHook: null
+  property real menuGuardX: 0
+  property real menuGuardY: 0
   property var lastToolMenu: null
+
+  Timer {
+    id: menuGuard
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  function armMenuGuard(x, y) {
+    menuGuardX = x
+    menuGuardY = y
+    menuGuard.restart()
+  }
 
   readonly property string currentScope: {
     if (menu.open) return "menu"
@@ -45,7 +60,7 @@ Item {
     if (id.indexOf("menu.") === 0) menu.run(id)
     else if (id.indexOf("reader.") === 0) {
       // Avoid spawning external xdg-open / wl-copy / network requests in QML unit tests.
-      if (id === "reader.openWeb" || id === "reader.copyLink" || id === "reader.savePage" || id === "reader.copyPage" || id === "reader.setAsCover" || id === "reader.bookmark" || id === "reader.retry") {
+      if (id === "reader.openWeb" || id === "reader.copyLink" || id === "reader.savePage" || id === "reader.copyPage" || id === "reader.setAsCover" || id === "reader.bookmark" || (id === "reader.retry" && !win.allowRetryRun)) {
         if (id === "reader.bookmark" && reader.reader) {
           const ch = reader.reader.chapters[reader.reader.index]
           reader.reader = Reader.reduce(reader.reader, { type: "bookmarked", chapterId: ch.id, bookmarked: !ch.bookmarked })
@@ -91,7 +106,10 @@ Item {
       win.chapterChanges++
       if (menu.open && (menu.kind === "page" || menu.kind === "reader")) menu.close()
     }
-    onNextManga: win.nextMangaCalls++
+    onNextManga: {
+      win.nextMangaCalls++
+      if (win.onNextMangaHook) win.onNextMangaHook()
+    }
   }
 
   ContextMenu {
@@ -99,6 +117,9 @@ Item {
     anchors.fill: parent
     theme: look
     blocked: win.paletteOn
+    onPointerClosed: function(x, y) {
+      if (menu.kind === "reader" || menu.kind === "page") win.armMenuGuard(x, y)
+    }
     onChosen: function(ids) {
       ids.forEach(function(id) {
         win.ran.push(id)
@@ -106,6 +127,17 @@ Item {
         reader.run(id)
       })
     }
+  }
+
+  MouseArea {
+    readonly property real radius: 10
+    x: win.menuGuardX - radius
+    y: win.menuGuardY - radius
+    width: radius * 2 + 1
+    height: radius * 2 + 1
+    visible: menuGuard.running && !menu.open
+    acceptedButtons: Qt.AllButtons
+    onWheel: function(wheel) { wheel.accepted = false }
   }
 
   function find(from, test) {
@@ -143,6 +175,9 @@ Item {
     menu.close()
     win.trackAskOn = false
     win.paletteOn = false
+    win.allowRetryRun = false
+    win.onNextMangaHook = null
+    menuGuard.stop()
     win.ran = []
     win.commands = []
     win.savedSettings = []
@@ -206,6 +241,27 @@ Item {
       const cy = y !== undefined ? y : item.height / 2
       mouseMove(item, cx, cy)
       mouseDoubleClickSequence(item, cx, cy, Qt.LeftButton)
+    }
+
+    function dblClick120(item, x, y) {
+      verify(item !== null, "target item must exist")
+      const cx = x !== undefined ? x : item.width / 2
+      const cy = y !== undefined ? y : item.height / 2
+      const pt = item.mapToItem(win, cx, cy)
+      mouseMove(win, pt.x, pt.y)
+      mouseDoubleClickSequence(win, pt.x, pt.y, Qt.LeftButton, Qt.NoModifier, 120)
+    }
+
+    function preloadChapter(chId, pageCount) {
+      const ch = win.sampleChapters().filter(function(c) { return c.id === chId })[0]
+      const pages = []
+      for (let i = 0; i < (pageCount || 10); i++) pages.push("http://127.0.0.1:9/page/" + chId + "/" + i)
+      reader.preloaded = {
+        id: chId,
+        reply: { state: "ok", data: { chapter: ch, pages: pages } },
+        config: reader.config,
+        page: ""
+      }
     }
 
     function test_01_hud_controls_parity_both_sizes() {
@@ -667,6 +723,432 @@ Item {
       settle()
       mouseDoubleClickSequence(reader, reader.width * 0.5, reader.height * 0.5, Qt.LeftButton)
       compare(reader.zoom, 1, "second double-click resets zoom")
+    }
+
+    // Finding 1: double-click on the next zone on the last page with transition
+    // off and next chapter preloaded opens the next chapter at 1x.
+    function test_07_f1_double_click_across_chapter_end_no_zoom() {
+      settle()
+      win.openChapter("paged-rtl", 9, { values: { alwaysShowChapterTransition: false } })
+      preloadChapter(103, 10)
+      wait(30)
+      compare(reader.reader.index, 1)
+      compare(reader.reader.page, 9)
+      compare(reader.zoom, 1)
+
+      dblClick120(reader, reader.width * 0.15, reader.height * 0.5)
+      compare(reader.reader.index, 2, "next chapter opened")
+      compare(reader.reader.state, "ok", "preloaded chapter is ready")
+      compare(reader.zoom, 1, "double click across chapter end must stay at 1x")
+    }
+
+    // Finding 2: double-click on "Continue this manga" or "Try again" must not
+    // zoom the page beneath once the button disappears.
+    function test_08_f2_double_click_catchup_and_retry_no_zoom() {
+      // Continue this manga
+      settle()
+      win.openChapter("paged-rtl", 9, { peek: true, caughtUp: true })
+      preloadChapter(103, 10)
+      wait(30)
+      const contBtn = win.byName(reader, "catchUpContinueBtn")
+      verify(contBtn !== null, "Continue button visible")
+      dblClick120(contBtn)
+      compare(win.ran.filter(function(x) { return x === "reader.catchUpContinue" }).length, 1, "catchUpContinue runs once")
+      compare(reader.caughtUp, 0, "transition dismissed")
+      compare(reader.reader.state, "ok", "next chapter ready")
+      compare(reader.zoom, 1, "double click on Continue must not zoom the page")
+
+      // Try again
+      settle()
+      win.openChapter("paged-rtl", 0, { failed: true })
+      win.allowRetryRun = true
+      preloadChapter(102, 10)
+      wait(30)
+      const retryBtn = win.byName(reader, "readerRetryBtn")
+      verify(retryBtn !== null, "Try again button visible")
+      dblClick120(retryBtn)
+      compare(win.ran.filter(function(x) { return x === "reader.retry" }).length, 1, "retry runs once")
+      compare(reader.reader.state, "ok", "retried chapter ready")
+      compare(reader.zoom, 1, "double click on Try again must not zoom the page")
+    }
+
+    // Finding 4: double-click on side panel key hints ("esc close", "enter open")
+    // must guard against the second press zooming the page beneath.
+    function test_09_f4_double_click_panel_hints_no_zoom() {
+      // Settings panel "esc close"
+      settle()
+      win.openChapter("paged-rtl", 4)
+      reader.panelOpen = true
+      wait(30)
+      const settingsCloseHint = win.byText(reader, "close")
+      verify(settingsCloseHint !== null, "settings esc close hint visible")
+      dblClick120(settingsCloseHint)
+      compare(reader.panelOpen, false, "settings closed")
+      compare(reader.zoom, 1, "double click on settings esc close hint must not zoom")
+      compare(reader.reader.page, 4, "page unchanged after settings hint close")
+
+      // Chapters panel "esc close"
+      settle()
+      win.openChapter("paged-rtl", 4)
+      reader.openChapters()
+      wait(30)
+      const chCloseHint = win.byText(reader, "close")
+      verify(chCloseHint !== null, "chapters esc close hint visible")
+      dblClick120(chCloseHint)
+      compare(reader.chaptersOpen, false, "chapters closed")
+      compare(reader.zoom, 1, "double click on chapters esc close hint must not zoom")
+      compare(reader.reader.page, 4, "page unchanged after chapters hint close")
+
+      // Chapters panel "enter open"
+      settle()
+      win.openChapter("paged-rtl", 4)
+      reader.openChapters()
+      preloadChapter(101, 10)
+      // Move cursor to Chapter 1 (readerIndex 0)
+      for (let i = 0; i < reader.chapterRows.length; i++) {
+        if (reader.chapterRows[i].readerIndex === 0) {
+          reader.chaptersCursor = i
+          break
+        }
+      }
+      wait(30)
+      const chOpenHint = win.byText(reader, "open")
+      verify(chOpenHint !== null, "chapters enter open hint visible")
+      dblClick120(chOpenHint)
+      compare(reader.chaptersOpen, false, "chapters closed on enter open")
+      compare(reader.reader.index, 0, "opened Chapter 1")
+      compare(reader.reader.state, "ok", "Chapter 1 ready")
+      compare(reader.zoom, 1, "double click on chapters enter open hint must not zoom")
+    }
+
+    // Finding 5: panelGuard blocks only a second press within ~10 px and one
+    // double-click interval; clicks elsewhere and wheel events go through.
+    function test_10_f5_narrow_panel_guard_allows_wheel_and_elsewhere_click() {
+      settle()
+      win.openChapter("paged-rtl", 4)
+      reader.panelOpen = true
+      wait(30)
+
+      // Click outside Settings at (400, 450), then click next zone elsewhere (120, 450) 150 ms later.
+      mouseClick(reader, 400, 450, Qt.LeftButton)
+      compare(reader.panelOpen, false)
+      compare(reader.reader.page, 4)
+      wait(150)
+      mouseClick(reader, 120, 450, Qt.LeftButton)
+      compare(reader.reader.page, 5, "page click elsewhere after closing panel turns page")
+
+      // Close Settings by clicking at (400, 450), then wheel right at (400, 450) 150 ms later.
+      settle()
+      reader.panelOpen = true
+      wait(30)
+      mouseClick(reader, 400, 450, Qt.LeftButton)
+      compare(reader.panelOpen, false)
+      wait(150)
+      mouseWheel(reader, 400, 450, 0, -120)
+      compare(reader.reader.page, 6, "wheel right after closing panel passes through")
+
+      // Double click at same point (120, 450) still blocks the second press.
+      settle()
+      reader.panelOpen = true
+      wait(30)
+      dblClick120(reader, 120, 450)
+      compare(reader.panelOpen, false)
+      compare(reader.reader.page, 6, "second press at closing spot is still blocked")
+      compare(reader.zoom, 1, "second press at closing spot must not zoom")
+    }
+
+    // Finding 6: auto-scroll chip takes only left presses on itself; right-clicks
+    // open the page menu and hover triggers HUD edge dwell.
+    function test_11_f6_autoscroll_chip_passes_right_click_and_hover() {
+      settle()
+      win.openChapter("paged-rtl", 4)
+      reader.autoSpeed = 1
+      reader.hudEvent({ type: "hide" })
+      wait(30)
+
+      const chip = win.byName(reader, "hudAutoScrollChip")
+      verify(chip !== null, "auto-scroll chip visible")
+
+      // Right-click on the chip opens the page context menu.
+      const pt = chip.mapToItem(reader, chip.width / 2, chip.height / 2)
+      mouseMove(reader, pt.x, pt.y)
+      mouseClick(reader, pt.x, pt.y, Qt.RightButton)
+      compare(win.pageMenus, 1, "right-click on chip passes through to page menu")
+      compare(menu.open && menu.kind === "page", true, "page context menu opened")
+
+      // Hover above the chip (inside 48 px top edge) triggers HUD edge dwell while the chip stays put.
+      menu.close()
+      menuGuard.stop()
+      reader.autoSpeed = 1
+      reader.hudEvent({ type: "hide" })
+      wait(30)
+      mouseMove(reader, reader.width / 2, reader.height / 2)
+      wait(20)
+      compare(reader.hudState.dwellPending, false)
+      const chip2 = win.byName(reader, "hudAutoScrollChip")
+      verify(chip2 !== null, "auto-scroll chip recreated")
+      compare(chip2.y, look.px(58), "chip sits below the 48 px edge band")
+      mouseMove(reader, reader.width / 2, 20)
+      wait(20)
+      compare(reader.hudState.dwellPending, true, "hover in top edge triggers HUD dwell")
+
+      // Press-and-hold left button still pauses and release resumes.
+      const pt2 = chip2.mapToItem(reader, chip2.width / 2, chip2.height / 2)
+      mouseMove(reader, pt2.x, pt2.y)
+      mousePress(reader, pt2.x, pt2.y, Qt.LeftButton)
+      compare(reader.paused, true, "left press on chip pauses auto-scroll")
+      mouseRelease(reader, pt2.x, pt2.y, Qt.LeftButton)
+      compare(reader.paused, false, "left release on chip resumes auto-scroll")
+    }
+
+    // Finding 7: scrubMove runs only while scrubbing is true, so clearing
+    // scrubbing mid-drag (or changing chapters mid-drag) cannot jump on release.
+    function test_12_f7_scrubber_chapter_change_mid_drag() {
+      settle()
+      win.openChapter("paged-rtl", 1)
+      reader.showHud()
+      wait(30)
+
+      const scrub = win.byName(reader, "hudScrubber")
+      verify(scrub !== null, "scrubber visible")
+      mouseMove(scrub, scrub.width * 0.2, scrub.height / 2)
+      mousePress(scrub, scrub.width * 0.2, scrub.height / 2, Qt.LeftButton)
+      compare(reader.scrubbing, true)
+
+      // Mid-drag scrubbing cleared (as go() does on chapter change): moving
+      // and releasing the still-held pointer must not call scrubMove or jump.
+      reader.scrubbing = false
+      reader.scrubPreview = -1
+      mouseMove(scrub, scrub.width * 0.85, scrub.height / 2, -1, Qt.LeftButton)
+      compare(reader.scrubPreview, -1, "scrubMove ignored while scrubbing is false")
+      mouseRelease(scrub, scrub.width * 0.85, scrub.height / 2, Qt.LeftButton)
+      compare(reader.reader.page, 1, "release without scrubbing does not jump")
+
+      // Also verify real chapter change mid-drag keeps the new chapter on page 0.
+      settle()
+      win.openChapter("paged-rtl", 1)
+      preloadChapter(103, 10)
+      reader.showHud()
+      wait(30)
+      const scrub2 = win.byName(reader, "hudScrubber")
+      mouseMove(scrub2, scrub2.width * 0.2, scrub2.height / 2)
+      mousePress(scrub2, scrub2.width * 0.2, scrub2.height / 2, Qt.LeftButton)
+      compare(reader.scrubbing, true)
+      reader.run("reader.nextChapter")
+      compare(reader.reader.index, 2, "moved to chapter 3")
+      compare(reader.scrubbing, false, "scrubbing cleared on chapter change")
+      mouseMove(scrub2, scrub2.width * 0.85, scrub2.height / 2, -1, Qt.LeftButton)
+      mouseRelease(scrub2, scrub2.width * 0.85, scrub2.height / 2, Qt.LeftButton)
+      compare(reader.reader.page, 0, "chapter 3 stays on page 0 after mid-drag release")
+    }
+
+    // Finding 9: disabled HUD buttons show a tooltip with the reason.
+    function test_13_f9_disabled_hud_button_reason_tooltip() {
+      settle()
+      win.openChapter("paged-rtl", 2, { chapterId: 101 })
+      reader.showHud()
+      wait(30)
+
+      const prevBtn = win.byName(reader, "hudPrevChapterBtn")
+      verify(prevBtn !== null && prevBtn.disabled, "prev chapter button disabled on first chapter")
+      mouseMove(prevBtn, prevBtn.width / 2, prevBtn.height / 2)
+      wait(500)
+      compare(prevBtn.tipShown, true, "disabled prev button shows tooltip")
+      verify(win.byText(win, "No previous chapter") !== null, "tooltip states No previous chapter")
+
+      settle()
+      win.openChapter("paged-rtl", 2, { chapterId: 103 })
+      reader.showHud()
+      wait(30)
+
+      const nextBtn = win.byName(reader, "hudNextChapterBtn")
+      verify(nextBtn !== null && nextBtn.disabled, "next chapter button disabled on last chapter")
+      mouseMove(nextBtn, nextBtn.width / 2, nextBtn.height / 2)
+      wait(500)
+      compare(nextBtn.tipShown, true, "disabled next button shows tooltip")
+      verify(win.byText(win, "No next chapter") !== null, "tooltip states No next chapter")
+    }
+
+    // Review 10b #1: pause chip stays fixed below the 48 px edge band (y = 58)
+    // whether the HUD is hidden or shown; resting 600 ms on it then pressing
+    // pauses without moving, stopping auto-scroll, or turning a page.
+    function test_14_r1_pause_chip_stays_put_after_dwell_and_pauses() {
+      settle()
+      win.openChapter("paged-rtl", 4, { values: { tapZonesPaged: "l" } })
+      reader.autoSpeed = 1
+      reader.hudEvent({ type: "hide" })
+      wait(30)
+
+      const chip = win.byName(reader, "hudAutoScrollChip")
+      verify(chip !== null, "auto-scroll chip visible")
+      const yBefore = chip.y
+      compare(yBefore, look.px(58), "chip starts at fixed topMargin 58")
+      const pt = chip.mapToItem(win, chip.width / 2, chip.height / 2)
+      mouseMove(win, pt.x, pt.y)
+      wait(600)
+      compare(reader.hudShown, false, "resting on chip does not trigger top-edge HUD")
+      compare(chip.y, yBefore, "chip does not jump during dwell")
+
+      mousePress(win, pt.x, pt.y, Qt.LeftButton)
+      compare(reader.paused, true, "press after 600 ms dwell pauses")
+      compare(reader.autoSpeed, 1, "auto-scroll stays running while paused")
+      compare(reader.reader.page, 4, "press on chip never turns a page")
+      mouseRelease(win, pt.x, pt.y, Qt.LeftButton)
+      compare(reader.paused, false, "release resumes auto-scroll")
+      compare(reader.autoSpeed, 1, "auto-scroll still running after release")
+      compare(reader.reader.page, 4, "page still unchanged after release")
+
+      reader.showHud()
+      wait(30)
+      compare(chip.y, yBefore, "chip stays at same y when HUD shows")
+    }
+
+    // Review 10b #2: narrow menuGuard drops only a second press near the chosen
+    // menu row; clicking the next zone 150 ms later or wheeling passes through.
+    function test_15_r2_narrow_menu_guard_allows_elsewhere_click_and_wheel() {
+      settle()
+      win.openChapter("paged-rtl", 4)
+      wait(30)
+
+      // Choose "Copy page", then click next zone 150 ms later -> page turns.
+      mouseClick(reader, reader.width * 0.5, reader.height * 0.5, Qt.RightButton)
+      wait(20)
+      verify(menu.open && menu.kind === "page", "page menu opened")
+      clickItem(win.byText(menu, "Copy page"))
+      compare(menu.open, false)
+      wait(150)
+      mouseClick(reader, reader.width * 0.15, reader.height * 0.5, Qt.LeftButton)
+      compare(reader.reader.page, 5, "next-zone click 150 ms after Copy page turns page")
+
+      // Choose "Copy page", then wheel right at the chosen point 150 ms later -> page turns.
+      settle()
+      mouseClick(reader, reader.width * 0.5, reader.height * 0.5, Qt.RightButton)
+      wait(20)
+      const copyRow = win.byText(menu, "Copy page")
+      const copyPt = copyRow.mapToItem(win, copyRow.width / 2, copyRow.height / 2)
+      clickItem(copyRow)
+      wait(150)
+      mouseWheel(win, copyPt.x, copyPt.y, 0, -120)
+      compare(reader.reader.page, 6, "wheel 150 ms after Copy page turns page")
+
+      // Double-click "Copy page" (120 ms gap) stays at 1x.
+      settle()
+      mouseClick(reader, reader.width * 0.5, reader.height * 0.5, Qt.RightButton)
+      wait(20)
+      dblClick120(win.byText(menu, "Copy page"))
+      compare(menu.open, false)
+      compare(reader.zoom, 1, "double click on Copy page stays at 1x")
+
+      // Double-click "Auto-scroll" in "…" menu (120 ms gap) stays at 1x and keeps running.
+      settle()
+      reader.showHud()
+      wait(20)
+      clickItem(win.byName(reader, "hudMoreBtn"))
+      wait(20)
+      dblClick120(win.byText(menu, "Auto-scroll"))
+      compare(menu.open, false)
+      compare(reader.zoom, 1, "double click on Auto-scroll stays at 1x")
+      compare(reader.autoSpeed, 1, "double click on Auto-scroll keeps it running")
+    }
+
+    // Review 10b #3: double-clicking outside the "…" menu or page menu closes
+    // it and guards the second press so the page does not zoom; clicking elsewhere
+    // 150 ms later still turns the page.
+    function test_16_r3_outside_menu_double_click_no_zoom() {
+      settle()
+      win.openChapter("paged-rtl", 4)
+      reader.showHud()
+      wait(20)
+
+      // Double-click outside "…" menu (120 ms gap) -> stays at 1x.
+      clickItem(win.byName(reader, "hudMoreBtn"))
+      wait(20)
+      verify(menu.open && menu.kind === "reader")
+      dblClick120(reader, reader.width * 0.5, reader.height * 0.5)
+      compare(menu.open, false)
+      compare(reader.zoom, 1, "double click outside reader menu must not zoom")
+      compare(reader.reader.page, 4)
+
+      // Double-click outside page menu (120 ms gap) -> stays at 1x.
+      settle()
+      mouseClick(reader, reader.width * 0.5, reader.height * 0.5, Qt.RightButton)
+      wait(20)
+      verify(menu.open && menu.kind === "page")
+      dblClick120(reader, reader.width * 0.25, reader.height * 0.5)
+      compare(menu.open, false)
+      compare(reader.zoom, 1, "double click outside page menu must not zoom")
+      compare(reader.reader.page, 4)
+
+      // Click outside page menu at (25%, 50%), then click next zone elsewhere (15%, 50%) 150 ms later -> turns page.
+      settle()
+      mouseClick(reader, reader.width * 0.5, reader.height * 0.5, Qt.RightButton)
+      wait(20)
+      mouseClick(reader, reader.width * 0.25, reader.height * 0.5, Qt.LeftButton)
+      compare(menu.open, false)
+      wait(150)
+      mouseClick(reader, reader.width * 0.15, reader.height * 0.5, Qt.LeftButton)
+      compare(reader.reader.page, 5, "click elsewhere 150 ms after outside menu close turns page")
+    }
+
+    // Review 10b #4: double-clicking "Next manga" arms panelGuard with carry so
+    // it survives start() (sync or async) and drops the second press while staying narrow.
+    function test_17_r4_double_click_next_manga_survives_start_no_zoom() {
+      function startNextManga() {
+        const chs = [{ id: 201, name: "Chapter 1", number: 1, read: false, bookmarked: false, downloaded: true, url: "https://example.test/m2/ch1" }]
+        const pages = []
+        for (let i = 0; i < 6; i++) pages.push("http://127.0.0.1:9/page/201/" + i)
+        if (reader.open) reader.close()
+        reader.start({ id: 2, title: "Next Series", readingMode: "paged-rtl", longStrip: false }, chs, 201, "paged-rtl", true)
+        reader.pagesSeq++
+        reader.pagesIn({ state: "ok", data: { chapter: chs[0], pages: pages } }, reader.config)
+      }
+
+      // Synchronous start() during onNextManga: double-click at 120 ms stays at 1x.
+      settle()
+      win.openChapter("paged-rtl", 9, { peek: true, caughtUp: true })
+      win.onNextMangaHook = startNextManga
+      wait(30)
+      const nextBtn = win.byName(reader, "catchUpNextBtn")
+      verify(nextBtn !== null, "Next manga button visible")
+      dblClick120(nextBtn)
+      compare(win.nextMangaCalls, 1, "Next manga fires once")
+      compare(reader.reader.mangaId, 2, "next manga opened")
+      compare(reader.reader.state, "ok", "next manga page ready")
+      compare(reader.zoom, 1, "double click on Next manga (sync start) must stay at 1x")
+
+      // Asynchronous start() (30 ms after click, before 120 ms press 2): still stays at 1x.
+      settle()
+      win.openChapter("paged-rtl", 9, { peek: true, caughtUp: true })
+      const asyncTimer = Qt.createQmlObject("import QtQuick; Timer { interval: 30; repeat: false }", win)
+      asyncTimer.triggered.connect(startNextManga)
+      win.onNextMangaHook = function() { asyncTimer.start() }
+      wait(30)
+      const nextBtn2 = win.byName(reader, "catchUpNextBtn")
+      const nextPt2 = nextBtn2.mapToItem(win, nextBtn2.width / 2, nextBtn2.height / 2)
+      mouseMove(win, nextPt2.x, nextPt2.y)
+      mousePress(win, nextPt2.x, nextPt2.y, Qt.LeftButton)
+      mouseRelease(win, nextPt2.x, nextPt2.y, Qt.LeftButton)
+      wait(60)
+      compare(reader.reader.mangaId, 2, "next manga opened asynchronously")
+      compare(reader.reader.state, "ok")
+      wait(60)
+      mouseDoubleClickSequence(win, nextPt2.x, nextPt2.y, Qt.LeftButton)
+      asyncTimer.destroy()
+      compare(win.nextMangaCalls, 1, "Next manga fires once (async)")
+      compare(reader.reader.page, 0, "second press after async start must not turn page")
+      compare(reader.zoom, 1, "double click on Next manga (async start) must stay at 1x")
+
+      // Guard stays narrow: clicking elsewhere 150 ms after clicking Next manga turns the page.
+      settle()
+      win.openChapter("paged-rtl", 9, { peek: true, caughtUp: true })
+      win.onNextMangaHook = startNextManga
+      wait(30)
+      clickItem(win.byName(reader, "catchUpNextBtn"))
+      compare(reader.reader.mangaId, 2)
+      compare(reader.reader.page, 0)
+      wait(150)
+      mouseClick(reader, reader.width * 0.15, reader.height * 0.5, Qt.LeftButton)
+      compare(reader.reader.page, 1, "page click elsewhere 150 ms after Next manga turns page")
     }
   }
 }

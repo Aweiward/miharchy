@@ -58,9 +58,23 @@ Scope {
     interval: Application.styleHints.mouseDoubleClickInterval
   }
 
+  property real menuGuardX: 0
+  property real menuGuardY: 0
+
   Timer {
     id: paletteGuard
     interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  Timer {
+    id: menuGuard
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  function armMenuGuard(x, y) {
+    menuGuardX = x
+    menuGuardY = y
+    menuGuard.restart()
   }
 
   function answerTrackAsk(id) {
@@ -1596,6 +1610,7 @@ Scope {
         onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
         onCommand: function(id) { root.runFromPointer(id) }
         onChapterChanged: if (contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
+        onOpenChanged: if (!open && contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
         onCoverSet: {
           root.fetchLibrary()
           root.reloadDetails()
@@ -1833,6 +1848,9 @@ Scope {
         // Not "theme: theme": the id shadows the property, and qmllint says so.
         theme: libraryView.theme
         blocked: root.paletteOpen
+        onPointerClosed: function(x, y) {
+          if (contextMenu.kind === "reader" || contextMenu.kind === "page") root.armMenuGuard(x, y)
+        }
         onChosen: function(ids) {
           ids.forEach(function(id) {
             libraryView.keyed(id)
@@ -1846,6 +1864,20 @@ Scope {
             root.run(id)
           })
         }
+      }
+
+      // Keeps only the second press of a double click (within ~10 px and one
+      // double-click interval of the menu click) from landing on the page beneath.
+      // Clicks elsewhere and wheel events pass straight through.
+      MouseArea {
+        readonly property real radius: 10
+        x: root.menuGuardX - radius
+        y: root.menuGuardY - radius
+        width: radius * 2 + 1
+        height: radius * 2 + 1
+        visible: menuGuard.running && !contextMenu.open
+        acceptedButtons: Qt.AllButtons
+        onWheel: function(wheel) { wheel.accepted = false }
       }
 
       CommandPalette {
