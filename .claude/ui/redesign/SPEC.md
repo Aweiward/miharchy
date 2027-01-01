@@ -227,11 +227,11 @@ The connection state and the modes move from today's status line to the rail.
 
 | | Actions | Yes | Partial | None |
 |---|---|---|---|---|
-| Commands in `Commands.js` | 384 | 367 | 3 | 14 |
-| Keys handled outside the table | 39 | 35 | 0 | 4 |
-| **Total** | **423** | **402** | **3** | **18** |
+| Commands in `Commands.js` | 384 | 381 | 3 | 0 |
+| Keys handled outside the table | 39 | 38 | 0 | 1 |
+| **Total** | **423** | **419** | **3** | **1** |
 
-Of the 18, 17 get a surface. The last one is Shift+Enter in the notes editor, which is typing.
+Only the notes new-line row (`Shift+Enter`, which is typing) is left without a click.
 
 The cover and chapter menus keep their exact rows, because `menus.test.js` pins them. New menus are new tables in `Menus.js`: downloads row, reader "…", manga page "…", Library overflow.
 

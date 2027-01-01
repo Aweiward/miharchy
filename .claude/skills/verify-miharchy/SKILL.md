@@ -119,7 +119,7 @@ Proof standard:
 - Capture the action and the resulting state, not just the final screen.
 - Check the side effect on core (read state, library flag, categories, settings, meta), not only what is drawn.
 - For sync: check the files written to the sync folder and core's baselines in `$RUN/core/data/sync`.
-- `grabToImage` of `keyRoot` omits the window's own color, so the driver puts a `theme.background` fill under `keyRoot` (`vBackground` in `driver.qml.part`); captures show the background the window draws.
+- `grabToImage` of `keyRoot` omits the window's own color, so the driver puts a `theme.canvas` fill under `keyRoot` (`vBackground` in `driver.qml.part`); captures show the background the window draws.
 - `grab()` captures after the step returns, so a key or click later in the same step shows in the capture. End the step with the `grab`, and quit (`done()`, `window.quit`) in a later step: a quit in the same step exits before the file is written.
 
 ## Cleanup

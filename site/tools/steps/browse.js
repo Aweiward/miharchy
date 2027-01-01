@@ -4,7 +4,7 @@
   return [
     [500, function() {
       var bg = Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: -1000 }', keyRoot)
-      bg.color = theme.background
+      bg.color = theme.canvas
       key("4")
     }],
     [3000, function() { browseView.sourceCursor = browseView.sourceRows.findIndex(function(s) { return s.name.indexOf("MangaDex") === 0 }); key("Enter") }],

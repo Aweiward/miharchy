@@ -3,7 +3,7 @@
   return [
     [500, function() {
       var bg = Qt.createQmlObject('import QtQuick; Rectangle { anchors.fill: parent; z: -1000 }', keyRoot)
-      bg.color = theme.background
+      bg.color = theme.canvas
     }],
     [15000, function() {
       var m = libraryView.shown.manga.find(function(m) { return m.title === "Eleceed" })
