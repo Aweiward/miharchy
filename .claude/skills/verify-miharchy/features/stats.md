@@ -11,7 +11,7 @@ The Statistics overlay (#451, Mihon's Stats screen): seven figures over History.
 History (`3`), then `s`. Or the palette's "Statistics" (`root.run("stats.open")`).
 
 ## Seeding varied state
-The core seed plus read chapters (`chapter.update` with `isRead` and `lastPageRead`). Read time: `UPDATE history SET read_duration=480000` in `$RUN/core/data/core.db`. Tracked and mean score: a `manga_track` row (SKILL.md), score on the tracker's own scale (AniList 0–100: a score of 8 reads as "0.80"). Downloads: `download.enqueue`.
+The core seed plus read chapters (`chapter.update` with `isRead` and `lastPageRead`). Read time: `"readDurationDelta":480000` in the `chapter.update` body (ms, added to the chapter's), or `UPDATE history SET read_duration=480000` in `$RUN/core/data/core.db`. Tracked and mean score: a `manga_track` row (SKILL.md), score on the tracker's own scale (AniList 0–100: a score of 8 reads as "0.80"). Downloads: `download.enqueue`.
 
 ## Driving it with drive.sh
 ```js
@@ -24,7 +24,7 @@ The core seed plus read chapters (`chapter.update` with `isRead` and `lastPageRe
  [500, function() { log("closed", [stats.open, root.view]); done() }]
 ]
 ```
-Read back: `core.sh api stats.get '{}'` must match the logged values. Run on 2026-12-12 (4 library manga, 2 read chapters at 480000 ms each, one AniList track at score 8): `{"libraryCount":4,"completedCount":0,"readCount":2,"downloadCount":0,"trackedCount":1,"meanScore":0.8,"readDuration":1440000}` and the overlay showed 4, 0, 2, 0, 1, "0.80", "24m" (a third history row from a page read without `isRead` adds read time, not Chapters read).
+Read back: `core.sh api stats.get '{}'` must match the logged values. Run on 2026-12-12 (4 library manga, 2 read chapters at 480000 ms each, one AniList track at score 8): `{"libraryCount":4,"completedCount":0,"readCount":2,"downloadCount":0,"trackedCount":1,"meanScore":0.8,"readDuration":1440000}` and the overlay showed 4, 0, 2, 0, 1, "0.80", "24m" (the `UPDATE` also set a third history row, from a page read without `isRead`: it counts in Read time, not in Chapters read).
 
 ## Gotchas
 - The handle is `stats` (Main.qml), not `statsView`.

@@ -34,7 +34,7 @@ Build the library on core: `core.sh seed`, then `extension.install '{"pkgName":"
 Read back: `core.sh api meta.get '{"scope":"manga","owners":[<the Weeb Central Eleceed>],"keys":["miharchy.checkDismissed"]}'` holds `{"missing":<ms>}`; after `X` then `x` on it, `{}`.
 
 ### Merge
-Keep both extensions installed. Search both for "Eleceed" and `manga.refresh` both (take the ids from the search replies), `category.create` "Alpha" and "Beta", put both in the library. Give the MangaDex copy Alpha (`manga.update` with `addToCategories`) and chapter 5 read (`chapter.update`); give it `miharchy.readingMode` `pager` (`meta.set`, scope `manga`). Give the Weeb Central copy Alpha and Beta, chapters 1 to 3 read, 2 bookmarked, and `miharchy.readingMode` `webtoon`. For the missing-source case, uninstall Weeb Central first and Enter on `duplicate:<the Weeb Central id>`: `checkView.merge.cursor` is 1 (the MangaDex copy, listed second) and stays there on `k`. On the MangaDex row it is 0. Reinstall (`extension.install`) before the merge.
+Keep both extensions installed. Search both for "Eleceed" and `manga.refresh` both (take the ids from the search replies), `category.create` "Alpha" and "Beta", put both in the library. Give the MangaDex copy Alpha (`manga.update` with `addToCategories`) and chapter 5 read (`chapter.update`); give it `miharchy.readingMode` `paged-ltr` (`meta.set`, scope `manga`). Give the Weeb Central copy Alpha and Beta, chapters 1 to 3 read, 2 bookmarked, and `miharchy.readingMode` `webtoon`. For the missing-source case, uninstall Weeb Central first and Enter on `duplicate:<the Weeb Central id>`: `checkView.merge.cursor` is 1 (the MangaDex copy, listed second) and stays there on `k`. On the MangaDex row it is 0. Reinstall (`extension.install`) before the merge.
 ```js
 [
   [5000, function() { root.run("view.check") }],
@@ -49,7 +49,7 @@ Keep both extensions installed. Search both for "Eleceed" and `manga.refresh` bo
   [500, function() { done() }]
 ]
 ```
-Read back: `core.sh api library.list '{}' | jq -c '[.mangas[] | {id, categories, meta}]'` lists the MangaDex copy with Alpha and Beta and `miharchy.readingMode` still `pager`, and no longer the Weeb Central copy; `core.sh api chapter.list '{"mangaIds":[<MangaDex copy>]}' | jq -c '[.chapters[] | select(.isRead or .isBookmarked) | [.chapterNumber, .isRead, .isBookmarked]]'` has chapters 1, 2, 3 and 5 read and 2 bookmarked. The check lists no problem afterwards.
+Read back: `core.sh api library.list '{}' | jq -c '[.mangas[] | {id, categories, meta}]'` lists the MangaDex copy with Alpha and Beta and `miharchy.readingMode` still `paged-ltr`, and no longer the Weeb Central copy; `core.sh api chapter.list '{"mangaIds":[<MangaDex copy>]}' | jq -c '[.chapters[] | select(.isRead or .isBookmarked) | [.chapterNumber, .isRead, .isBookmarked]]'` has chapters 1, 2, 3 and 5 read and 2 bookmarked. The check lists no duplicate afterwards (MangaDex's Eleceed can show as Stalled: its newest chapter was over 6 months old on 2027-01-01).
 
 ### Migrate the selection (`M`)
 Seed MangaDex and Weeb Central on core, put only the Weeb Central Eleceed in the library (a category, chapters 1 to 3 read, 2 bookmarked, `miharchy.readingMode`), name it in `miharchy.sourceNames`, pin MangaDex (EN) (`meta.set` of global `miharchy.pinnedSources` = `["2499283573021220255"]`), uninstall Weeb Central (`extension.remove`). Then:

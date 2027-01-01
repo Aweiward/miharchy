@@ -13,7 +13,7 @@ An overlay over History: chapters read in the last 7 days, manga in progress, th
 `c` on History (`3`), or `:` → "Reading card".
 
 ## Seeding reads across days
-Core stamps `lastReadAt` with its own clock on a `lastPageRead` save, and no route sets another time. So mark the chapters read with a page save, then move each read time into the past in `$RUN/core/data/core.db` (SKILL.md, miharchy-core). On the core seed with three or four library manga:
+Core stamps `lastReadAt` with its own clock on a `lastPageRead` save, and no route takes a read time (only a sync or a restore brings one in). So mark the chapters read with a page save, then move each read time into the past in `$RUN/core/data/core.db` (SKILL.md, miharchy-core). On the core seed with three or four library manga:
 ```sh
 .claude/skills/verify-miharchy/scripts/core.sh api chapter.update '{"ids":[<ids>],"isRead":true,"lastPageRead":0}'
 sqlite3 <RUN>/core/data/core.db "UPDATE history SET read_at = CAST(strftime('%s', '2026-11-20 21:00', 'utc') AS INTEGER) * 1000 WHERE chapter_id = <id>; UPDATE history SET read_at = ... WHERE chapter_id = <id>"

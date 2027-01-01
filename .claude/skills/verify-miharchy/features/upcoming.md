@@ -3,7 +3,7 @@
 The Upcoming screen (#446, Mihon's Upcoming): library manga still publishing whose next chapter is expected today or later, grouped under Today, Tomorrow or the date, soonest first.
 
 ## Sub-features
-- The line above the list counts the library manga left out ("N library manga are left out: no estimate, past due, or finished."), or says the load failed.
+- The line above the list counts the library manga left out ("N library manga are left out: no estimate, past due, or finished."), or names the failure when a reload fails. With no manga to list, the same text stands in the middle of the view instead.
 - `j`/`k` or the arrows move, `Enter` opens the manga detail, `r` reloads, `Esc`/`Backspace` go back to Updates. It reloads each time it shows.
 - Core's `upcoming.list` answers `{ mangas: [{ id, title, thumbnailUrl, coverFile, nextUpdate, day }], leftOutCount }`: library manga with `remote_status` 1 (ongoing) or 4 (publishing finished; on hiatus, 6, is left out) and `state_chapter_next_update` at or after local midnight. The release period (`updates.md`, `manga.md`) sets `nextUpdate`.
 
@@ -33,5 +33,6 @@ A and B list (Today, Tomorrow); C (finished) and D (past due) make `leftOutCount
 Read back: `core.sh api upcoming.list '{}' | jq -c '{leftOutCount, m: [.mangas[] | [.id, .title, .day]]}'` must match `list`. Run on 2026-12-12 with the seed above on local-source manga: `[["Alpha","2026-12-12"],["Beta","2026-12-13"]]`, `leftOutCount` 2; `Enter` on the second row opened Beta; `Esc` closed the detail (view still `upcoming`), the next `Esc` went to `updates`.
 
 ## Gotchas
+- A library update or a `manga.refresh` computes the next update and the status again: seed after it, not before.
 - `Esc` from the detail lands back on Upcoming, not Updates.
 - The day groups use local time; a seed at 12:00 keeps clear of midnight.
