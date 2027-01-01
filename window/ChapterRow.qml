@@ -39,7 +39,7 @@ Rectangle {
 
   height: theme.px(narrow ? 40 : 48)
   radius: theme.px(6)
-  color: current ? theme.selected : chosen ? theme.accentWash : hovered ? theme.surface : "transparent"
+  color: current ? theme.activeFill : chosen ? theme.accentWash : hovered ? theme.surface : "transparent"
 
   HoverHandler { id: hover }
 

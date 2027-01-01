@@ -1045,7 +1045,7 @@ Scope {
   FloatingWindow {
     id: window
     title: "Miharchy"
-    color: theme.background
+    color: theme.canvas
     implicitWidth: 1280
     implicitHeight: 800
     minimumSize: Qt.size(560, 360)
@@ -1338,7 +1338,7 @@ Scope {
           anchors.centerIn: parent
           visible: Model.viewIndex(root.view) !== -1 && ["library", "updates", "history", "settings", "browse"].indexOf(root.view) === -1
           text: visible ? Model.VIEWS[Model.viewIndex(root.view)].title + " comes in a later version" : ""
-          color: theme.muted
+          color: theme.textMuted
           font.family: theme.fontFamily
           font.pixelSize: theme.fontSize
         }
@@ -1414,7 +1414,7 @@ Scope {
             anchors.centerIn: parent
             visible: root.paneDetail === null || !root.paneDetail.open
             text: root.paneTarget === null ? "No manga" : "Loading"
-            color: theme.muted
+            color: theme.textMuted
             font.family: theme.fontFamily
             font.pixelSize: theme.fontSmall
           }
@@ -1423,7 +1423,7 @@ Scope {
           Rectangle {
             width: root.paneFocused ? 2 : 1
             height: parent.height
-            color: root.paneFocused ? theme.accent : theme.panelBorder
+            color: root.paneFocused ? theme.accent : theme.borderStrong
           }
 
           // Drag to resize; a release saves the width.
@@ -1457,7 +1457,7 @@ Scope {
           width: paneBox.width
           active: root.optionsDocked
           sourceComponent: Rectangle {
-            color: theme.background
+            color: theme.canvas
 
             // Under the panel: a click never reaches the pane beneath it.
             MouseArea {
@@ -1481,7 +1481,7 @@ Scope {
             Rectangle {
               width: 1
               height: parent.height
-              color: theme.panelBorder
+              color: theme.borderStrong
             }
           }
         }

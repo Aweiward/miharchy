@@ -442,7 +442,7 @@ Rectangle {
   onRawPickChanged: pickedBackground = Reader.holdPick(pickedBackground, rawPick, false)
   // Opening or closing the reader holds nothing from the last one.
   onOpenChanged: pickedBackground = Reader.holdPick("", rawPick, true)
-  color: look.shader ? filtered(Reader.background(values.readerTheme, theme.background, pickedBackground)) : Reader.background(values.readerTheme, theme.background, pickedBackground)
+  color: look.shader ? filtered(Reader.background(values.readerTheme, theme.canvas, pickedBackground)) : Reader.background(values.readerTheme, theme.canvas, pickedBackground)
 
   // A solid color as the look draws it (Reader.lookColor).
   function filtered(c) {

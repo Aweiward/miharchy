@@ -44,7 +44,7 @@ Rectangle {
   readonly property int mat: Math.ceil(corner / 2)
 
   radius: cut ? corner : 0
-  color: card ? theme.surface : Qt.alpha(theme.foreground, 0.06)
+  color: card ? theme.surface : Qt.alpha(theme.textPrimary, 0.06)
   border.width: current && !card ? 2 : 0
   border.color: theme.accent
   // The card's ring lies outside, and a cropped image stays inside its item.
@@ -85,7 +85,7 @@ Rectangle {
     anchors.margins: Math.min(cover.theme.fontSize * 0.5, cover.width / 10)
     visible: Model.placeholder(cover.source, image.failed)
     text: cover.title
-    color: cover.theme.muted
+    color: cover.theme.textMuted
     font.family: cover.theme.fontFamily
     font.pixelSize: cover.width < cover.theme.fontSize * 6 ? cover.theme.fontSmall * 0.7 : cover.theme.fontSmall
     horizontalAlignment: Text.AlignHCenter

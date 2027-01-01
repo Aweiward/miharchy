@@ -291,9 +291,9 @@ Rectangle {
     anchors.centerIn: parent
     anchors.verticalCenterOffset: view.theme.px(4)
     scale: Math.min(1, (view.width - view.theme.px(48)) / width, (view.height - view.theme.px(164)) / height)
-    color: view.theme.background
+    color: view.theme.canvas
     border.width: 1
-    border.color: view.theme.panelBorder
+    border.color: view.theme.borderStrong
 
     Row {
       id: brand
@@ -316,7 +316,7 @@ Rectangle {
           PathSvg { path: "M47.00 14.58L24.52 39.00L9.41 43.50Z" }
         }
         ShapePath {
-          fillColor: view.theme.foreground
+          fillColor: view.theme.textPrimary
           strokeColor: "transparent"
           strokeWidth: 0
           PathSvg { path: "M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z" }
@@ -327,7 +327,7 @@ Rectangle {
         textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         text: "Miharchy"
-        color: view.theme.foreground
+        color: view.theme.textPrimary
         font.family: view.theme.fontFamily
         font.pixelSize: 28
       }
@@ -339,7 +339,7 @@ Rectangle {
       anchors.rightMargin: 64
       anchors.verticalCenter: brand.verticalCenter
       text: view.card ? view.card.range : ""
-      color: view.theme.muted
+      color: view.theme.textMuted
       font.family: view.theme.fontFamily
       font.pixelSize: 24
     }
@@ -381,7 +381,7 @@ Rectangle {
             Text {
               textFormat: Text.PlainText
               text: parent.modelData[1]
-              color: view.theme.muted
+              color: view.theme.textMuted
               font.family: view.theme.fontFamily
               font.pixelSize: view.coversShown ? 22 : 28
             }
@@ -422,7 +422,7 @@ Rectangle {
       anchors.bottomMargin: 48
       visible: text !== ""
       text: view.card ? view.card.line : view.problem ? view.problem.title : "Reading the history"
-      color: view.problem ? view.theme.urgent : view.theme.foreground
+      color: view.problem ? view.theme.urgent : view.theme.textPrimary
       font.family: view.theme.fontFamily
       font.pixelSize: 26
     }

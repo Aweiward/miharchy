@@ -54,15 +54,6 @@ QtObject {
   readonly property color fillOutline: T.fillOutline(roles)
   readonly property color badgeInk: T.badgeInk(roles)
 
-  // The old names, as aliases of the roles.
-  readonly property color background: canvas
-  readonly property color foreground: textPrimary
-  readonly property color muted: textMuted
-  readonly property color panel: elevated
-  readonly property color panelBorder: borderStrong
-  readonly property color selected: activeFill
-  readonly property color selectedText: textPrimary
-
   // Inter, shipped with the window so every machine draws the same text.
   // Titles in scripts it lacks fall back to a system font.
   property FontLoader interRegular: FontLoader { source: "fonts/Inter-Regular.ttf" }

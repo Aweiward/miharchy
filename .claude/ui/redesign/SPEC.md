@@ -259,7 +259,7 @@ The cover and chapter menus keep their exact rows, because `menus.test.js` pins 
 | `library.search` (/), `library.clearSearch` (Esc), `library.options` (F), `library.optionsClose` (Esc Backspace F) | yes | toolbar, hint bar | Search field with a clear button; Filter button (toggles) |
 | `library.optionsUp` (k Up), `library.optionsDown` (j Down), `library.optionsChoose` (Enter Space) | yes | click, double click | One click on the control changes it |
 | `library.optionsMore` (l Right) | yes | double click on the Columns row (it wraps) | "+" of the Columns stepper |
-| `library.optionsLess` (h Left) | **none** | none | "−" of the Columns stepper |
+| `library.optionsLess` (h Left) | yes | "−" of the Columns stepper | "−" of the Columns stepper |
 | `library.selectAll` (A), `library.invert` (I), `library.markRead` (R), `library.markUnread` (U), `library.download` (d), `library.deleteDownloads` (X), `library.setCategories` (C), `library.migrate` (M), `library.remove` (x) | yes | selection bar or hint bar, menu for most | Selection bar button, menu |
 | `library.disarm` (Esc), `library.removeWithDownloads` (d) | yes | hint bar | Confirm strip buttons: Remove, Remove and delete downloads, Keep |
 | `library.pickUp` (k Up), `library.pickDown` (j Down), `library.pickToggle` (Space Enter), `library.pickClose` (Esc Backspace C) | yes | click, double click, hint bar | Checkbox rows, close button |
@@ -332,8 +332,8 @@ The cover and chapter menus keep their exact rows, because `menus.test.js` pins 
 | Actions and keys | Today | Surface today | Surface after |
 |---|---|---|---|
 | `downloads.up` (k Up), `downloads.down` (j Down) | yes | click | Same |
-| `downloads.moveUp` (K), `downloads.moveDown` (J) | **none** | none | Up and down icons on the row |
-| `downloads.mangaTop` (T), `downloads.mangaBottom` (B) | **none** | none | Row "…" menu |
+| `downloads.moveUp` (K), `downloads.moveDown` (J) | yes | Up and down icons on the row | Up and down icons on the row |
+| `downloads.mangaTop` (T), `downloads.mangaBottom` (B) | yes | Row "…" menu | Row "…" menu |
 | `downloads.top` (t), `downloads.bottom` (b), `downloads.startNow` (s), `downloads.dequeue` (x), `downloads.dequeueManga` (C) | yes | hint bar | Remove icon on the row, row "…" menu |
 | `downloads.toggle` (Space), `downloads.sortNumber` (n), `downloads.sortDate` (u), `downloads.retry` (r), `downloads.clear` (X), `downloads.close` (Esc D) | yes | hint bar | Header: Start / Pause, Sort menu, Retry failed, Cancel all, close |
 
@@ -342,7 +342,7 @@ The cover and chapter menus keep their exact rows, because `menus.test.js` pins 
 | Actions and keys | Today | Surface today | Surface after |
 |---|---|---|---|
 | `categories.up` (k Up), `categories.down` (j Down), `categories.add` (a), `categories.rename` (Enter), `categories.remove` (x) | yes | click, double click, hint bar | Add button; rename and delete icons on the row |
-| `categories.moveUp` (K), `categories.moveDown` (J) | **none** | none | Up and down icons on the row |
+| `categories.moveUp` (K), `categories.moveDown` (J) | yes | Up and down icons on the row | Up and down icons on the row |
 | `categories.autoDownload` (d), `categories.update` (u), `categories.keepDownloads` (p), `categories.hide` (h), `categories.back` (Esc Backspace) | yes | hint bar | Four toggle chips on the row; back button |
 
 **Settings, Setup, Library check**
@@ -377,20 +377,20 @@ The cover and chapter menus keep their exact rows, because `menus.test.js` pins 
 | `reader.savePage` (S), `reader.copyPage` (Y), `reader.setAsCover` (e) | yes | right click | Same |
 | `reader.catchUpContinue` (c), `reader.catchUpNext` (n) | yes | hint bar | Two buttons on the Catch-up page |
 | `reader.settingsClose` (Esc Backspace s q), `reader.settingsUp` (k Up), `reader.settingsDown` (j Down), `reader.settingsPrevTab` (h Left), `reader.settingsNextTab` (l Right), `reader.settingsChoose` (Enter Space), `reader.chaptersClose` (Esc Backspace t q), `reader.chaptersUp` (k Up), `reader.chaptersDown` (j Down), `reader.chaptersChoose` (Enter Space) | yes | click, double click, click outside | One click, click outside |
-| `reader.openWeb` (o), `reader.copyLink` (y), `reader.shiftPairs` (x), `reader.autoScroll` (a), `reader.original` (O) | **none** | none | "…" menu in the top bar |
-| `reader.pause` (p) | **none** | none | Press and hold the auto-scroll chip, shown while auto-scroll runs |
-| `reader.retry` (r) | **none** | none | Try again button under the message |
+| `reader.openWeb` (o), `reader.copyLink` (y), `reader.shiftPairs` (x), `reader.autoScroll` (a), `reader.original` (O) | yes | "…" menu in the top bar | "…" menu in the top bar |
+| `reader.pause` (p) | yes | Press and hold the auto-scroll chip, shown while auto-scroll runs | Press and hold the auto-scroll chip, shown while auto-scroll runs |
+| `reader.retry` (r) | yes | Try again button under the message | Try again button under the message |
 
 **Keys outside the command table**
 
 | Actions | Keys | Today | Surface today | Surface after |
 |---|---|---|---|---|
 | `nextChapters.commit`, `nextChapters.cancel`, `restore.commit`, `restore.cancel`, `settings.commit`, `settings.cancel`, `library.commit`, `library.cancel`, `history.commit`, `history.cancel`, `login.commit`, `login.cancel`, `track.commit`, `track.cancel`, `manga.commit`, `manga.cancel`, `migrate.commit`, `migrate.cancel`, `extensions.commit`, `extensions.cancel`, `setup.commit`, `setup.cancel`, `categories.commit`, `categories.cancel`, `source.commit`, `source.cancel`, `global.commit`, `global.cancel`, `panel.commit`, `panel.cancel` | Enter / Esc | yes | hint bar | Save and Cancel buttons; a search field has a clear button |
-| `reader.commit`, `reader.cancel` | Enter / Esc | **none** | none | Go and Cancel buttons beside the page field |
+| `reader.commit`, `reader.cancel` | Enter / Esc | yes | Go and Cancel buttons beside the page field | Go and Cancel buttons beside the page field |
 | `setup.confirm` | y (n and Esc run `setup.cancel`, listed above) | yes | hint bar | Run and Cancel buttons |
 | `palette.run`, `palette.close`, `palette.up`, `palette.down` | Enter / Esc / Up, Ctrl+P / Down, Ctrl+N | yes | double click, click outside, click | One click runs |
 | `notes: new line` | Shift+Enter | **none** | none | None: it is typing |
-| `login note: copy` | Ctrl+C | **none** | none | Copy icon beside the note |
+| `login note: copy` | Ctrl+C | yes | Copy icon beside the note | Copy icon beside the note |
 
 Mouse actions with no key stay: drag the splitter, drag the scrubber, Ctrl+wheel zoom, double-click zoom, and click the description to expand it.
 

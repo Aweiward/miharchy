@@ -48,7 +48,7 @@
     vMouse.mouseRelease(item, x2, y2, Qt.LeftButton, Qt.NoModifier, -1)
   }
   // grabToImage of keyRoot leaves out the window's own color; this fill gives captures the theme background.
-  property Rectangle vBackground: Rectangle { parent: keyRoot; anchors.fill: parent; z: -1; color: theme.background }
+  property Rectangle vBackground: Rectangle { parent: keyRoot; anchors.fill: parent; z: -1; color: theme.canvas }
   function grab(name) { keyRoot.grabToImage(function(r) { r.saveToFile("@EVIDENCE@/" + name + ".png") }) }
   function log(label, value) { console.log("DRIVER " + label + " " + JSON.stringify(value)) }
   function done() { Qt.quit() }

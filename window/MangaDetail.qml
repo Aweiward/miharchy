@@ -254,7 +254,7 @@ Rectangle {
   signal textsEdited()
 
   visible: open
-  color: theme.background
+  color: theme.canvas
 
   onOpenChanged: if (open) page.active = true
   onCursorChanged: if (chapterList) chapterList.positionViewAtIndex(cursor, ListView.Contain)

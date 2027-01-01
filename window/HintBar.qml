@@ -15,7 +15,7 @@ Item {
 
   required property Theme theme
   property string text: ""
-  property color color: theme.muted
+  property color color: theme.textMuted
   property int pixelSize: theme.fontSmall
   property real maxWidth: Infinity
   // The command scope the hint's keys run in, for keys.json's rebound keys
@@ -120,7 +120,7 @@ Item {
       anchors.verticalCenter: parent.verticalCenter
       theme: bar.theme
       text: part.keys
-      textColor: bar.color === bar.theme.muted ? bar.theme.textSecondary : bar.color
+      textColor: bar.color === bar.theme.textMuted ? bar.theme.textSecondary : bar.color
     }
 
     Text {
@@ -156,7 +156,7 @@ Item {
       keys: halves.keys
       label: halves.label
       // A bar with its own color (an accent) keeps it for a note too.
-      labelColor: !bar.plain && index < bar.noteCount && bar.color === bar.theme.muted ? bar.theme.textPrimary : bar.color
+      labelColor: !bar.plain && index < bar.noteCount && bar.color === bar.theme.textMuted ? bar.theme.textPrimary : bar.color
       clickable: modelData.key !== null
       place: bar.placed.places[index] || null
       onClicked: bar.send(Object.assign({}, modelData.key))
