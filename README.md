@@ -10,6 +10,10 @@
 
 **Mihon for Desktop.** Read with your Keiyoushi extensions, sync your library with [Mihon](https://github.com/mihonapp/mihon) on your phone, and use the mouse or the keyboard. No cloud, no account. Currently built and packaged for [Omarchy](https://omarchy.org) (Arch + Hyprland).
 
+<a href="https://aweiward.github.io/miharchy/#trailer">
+  <img src="https://aweiward.github.io/miharchy/img/trailer-readme.webp" alt="Watch the Miharchy trailer: 50 seconds of the real app, set to music" width="900">
+</a>
+
 See all 10 screenshots on [aweiward.github.io/miharchy](https://aweiward.github.io/miharchy/).
 
 <table>

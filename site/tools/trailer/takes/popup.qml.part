@@ -1,0 +1,14 @@
+  // ---- popup take (record.sh puts this in place of the harness's own timer) ----
+  Recorder { id: rec; onStepped: root.tick() }
+  TestEvent { id: input }
+  property int still: 0
+  function tick() {
+    var m = mark.item, beat = rec.frame / 60 / (60 / 102)
+    if (!m || !m.mark.count) return
+    if (still < 60) { if (++still === 60) rec.start(Quickshell.env("TAKE_OUT")); return }
+    if (step === 0 && beat >= 0.95) { step++; m.open() }
+    if (step > 0 && step < 5 && beat >= step * 0.5 + 1.95) { step++; input.keyClickChar("j", Qt.NoModifier, -1) }
+    if (beat >= 6) { rec.stop(); Qt.quit() }
+  }
+  Component.onCompleted: rec.attach(scene, 60)
+}

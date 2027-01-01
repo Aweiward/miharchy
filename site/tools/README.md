@@ -27,7 +27,7 @@ Never run them inside an installed clone (`~/.config/omarchy/plugins/miharchy`):
 | `ShowcaseSources.java` | Offline `SourceFactory` extension exposing 4 open-catalog sources (*Open Comics Archive*, *Free Culture Press*, *Public Domain Vault*, *Quadrinhos Livres*) with working filters and staged releases, serving files strictly from `$MIHARCHY_SHOWCASE_ASSETS` with zero outbound network. |
 | `start-at <offset>` | Starts the run's scratch miharchy-core with its JVM wall clock shifted (`-5d`, `-4d`, `-3d`, `-2d`, `-1d`, or `0` for real clock) via `clock.so` (or `FAKETIME_LIB` if set), with outbound HTTP/HTTPS blocked. |
 | `halt` | Stops the scratch core and keeps its database (`core.sh stop`). `core.sh wipe` deletes it. |
-| `seed.py <install\|A\|read-4d\|B\|read-2d\|C\|D\|finish>` | Compiles & signs `ShowcaseSources.java` into the scratch core, copies the 2 Local-source titles, seeds the 16-title showcase library across shifted days for 4 Updates day groups and a 6-day Reading Card streak, and sets bookmarks, Markdown notes, and real downloads. |
+| `seed.py <install\|A\|read-4d\|B\|read-2d\|C\|D\|finish\|phone>` | Compiles & signs `ShowcaseSources.java` into the scratch core, copies the 2 Local-source titles, seeds the 16-title showcase library across shifted days for 4 Updates day groups and a 6-day Reading Card streak, and sets bookmarks, Markdown notes, and real downloads. `phone` reads on from a copy and exports the phone's backup for the trailer. |
 | `steps/gallery.js` | Drive steps (`1440×900`, Brand look): Library (with hovered Resume banner), *Pepper&Carrot* Manga page, Paged reader with HUD revealed, Reader settings side panel, and Updates after a real `u` library update. |
 | `steps/webtoon.js` | Drive steps (`1440×900`, Brand look): Webtoon long-strip reader on *Wuffle* Ch. 5 (*The Carrot Hunt* vertical strip), scrolled mid-chapter with HUD hidden. |
 | `steps/browse.js` | Drive steps (`1440×900`, Brand look): Two-pane Browse on *Open Comics Archive* with `Format: Series` filter applied. |
@@ -35,6 +35,7 @@ Never run them inside an installed clone (`~/.config/omarchy/plugins/miharchy`):
 | `steps/card.js` | Drive steps (`1440×900`, Brand look): History, Reading card (`c`), and native `2400×1350` export (`S`) into the run home. |
 | `mark.sh` | Renders the real bar mark (`plugin/Mark.qml`) and its popup offscreen in a stand-in Tokyo Night bar (`mark/harness.qml`, `mark/KeyboardPanel.qml`). |
 | `images.sh` | Converts all 10 captures to `site/img/*.webp` with ImageMagick and copies `icons/miharchy.svg` to `site/`. |
+| `trailer/build.sh <track.mp3>` | Films the real window at 60 fps and builds both trailer cuts and their posters (`trailer/STORYBOARD.md`). It seeds its own scratch core. |
 | `render/render.js` | Renders full-page previews of `site/index.html` (desktop, phone) and writes `site/banner.png` from the hero. |
 
 | Capture in `$MIHARCHY_VERIFY_DIR/evidence/` | Made by | Becomes | Size |

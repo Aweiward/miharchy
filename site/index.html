@@ -240,6 +240,17 @@ pre code, .install code { background: none; padding: 0; border-radius: 0; }
 }
 .shot .txt b { color: var(--text-primary); font-weight: 600; }
 
+/* Trailer */
+.film {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: var(--rail);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+}
+
 /* Bar widget */
 .two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 36px; align-items: start; }
 .bar-shot {
@@ -433,6 +444,17 @@ footer img { width: 28px; height: 28px; }
     </ul>
   </div>
 </header>
+
+<section id="trailer" aria-labelledby="trailer-h">
+  <p class="eyebrow">Trailer</p>
+  <h2 id="trailer-h">See it move</h2>
+  <p class="lede">50 seconds of the real app on Omarchy: search, read, switch themes, and sync with Mihon.</p>
+  <video class="film" controls playsinline preload="none" width="1920" height="1080" poster="img/trailer-poster.webp" aria-label="Miharchy trailer: real footage of the Library, search, the paged and webtoon readers, Omarchy themes, keys, filters, Mihon sync and the bar popup, set to music. No speech.">
+    <source src="img/trailer.mp4" type="video/mp4">
+    <a href="img/trailer.mp4">Download the trailer (MP4)</a>
+  </video>
+  <p class="note">Comics: Pepper&amp;Carrot, MiniFantasyTheater, The Magic of Christmas, Pepper and SuperFlu, Trophy Hunting, Wuffle, First Woman, Astrobiology: Search for Life, Adventures Into the Unknown, Hokusai Manga, Homem-Grilo, and Jumbo Comics. <a href="#credits">Authors and licenses</a>. Music: Machine by Zambolino, <a href="https://freetouse.com/music/zambolino/machine">freetouse.com</a>.</p>
+</section>
 
 <section id="window" aria-labelledby="window-h">
   <p class="eyebrow">The window</p>

@@ -1,0 +1,63 @@
+/* Both cuts: the brand, the type plates, the footage windows, the slash. */
+@font-face { font-family: "Inter"; src: url("assets/fonts/Inter-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: "Inter"; src: url("assets/fonts/Inter-SemiBold.ttf"); font-weight: 600; }
+@font-face { font-family: "Inter"; src: url("assets/fonts/Inter-Bold.ttf"); font-weight: 700; }
+@font-face { font-family: "JetBrains Mono"; src: url("assets/fonts/jetbrains-mono-latin.woff2") format("woff2"); font-weight: 400 800; }
+:root { --ink: #111216; --rail: #0c0d11; --panel: #1e1f25; --fg: #F4F4F6; --dim: #a4a8b6; --red: #E53935; --red-text: #ff6b66; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--ink); color: var(--fg); font-family: "Inter", sans-serif; }
+#root { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--ink); }
+.scene { position: absolute; inset: 0; overflow: hidden; background: var(--ink); }
+/* Flat slabs at the angle of the slash: a soft glow would band in 8-bit video. */
+.glow { position: absolute; inset: 0; background: linear-gradient(142.4deg, transparent 58%, #1b1317 58% 70%, #271418 70% 84%, #341619 84%); }
+
+/* Footage. A window holds a camera (.cam), the camera holds the clip. */
+.win { position: absolute; overflow: hidden; border-radius: 18px; background: var(--rail); box-shadow: 0 0 0 1.5px rgba(244,244,246,.2), 0 50px 110px rgba(0,0,0,.6); }
+.win.full { inset: 0; border-radius: 0; box-shadow: none; }
+.cam { position: absolute; left: 0; top: 0; width: 100%; height: 100%; transform-origin: 0 0; }
+.cam video, .shot video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.shot { position: absolute; inset: 0; visibility: hidden; opacity: 0; }
+.shot.first { visibility: visible; opacity: 1; }
+
+/* Type sits on plates with the cut edge of the app's Resume banner. */
+.type { position: absolute; display: flex; flex-direction: column; align-items: flex-start; }
+.type.right { align-items: flex-end; }
+.pw { overflow: hidden; flex: none; }
+.p { display: block; width: max-content; font-weight: 700; line-height: 1; letter-spacing: -.045em; padding: .13em .5em .2em .26em; clip-path: polygon(0 0, 100% 0, calc(100% - .32em) 100%, 0 100%); white-space: nowrap; }
+.red { background: var(--red); color: var(--fg); }
+.ink { background: var(--ink); color: var(--fg); }
+.paper { background: var(--fg); color: var(--ink); }
+.small { font-weight: 600; letter-spacing: -.025em; }
+.mono { font-family: "JetBrains Mono", monospace; letter-spacing: -.03em; font-weight: 600; }
+
+/* The logo. */
+.logo { display: block; overflow: visible; }
+.logo .m { fill: var(--fg); }
+.logo .s { fill: var(--red); }
+.mask { display: block; overflow: hidden; padding: 0 .1em .14em 0; margin: 0 -.1em -.14em 0; }
+.mask > span { display: block; }
+.name { font-weight: 700; letter-spacing: -.05em; line-height: 1.05; }
+
+/* Keycaps. */
+.caps { position: absolute; display: flex; }
+.cap { display: grid; place-items: center; font: 700 64px/1 "JetBrains Mono", monospace; color: var(--ink); background: var(--fg); border-radius: 18px; box-shadow: inset 0 -12px 0 #b9bbc4, 0 18px 40px rgba(0,0,0,.5); padding-bottom: 12px; }
+.cap.word { font-size: 31px; letter-spacing: -.03em; }
+
+/* Install and credits. */
+.term { position: absolute; background: var(--rail); border: 1.5px solid rgba(244,244,246,.2); border-radius: 18px; font-family: "JetBrains Mono", monospace; font-weight: 500; font-variant-ligatures: none; }
+.term .l { display: flex; align-items: center; white-space: pre; }
+.term .c { overflow: hidden; width: 0; }
+.term b { color: var(--red-text); font-weight: 700; }
+.caret { width: .55em; height: 1.15em; background: var(--fg); flex: none; }
+.credits { position: absolute; }
+.credits h3 { font-weight: 700; letter-spacing: -.03em; }
+.credits ul { list-style: none; }
+.credits li, .credits p { color: var(--dim); font-weight: 500; }
+.credits li b, .credits p b { color: var(--fg); font-weight: 600; }
+
+/* The cut: a slab at the angle of the logo's slash. */
+.slash { position: absolute; left: 50%; top: 50%; width: 0; height: 0; rotate: -37.6deg; z-index: 50; }
+.slash i { position: absolute; left: -2000px; top: -1450px; width: 4000px; height: 2900px; background: var(--red); opacity: 0; }
+.slash i::before, .slash i::after { content: ""; position: absolute; left: 0; width: 100%; height: 46px; background: var(--fg); }
+.slash i::before { top: -110px; }
+.slash i::after { bottom: -110px; }

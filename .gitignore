@@ -5,3 +5,6 @@ site/tools/trailer/.hyperframes/
 site/tools/trailer/.impeccable/
 site/tools/trailer/renders/
 site/tools/trailer/assets/music.wav
+site/tools/trailer/assets/music-vertical.wav
+site/tools/trailer/assets/fonts/Inter-*.ttf
+site/tools/trailer/footage/

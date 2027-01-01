@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""seed.py <install|A|read-4d|B|read-2d|C|D|finish>: build the copyright-safe showcase library
+"""seed.py <install|A|read-4d|B|read-2d|C|D|finish|phone>: build the copyright-safe showcase library
 on the verify run's scratch miharchy-core, using ShowcaseSources.java and the built-in Local source.
 
 Never connects to MangaDex or any external network.
@@ -346,6 +346,22 @@ def finish():
     print(f"finish complete: {len(lib)} library manga, {len(unread_ups)} unread updates", flush=True)
 
 
+def phone():
+    """Read on from a copy of the finished library, as Mihon on a phone would, and export that as the phone's backup."""
+    lib = library_by_title()
+
+    def ch(title, *numbers):
+        return [c["id"] for c in chapters_of(lib[title]["id"]) if c["chapterNumber"] in numbers]
+
+    mark(ch("Astrobiology: Search for Life", 7, 8), {"isRead": True})
+    mark(ch("Pepper&Carrot", 38), {"isRead": True})
+    mark(ch("MiniFantasyTheater", 4), {"isRead": True})
+    mark(ch("First Woman", 2), {"isBookmarked": True})
+    mark(ch("Adventures Into the Unknown", 2), {"isRead": False, "lastPageRead": 12})
+    (RUN / "stage").mkdir(exist_ok=True)
+    api("backup.export", {"folder": str(RUN / "stage")})
+
+
 CMDS = {
     "install": install_ext,
     "A": stage_a,
@@ -355,6 +371,7 @@ CMDS = {
     "C": stage_c,
     "D": stage_d,
     "finish": finish,
+    "phone": phone,
 }
 
 if len(sys.argv) != 2 or sys.argv[1] not in CMDS:

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1080, height=1920">
+<title>Miharchy trailer, 9:16</title>
+<script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+<link rel="stylesheet" href="reel.css">
+<style>
+/* Words stay inside x 120-960, y 290-1250: clear of the buttons of Shorts, Reels and TikTok. */
+.type { left: 98px; top: 284px; }
+.p { font-size: 86px; }
+.bug { position: absolute; left: 98px; top: 176px; display: flex; align-items: center; gap: 18px; font-size: 50px; font-weight: 700; letter-spacing: -.04em; visibility: hidden; opacity: 0; }
+.bug .logo { width: 56px; height: 56px; }
+.p.small { font-size: 58px; }
+.win:not(.full) { left: 40px; top: 560px; width: 1000px; height: 1433.3px; }
+#tw { transform-origin: 50% 0; }
+.win.page { left: 0; width: 1080px; top: 430px; height: 1548px; border-radius: 0; }
+#hook .type { left: 66px; top: 480px; }
+#hook .p { font-size: 244px; }
+#hook .p.of { font-size: 118px; }
+#hook .p.pc { font-size: 192px; }
+#mark .row, #end .row { position: absolute; left: 0; right: 0; top: 400px; display: flex; flex-direction: column; align-items: center; gap: 50px; text-align: center; }
+#mark .logo { width: 400px; height: 400px; }
+#mark .name, #end .name { font-size: 200px; }
+#mark .sub { font-size: 52px; font-weight: 500; letter-spacing: -.02em; color: var(--dim); line-height: 1.3; }
+#names { position: absolute; right: 100px; top: 398px; height: 130px; }
+#names .p { position: absolute; right: 0; top: 24px; font-size: 48px; visibility: hidden; opacity: 0; }
+.caps { left: 104px; top: 424px; gap: 16px; }
+.cap { width: 128px; height: 124px; }
+.cap.word { font-size: 34px; }
+/* The crop ends in the gap under a row of the popup. */
+#pop #bw { height: 1223px; }
+#pop .cam { width: 1924px; height: 2025.6px; left: -728px; }
+#install .big { position: absolute; left: 120px; top: 430px; font-size: 128px; white-space: nowrap; font-weight: 700; letter-spacing: -.055em; line-height: 1.1; }
+#install .term { left: 92px; right: 92px; top: 640px; padding: 40px 28px; font-size: 34px; line-height: 1.6; }
+#install .in { padding-left: 2ch; }
+#install .foot { position: absolute; left: 120px; top: 930px; font-size: 48px; font-weight: 500; letter-spacing: -.02em; line-height: 1.3; color: var(--dim); }
+#end .logo { width: 320px; height: 320px; }
+#end .sub { font-size: 78px; font-weight: 600; letter-spacing: -.03em; line-height: 1.3; }
+#end .url { position: absolute; left: 0; right: 0; top: 1130px; display: flex; justify-content: center; }
+#end .url .p { font-size: 61px; }
+.credits { left: 120px; right: 40px; top: 296px; }
+.credits h3 { font-size: 84px; margin-bottom: 44px; }
+.credits li { font-size: 31px; line-height: 1.95; white-space: nowrap; }
+.credits p { font-size: 36px; margin-top: 46px; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="vertical" data-start="0" data-width="1080" data-height="1920" data-duration="33" data-fps="60">
+  <audio id="music" src="assets/music-vertical.wav" data-start="0" data-duration="33" data-track-index="0"></audio>
+
+  <!-- Bar 0: pages, cut faster and faster. -->
+  <div class="scene" id="hook">
+    <div class="shot first" id="h0"><video id="hv0" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="0.0000" data-duration="0.6167" data-media-start="0.0500" data-track-index="1"></video></div>
+    <div class="shot" id="h1"><video id="hv1" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="0.5833" data-duration="0.6333" data-media-start="0.9500" data-track-index="1"></video></div>
+    <div class="shot" id="h2"><video id="hv2" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="1.1833" data-duration="0.3167" data-media-start="1.8500" data-track-index="1"></video></div>
+    <div class="shot" id="h3"><video id="hv3" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="1.4666" data-duration="0.3333" data-media-start="5.4000" data-track-index="1"></video></div>
+    <div class="shot" id="h4"><video id="hv4" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="1.7666" data-duration="0.1833" data-media-start="2.7500" data-track-index="1"></video></div>
+    <div class="shot" id="h5"><video id="hv5" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="1.9166" data-duration="0.1833" data-media-start="4.5000" data-track-index="1"></video></div>
+    <div class="shot" id="h6"><video id="hv6" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="2.0666" data-duration="0.1667" data-media-start="3.6500" data-track-index="1"></video></div>
+    <div class="shot" id="h7"><video id="hv7" class="clip" muted playsinline src="footage/hook-v.mp4" data-start="2.2000" data-duration="0.1833" data-media-start="6.3000" data-track-index="1"></video></div>
+    <div class="type">
+      <div class="pw"><span class="p red" id="w1">MIHON</span></div>
+      <div class="pw"><span class="p ink of" id="w2">FOR</span></div>
+      <div class="pw"><span class="p paper pc" id="w3">DESKTOP</span></div>
+    </div>
+  </div>
+
+  <!-- Bar 1: the kick and the mark. -->
+  <div class="scene" id="mark">
+    <div class="glow"></div>
+    <div class="row">
+      <svg class="logo" viewBox="0 0 48 48"><path id="m1" class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31Z"/><path id="m2" class="m" d="M44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/><path id="m3" class="s" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/></svg>
+      <div>
+        <div class="mask name"><span id="mname">Miharchy</span></div>
+        <div class="mask sub" style="margin-top:.28em"><span id="msub">A manga reader for Omarchy</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bar 2: the Library. -->
+  <div class="scene" id="library">
+    <div class="glow"></div>
+    <div class="win" id="lw"><div class="cam" id="lc"><video id="lv" class="clip" muted playsinline src="footage/library-v.mp4" data-start="4.7000" data-duration="2.4000" data-media-start="0.0000" data-track-index="2"></video></div></div>
+    <div class="type">
+      <div class="pw"><span class="p red" id="l1">Your library.</span></div>
+      <div class="pw"><span class="p paper" id="l2">One click to resume.</span></div>
+    </div>
+  </div>
+
+  <!-- Bar 3: search every source. -->
+  <div class="scene" id="search">
+    <div class="glow"></div>
+    <div class="win" id="sw"><div class="cam" id="sc"><video id="sv" class="clip" muted playsinline src="footage/search-v.mp4" data-start="7.0666" data-duration="2.3833" data-media-start="0.3500" data-track-index="3"></video></div></div>
+    <div class="type">
+      <div class="pw"><span class="p paper" id="s1">One search.</span></div>
+      <div class="pw"><span class="p red" id="s2">Every source.</span></div>
+    </div>
+  </div>
+
+  <!-- Bar 4: the paged reader. -->
+  <div class="scene" id="paged">
+    <div class="win page"><div class="cam" id="pc"><video id="pv" class="clip" muted playsinline src="footage/paged-v.mp4" data-start="9.4166" data-duration="2.3833" data-media-start="0.0000" data-track-index="4"></video></div></div>
+    <div class="type"><div class="pw"><span class="p paper" id="p1">Turn pages.</span></div></div>
+  </div>
+
+  <!-- Bar 5: the breakdown, and the webtoon strip. -->
+  <div class="scene" id="scroll">
+    <div class="win full"><div class="cam" id="wc"><video id="wv" class="clip" muted playsinline src="footage/webtoon-v.mp4" data-start="11.7666" data-duration="2.3833" data-media-start="0.6000" data-track-index="5"></video></div></div>
+    <div class="type"><div class="pw"><span class="p red" id="c1">Or just scroll.</span></div></div>
+  </div>
+
+  <!-- Bars 6-7: the drop, one Omarchy theme a beat. -->
+  <div class="scene" id="themes">
+    <div class="win" id="tw"><div class="cam" id="tc"><video id="tv" class="clip" muted playsinline src="footage/themes-v.mp4" data-start="14.1166" data-duration="4.7333" data-media-start="0.0000" data-track-index="6"></video></div></div>
+    <div class="type">
+      <div class="pw"><span class="p ink" id="t1">Your Omarchy theme.</span></div>
+      <div class="pw"><span class="p red" id="t2">Live.</span></div>
+    </div>
+    <div id="names"><span class="p ink mono">tokyo-night</span><span class="p ink mono">gruvbox</span><span class="p ink mono">catppuccin-latte</span><span class="p ink mono">retro-82</span><span class="p ink mono">everforest</span><span class="p ink mono">rose-pine</span><span class="p ink mono">hackerman</span><span class="p ink mono">catppuccin</span></div>
+  </div>
+
+  <!-- Bar 8: one key a beat. -->
+  <div class="scene" id="keys">
+    <div class="glow"></div>
+    <div class="win" id="kw"><div class="cam" id="kc"><video id="kv" class="clip" muted playsinline src="footage/keys-v.mp4" data-start="18.8166" data-duration="2.4000" data-media-start="0.0000" data-track-index="7"></video></div></div>
+    <div class="type"><div class="pw"><span class="p red" id="k1">Mouse optional.</span></div></div>
+    <div class="caps"><span class="cap">h</span><span class="cap word">enter</span><span class="cap">j</span><span class="cap word">space</span></div>
+  </div>
+
+  <!-- Bar 9: Mihon sync. -->
+  <div class="scene" id="sync">
+    <div class="glow"></div>
+    <div class="win" id="yw"><div class="cam" id="yc"><video id="yv" class="clip" muted playsinline src="footage/sync-v.mp4" data-start="21.1833" data-duration="2.3833" data-media-start="0.0000" data-track-index="8"></video></div></div>
+    <div class="type">
+      <div class="pw"><span class="p red" id="y1">Syncs with Mihon</span></div>
+      <div class="pw"><span class="p paper" id="y2">on your phone.</span></div>
+    </div>
+  </div>
+
+  <!-- Bar 10: the bar mark and its popup. -->
+  <div class="scene" id="pop">
+    <div class="glow"></div>
+    <div class="win" id="bw"><div class="cam" id="bc"><video id="bv" class="clip" muted playsinline src="footage/popup.mp4" data-start="23.5333" data-duration="2.3833" data-media-start="0.0000" data-track-index="9"></video></div></div>
+    <div class="type">
+      <div class="pw"><span class="p paper" id="b1">New chapters,</span></div>
+      <div class="pw"><span class="p red" id="b2">right in your bar.</span></div>
+    </div>
+  </div>
+
+  <!-- Bar 11: install. -->
+  <div class="scene" id="install">
+    <div class="glow"></div>
+    <div class="big mask"><span id="i1">One command.</span></div>
+    <div class="term" id="term">
+      <div class="l"><b>$ </b><span class="c" id="cmd1">omarchy plugin add \</span></div>
+      <div class="l in"><span class="c" id="cmd2">https://github.com/Aweiward/miharchy \</span></div>
+      <div class="l in"><span class="c" id="cmd3">--enable</span><span class="caret" id="caret"></span></div>
+    </div>
+    <div class="foot mask"><span id="i2">Then Setup. Built for Omarchy.</span></div>
+  </div>
+
+  <!-- The outro hit. -->
+  <div class="scene" id="end">
+    <div class="glow"></div>
+    <div class="row">
+      <svg class="logo" id="elogo" viewBox="0 0 48 48"><path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/><path class="s" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/></svg>
+      <div><div class="mask name"><span id="e1">Miharchy</span></div><div class="mask sub" style="margin-top:.28em"><span id="e2">Mihon for Desktop</span></div></div>
+    </div>
+    <div class="url"><div class="pw"><span class="p red" id="e3">aweiward.github.io/miharchy</span></div></div>
+  </div>
+
+  <div class="scene" id="credits">
+    <div class="credits">
+      <h3>Comics in this film</h3>
+      <ul>
+        <li><b>Pepper&amp;Carrot</b> David Revoy, CC BY 4.0</li>
+        <li><b>Wuffle</b> Piti Yindee, CC0 1.0</li>
+        <li><b>First Woman</b> NASA, public domain</li>
+        <li><b>Astrobiology</b> NASA, public domain</li>
+        <li><b>Adventures Into the Unknown</b> ACG, public domain</li>
+        <li><b>Hokusai Manga</b> Hokusai, public domain</li>
+        <li><b>MiniFantasyTheater</b> David Revoy, CC BY-SA 4.0</li>
+        <li><b>The Magic of Christmas</b> David Revoy, CC BY 4.0</li>
+        <li><b>Pepper and SuperFlu</b> Gee &amp; David Revoy, CC BY-SA 4.0</li>
+        <li><b>Trophy Hunting</b> David Revoy, CC BY 4.0</li>
+      </ul>
+      <p><b>Music:</b> Machine by Zambolino, freetouse.com</p>
+    </div>
+  </div>
+
+  <!-- The mark stays on over every feature. -->
+  <div class="bug" id="bug"><svg class="logo" viewBox="0 0 48 48"><path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/><path class="s" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/></svg>Miharchy</div>
+
+  <div class="slash"><i id="slash"></i></div>
+</div>
+<script src="reel.js"></script>
+<script>
+const HIT = 47.5
+;[["#hook", 0, 4], ["#mark", 4, 8], ["#library", 8, 12], ["#search", 12, 16], ["#paged", 16, 20], ["#scroll", 20, 24], ["#themes", 24, 32],
+  ["#keys", 32, 36], ["#sync", 36, 40], ["#pop", 40, 44], ["#install", 44, HIT], ["#end", HIT, 51.25], ["#credits", 51.25]].forEach(s => scene(...s))
+
+on("#bug", 8, 20); on("#bug", 32, 47.5)
+
+// Hook.
+const CUTS = [0, 1, 2, 2.5, 3, 3.25, 3.5, 3.75, 4]
+for (let n = 0; n < 8; n++) {
+  if (n) on("#h" + n, CUTS[n], CUTS[n + 1])
+  else tl.set("#h0", { autoAlpha: 0 }, t(1) - .004)
+  tl.fromTo("#h" + n, { scale: n % 2 ? 1.02 : 1.2 }, { scale: n % 2 ? 1.16 : 1.04, duration: t(CUTS[n + 1]) - t(CUTS[n]), ease: "power2.out", immediateRender: n === 0 }, t(CUTS[n]))
+}
+plate("#w2", 1, .3); plate("#w3", 2, .34)
+
+// The mark.
+from("#m1", { y: -60, opacity: 0 }, { y: 0, opacity: 1 }, 4, .35)
+from("#m2", { y: 40, opacity: 0 }, { y: 0, opacity: 1 }, 4.5, .35)
+from("#m3", { x: 46, y: -44, opacity: 0 }, { x: 0, y: 0, opacity: 1 }, 5, .25, "power4.in")
+hide("#m3", { opacity: 0 }); hide("#m2", { opacity: 0 })
+from("#mark .logo", { scale: 1.12 }, { scale: 1 }, 5.45, .5)
+rise("#mname", 5.25, .5); rise("#msub", 5.5, .5)
+
+// Library.
+slash(8)
+look("#lc", .5, .5, 1)
+from("#lw", { transformPerspective: 2200, rotationX: 40, rotationY: -14, z: -400, y: 700 }, { rotationX: 0, rotationY: 0, z: 0, y: 0 }, 8, .9)
+move("#lc", 9.1, 1, .62, .5, 1.45); move("#lc", 11, .9, .5, .5, 1)
+plate("#l1", 8.5); plate("#l2", 9.75)
+
+// Search.
+from("#sw", { x: 1100, skewX: -10 }, { x: 0, skewX: 0 }, 12, .45)
+look("#sc", .8, .04, 1.7)
+move("#sc", 13.2, .7, .5, .5, 1); move("#sc", 14, 2, .5, .25, 1.18, "power2.out")
+plate("#s1", 12.25); plate("#s2", 13.5)
+
+// Paged: a punch on every turn.
+look("#pc", .5, .5, 1)
+for (const b of [16, 17, 18, 19]) from("#pc", { ...view("#pc", .5, .45, 1.1) }, view("#pc", .5, .5, 1), b, .5)
+plate("#p1", 16.25)
+
+// Webtoon.
+look("#wc", .5, .5, 1); hit("#wc", 20, 1.06, .8)
+plate("#c1", 20.5, .7)
+
+// The drop.
+const ACCENT = ["#7aa2f7", "#7daea3", "#1e66f5", "#faa968", "#7fbbb3", "#56949f", "#82fb9c", "#89b4fa"]
+look("#tc", .5, .5, 1)
+ACCENT.forEach((color, n) => {
+  tl.set("#themes", { backgroundColor: color }, t(24 + n) - .004)
+  on(`#names .p:nth-child(${n + 1})`, 24 + n, 25 + n)
+  from("#tw", { scale: n % 4 ? 1.05 : 1.14, rotation: n % 2 ? 1 : -1 }, { scale: 1, rotation: 0 }, 24 + n, .5)
+})
+plate("#t1", 24.5); plate("#t2", 26)
+
+// Keys.
+slash(32)
+look("#kc", .5, .5, 1)
+from("#kw", { transformPerspective: 2200, rotationX: -24, z: -400, y: -300 }, { rotationX: 0, z: 0, y: 0 }, 32, .7)
+plate("#k1", 32.25)
+document.querySelectorAll(".cap").forEach((cap, n) => {
+  const b = 32 + [.5, 1, 2, 3, 4][n], next = 32 + [.5, 1, 2, 3, 4][n + 1]
+  hide(cap, { scale: 0, backgroundColor: "#F4F4F6" })
+  tl.fromTo(cap, { scale: 1.3, y: -6, backgroundColor: "#E53935", color: "#F4F4F6" }, { scale: 1, y: 0, duration: .22, ease: "power4.out", immediateRender: false }, t(b) - .03)
+  tl.to(cap, { backgroundColor: "#F4F4F6", color: "#111216", duration: .3, ease: "none" }, t(next) - .03)
+  if (n) from("#kw", { scale: 1.02 }, { scale: 1 }, b, .3)
+})
+
+// Sync.
+look("#yc", .2, .4, 1.5); hit("#yw", 36, 1.08)
+move("#yc", 37.95, .8, .5, .3, 1.04)
+plate("#y1", 36.25); plate("#y2", 37.5)
+
+// Popup: the mark first, then what it opens.
+hit("#bw", 40, 1.08)
+tl.set("#bc", { scale: 2, x: -1943, y: 0 }, t(40)); tl.to("#bc", { scale: 1, x: 0, y: 0, duration: t(1), ease: "expo.inOut" }, t(40.5))
+plate("#b1", 40.1); plate("#b2", 41)
+
+// Install.
+rise("#i1", 44, .45)
+from("#term", { y: 70, opacity: 0 }, { y: 0, opacity: 1 }, 44.25, .4); hide("#term", { opacity: 0 })
+tl.to("#cmd1", { width: "20ch", duration: t(.5), ease: "steps(20)" }, t(44.5))
+tl.to("#cmd2", { width: "38ch", duration: t(.75), ease: "steps(38)" }, t(45))
+tl.to("#cmd3", { width: "8ch", duration: t(.25), ease: "steps(8)" }, t(45.75))
+hide("#caret", { opacity: 0 }); tl.set("#caret", { opacity: 1 }, t(45.75))
+rise("#i2", 44.75)
+
+// End.
+slash(HIT)
+from("#elogo", { scale: 1.5, rotation: -8 }, { scale: 1, rotation: 0 }, HIT, .6)
+rise("#e1", HIT + .1, .6); rise("#e2", HIT + .6, .5); plate("#e3", HIT + 1)
+tl.set({}, {}, 33)
+ready("vertical")
+</script>
+</body>
+</html>
