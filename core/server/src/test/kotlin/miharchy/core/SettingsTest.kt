@@ -62,7 +62,7 @@ class SettingsTest {
         Database(work.resolve("core.db")).use { db ->
             val reply = Settings(db, work.resolve("covers")).routes.call("settings.get")
             val s = reply.getValue("settings").jsonObject
-            assertEquals(23, s.size)
+            assertEquals(25, s.size)
             assertEquals(listOf("12", "true", "00:00", "14", ""), listOf("globalUpdateInterval", "excludeUnreadChapters", "backupTime", "backupTTL", "backupPath").map { s.getValue(it).jsonPrimitive.content })
             assertTrue(s.getValue("backupTime").jsonPrimitive.isString)
             assertFalse(s.getValue("backupTTL").jsonPrimitive.isString)
@@ -84,6 +84,13 @@ class SettingsTest {
             routes.expect(Kind.invalid, "settings.set", settings("backupTime" to "25:00"))
             routes.expect(Kind.invalid, "settings.set", settings("flareSolverrUrl" to "localhost:8191"))
             routes.expect(Kind.invalid, "settings.set", settings("downloadsPath" to "relative/folder"))
+            for ((key, most) in listOf("parallelSourceLimit" to 10, "parallelPageLimit" to 15)) {
+                assertEquals("5", routes.call("settings.get").getValue("settings").jsonObject.getValue(key).jsonPrimitive.content)
+                for (bad in listOf(0, -1, most + 1, "5")) routes.expect(Kind.invalid, "settings.set", settings(key to bad))
+                for (good in listOf(1, most)) assertEquals(good, routes.call("settings.set", settings(key to good)).getValue("settings").jsonObject.getValue(key).jsonPrimitive.int)
+                setMeta(db, "miharchy.$key", "${most + 1}")
+                assertEquals("5", routes.call("settings.get").getValue("settings").jsonObject.getValue(key).jsonPrimitive.content, "out of range reads as the default")
+            }
             assertNull(meta(db, "miharchy.backupTTL"), "a refused save stores none of its keys")
 
             // meta.set writes anything under these keys; a value no rule takes reads as the default.
@@ -152,6 +159,13 @@ class SettingsTest {
             assertEquals(0, Settings(db, covers).routes.call("storage.get").getValue("cache").jsonPrimitive.int)
             assertEquals(listOf("1-abc", "3.part"), covers.listDirectoryEntries().map { it.name }.sorted())
             assertEquals(0, Settings(db, work.resolve("none")).routes.call("cache.clear").getValue("freed").jsonPrimitive.int)
+            val pages = PageCache(work.resolve("pages"))
+            val gif = "GIF89a".toByteArray()
+            pages.page("a") { gif }
+            val withPages = Settings(db, covers, pages = pages).routes
+            assertEquals(gif.size, withPages.call("storage.get").getValue("cache").jsonPrimitive.int, "the page cache counts too")
+            assertEquals(gif.size, withPages.call("cache.clear").getValue("freed").jsonPrimitive.int)
+            assertEquals(0, work.resolve("pages").listDirectoryEntries().size)
         }
     }
 

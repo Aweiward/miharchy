@@ -22,6 +22,8 @@ QtObject {
   readonly property var target: mangaId < 0 ? undefined : mangaId
 
   signal failed(var reply)
+  // A load set values.
+  signal loaded()
 
   onConfigChanged: pump()
 
@@ -46,7 +48,9 @@ QtObject {
     send(Prefs.loadPayload(table, target), function(reply) {
       if (seq !== store.loadSeq || reply.state !== "ok") return
       var waiting = store.queue.concat(store.sending ? [store.sending] : []).some(function(e) { return e.scope === scope })
-      if (!waiting) store.values = Prefs.read(store.table, reply.data, Prefs.defaults(store.table))
+      if (waiting) return
+      store.values = Prefs.read(store.table, reply.data, Prefs.defaults(store.table))
+      store.loaded()
     })
   }
 
@@ -59,6 +63,13 @@ QtObject {
       store.save(Prefs.scope(store.target), c.key, Prefs.savePayload(c.key, c.value, store.target))
     })
     values = next
+    pump()
+  }
+
+  // A choice kept for the next load: saved, while values stays as it is, so
+  // nothing that reads values runs again.
+  function remember(key, value) {
+    save(Prefs.scope(target), key, Prefs.savePayload(key, value, target))
     pump()
   }
 

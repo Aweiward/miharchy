@@ -2,6 +2,8 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
+import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Restore.js" as Restore
 import "Session.js" as Session
 
@@ -17,8 +19,14 @@ Rectangle {
   property bool open: false
   property var restore: Restore.initial()
   readonly property bool editing: open && restore.step === "path"
-  readonly property alias pathField: field
+  readonly property var panelItem: panelLoader.item
+  readonly property var pathField: panelItem ? panelItem.pathField : null
   property var config: null
+  property string keyScope: "restore-" + restore.step
+  property bool blocked: false
+  property Item tipLayer: null
+  readonly property bool live: open && !blocked && keyScope === "restore-" + restore.step
+  property var presses: Menus.presses()
 
   signal key(var event)
   signal editEnded()
@@ -27,6 +35,13 @@ Rectangle {
 
   visible: open
   color: theme.scrim
+
+  onRestoreChanged: if (restore.step === "confirm") confirmSettle.restart()
+
+  Timer {
+    id: confirmSettle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
 
   function close() {
     open = false
@@ -37,9 +52,9 @@ Rectangle {
   function openFile(path) {
     open = true
     restore = Restore.reduce(restore, { type: "open", folder: folder, path: path })
-    if (editing) {
-      field.text = restore.path
-      field.forceActiveFocus()
+    if (editing && pathField) {
+      pathField.text = restore.path
+      pathField.forceActiveFocus()
     }
   }
 
@@ -64,13 +79,28 @@ Rectangle {
     Session.send(config, payload, done)
   }
 
+  function press(id, once) {
+    if (!live || !Menus.takes(presses, id, undefined, once === true)) return
+    if (id === "restore.commit") {
+      key(Commands.enter())
+      return
+    }
+    if (id === "restore.cancel") {
+      key(Commands.escape())
+      return
+    }
+    const event = Commands.press(id, "restore-" + restore.step)
+    if (event) key(event)
+    else run(id)
+  }
+
   function run(id) {
     switch (id) {
       case "restore.open":
         openFile("")
         break
       case "restore.commit":
-        restore = Restore.reduce(restore, { type: "check", text: field.text, home: Quickshell.env("HOME") })
+        restore = Restore.reduce(restore, { type: "check", text: pathField ? pathField.text : "", home: Quickshell.env("HOME") })
         if (restore.step !== "checking") break
         editEnded()
         coreSend(Restore.checkPayload(restore), "checked-reply")
@@ -87,66 +117,196 @@ Rectangle {
     }
   }
 
+  // Sees each press first and leaves it to what is under the pointer.
   MouseArea {
     anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
   }
 
-  Rectangle {
-    anchors.horizontalCenter: parent.horizontalCenter
-    y: parent.height * 0.12
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 56)
-    height: Math.min(parent.height * 0.76, content.implicitHeight + view.theme.fontSize * 3)
-    color: view.theme.panel
-    border.color: view.theme.panelBorder
-    border.width: 1
-    clip: true
+  // Over the whole window: clicks, right-clicks and wheel never reach beneath.
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
+  }
 
-    Column {
-      id: content
-      anchors.fill: parent
-      anchors.margins: view.theme.fontSize * 1.5
-      spacing: view.theme.fontSize * 0.75
+  Loader {
+    id: panelLoader
+    anchors.fill: parent
+    active: view.open
+    sourceComponent: Item {
+      readonly property alias pathField: field
 
-      Text {
-        textFormat: Text.PlainText
-        text: "Restore a backup"
-        color: view.theme.accent
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontHeading
-      }
-
-      TextInput {
-        id: field
-        width: parent.width
-        visible: view.restore.step === "path"
-        clip: true
-        color: view.theme.foreground
-        selectionColor: view.theme.selected
-        font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSize
-        Keys.onPressed: function(event) { view.key(event) }
-      }
-
-      Repeater {
-        model: Restore.lines(view.restore)
-
-        Text {
-          textFormat: Text.PlainText
-          required property string modelData
-          width: content.width
-          wrapMode: Text.Wrap
-          text: modelData
-          color: view.restore.step === "failed" || view.restore.error ? view.theme.urgent : view.theme.foreground
-          font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSize
-        }
-      }
-
-      HintBar {
+      Panel {
+        id: panel
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: Math.max(view.theme.px(24), parent.height * 0.12)
+        width: Math.min(parent.width - view.theme.px(48), view.theme.px(560))
+        readonly property real maxBody: Math.max(view.theme.px(160), parent.height - y * 2 - view.theme.px(64))
+        readonly property real linesHeight: Math.min(reportColumn.implicitHeight, Math.max(view.theme.px(80), maxBody - (pathRow.visible ? pathRow.height + view.theme.px(12) : 0) - buttons.height - hintBar.height - view.theme.px(36)))
+        height: view.theme.px(48 + 16) + (pathRow.visible ? pathRow.height + view.theme.px(12) : 0) + linesHeight + buttons.height + hintBar.height + view.theme.px(24)
+        implicitHeight: 0
         theme: view.theme
-        text: Restore.hint(view.restore)
-        scope: "restore-" + view.restore.step
-        onKey: function(event) { view.key(event) }
+        title: "Restore a backup"
+        tipLayer: view.tipLayer || view
+        onClosed: view.press(view.editing ? "restore.cancel" : "restore.close")
+
+        Item {
+          id: pathRow
+          width: parent.width
+          height: view.theme.px(34)
+          visible: view.restore.step === "path"
+
+          Field {
+            anchors.fill: parent
+            theme: view.theme
+            input: field
+            placeholder: "/path/to/backup.tachibk"
+            tipLayer: view.tipLayer || view
+            onCleared: {
+              field.text = ""
+              field.forceActiveFocus()
+            }
+
+            TextInput {
+              id: field
+              anchors.fill: parent
+              verticalAlignment: TextInput.AlignVCenter
+              clip: true
+              color: view.theme.textPrimary
+              selectionColor: view.theme.accentWash
+              selectedTextColor: view.theme.textPrimary
+              font.family: view.theme.fontFamily
+              font.pixelSize: view.theme.px(13)
+              Keys.onPressed: function(event) { view.key(event) }
+            }
+          }
+        }
+
+        Flickable {
+          id: reportFlick
+          anchors.top: pathRow.visible ? pathRow.bottom : parent.top
+          anchors.topMargin: pathRow.visible ? view.theme.px(12) : 0
+          width: parent.width
+          height: panel.linesHeight
+          contentHeight: reportColumn.implicitHeight
+          boundsBehavior: Flickable.StopAtBounds
+          clip: true
+
+          Column {
+            id: reportColumn
+            width: reportFlick.width
+            spacing: view.theme.px(4)
+
+            Repeater {
+              model: Restore.lines(view.restore)
+
+              Text {
+                textFormat: Text.PlainText
+                required property string modelData
+                width: reportColumn.width
+                wrapMode: Text.Wrap
+                text: modelData
+                color: view.restore.step === "failed" || view.restore.error ? view.theme.urgent : view.theme.textPrimary
+                font.family: view.theme.fontFamily
+                font.pixelSize: view.theme.px(13)
+              }
+            }
+          }
+        }
+
+        Row {
+          id: buttons
+          anchors.bottom: hintBar.top
+          anchors.bottomMargin: view.theme.px(10)
+          anchors.right: parent.right
+          spacing: view.theme.px(8)
+
+          Button {
+            visible: view.restore.step === "path"
+            theme: view.theme
+            height: view.theme.px(34)
+            text: "Cancel"
+            tipLayer: view.tipLayer || view
+            onClicked: view.press("restore.cancel")
+          }
+
+          Button {
+            visible: view.restore.step === "path"
+            theme: view.theme
+            height: view.theme.px(34)
+            variant: "primary"
+            text: "Check"
+            tipLayer: view.tipLayer || view
+            onClicked: view.press("restore.commit", true)
+          }
+
+          Button {
+            visible: view.restore.step === "confirm"
+            theme: view.theme
+            height: view.theme.px(34)
+            text: "Cancel"
+            command: "restore.close"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("restore.close")
+            onRun: view.press("restore.close")
+          }
+
+          Button {
+            visible: view.restore.step === "confirm"
+            theme: view.theme
+            height: view.theme.px(34)
+            variant: "primary"
+            holdOff: confirmSettle.running
+            text: "Restore"
+            command: "restore.confirm"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("restore.confirm", true)
+            onRun: view.press("restore.confirm", true)
+          }
+
+          Button {
+            visible: view.restore.step === "checking" || view.restore.step === "running"
+            theme: view.theme
+            height: view.theme.px(34)
+            text: "Hide"
+            command: "restore.close"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("restore.close")
+            onRun: view.press("restore.close")
+          }
+
+          Button {
+            visible: view.restore.step === "done" || view.restore.step === "failed"
+            theme: view.theme
+            height: view.theme.px(34)
+            variant: "primary"
+            text: "Close"
+            command: "restore.close"
+            tipLayer: view.tipLayer || view
+            onKey: view.press("restore.close")
+            onRun: view.press("restore.close")
+          }
+        }
+
+        HintBar {
+          id: hintBar
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          theme: view.theme
+          maxWidth: parent.width
+          text: Restore.hint(view.restore)
+          scope: view.editing ? "" : "restore-" + view.restore.step
+          confirming: view.restore.step === "confirm"
+          commandOf: function(event) { return Commands.dispatch({ view: "restore-" + view.restore.step, editing: view.editing ? "restore" : "" }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
+          onKey: function(event) { if (view.live) view.key(event) }
+        }
       }
     }
   }

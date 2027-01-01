@@ -41,10 +41,10 @@ test("the row says when the phone is behind, cannot show restores, or has no bac
 test("the popup speaks up only when the phone is behind or has gone quiet for over 3 days", () => {
   assert.equal(S.healthPopupLine(healthy, NOW), "");
   assert.equal(S.healthPopupLine(Object.assign({}, healthy, { behind: true, restorable: [row("markedRead", "M", "Ch 1")] }), NOW),
-    "Phone is behind: restore the newest miharchy backup in Mihon.");
+    "Phone is behind: restore the newest miharchy backup on the phone.");
   assert.equal(S.healthPopupLine(Object.assign({}, healthy, { phoneBackupAt: "2026-10-06T16:00:00Z" }), NOW), "");
   assert.equal(S.healthPopupLine(Object.assign({}, healthy, { phoneBackupAt: "2026-10-04T09:31:00Z", behind: true }), NOW),
-    "No phone backup for 5 days. Check Mihon's automatic backups and the folder share.");
+    "No phone backup for 5 days. Check the phone app's automatic backups and the folder share.");
   assert.equal(S.healthPopupLine(Object.assign({}, healthy, { phoneBackup: null, phoneBackupAt: null }), NOW), "");
 });
 
@@ -54,16 +54,16 @@ test("Enter on the row lists what a restore brings and what to repeat by hand, e
     byHand: [row("markedUnread", "M", "Ch 2")]
   });
   assert.deepEqual(S.healthLines(h), [
-    { text: "In Mihon, restore miharchy-2026-10-09_09-28-12.tachibk. It brings:", urgent: false },
+    { text: "On the phone, restore miharchy-2026-10-09_09-28-12.tachibk. It brings:", urgent: false },
     { text: "  M, Ch 1: marked read", urgent: false },
     { text: "  N: added to the library", urgent: false },
     { text: "  M, AniList: track added", urgent: false },
-    { text: "A restore cannot apply these. Repeat them in Mihon:", urgent: false },
+    { text: "A restore cannot apply these. Repeat them on the phone:", urgent: false },
     { text: "  M, Ch 2: marked unread", urgent: true }
   ]);
   assert.deepEqual(S.healthLines(healthy), [{ text: "Nothing to do on the phone.", urgent: false }]);
   assert.deepEqual(S.healthLines(Object.assign({}, healthy, { restored: null, markerMissing: true })), [
-    { text: "Mihon's backups leave out app settings, so Miharchy cannot see restores. Turn on App settings in Mihon's backup options.", urgent: false },
+    { text: "The phone's backups leave out app settings, so Miharchy cannot see restores. Turn on App settings in the phone app's backup options.", urgent: false },
     { text: "Nothing to do on the phone.", urgent: false }
   ]);
 });

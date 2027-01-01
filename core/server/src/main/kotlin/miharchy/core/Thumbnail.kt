@@ -3,6 +3,7 @@ package miharchy.core
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferByte
+import java.awt.image.DataBufferInt
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -127,13 +128,7 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
     val (tj, scales) = turbo ?: return null
     return try {
         Arena.ofConfined().use { arena ->
-            val jpeg = FileChannel.open(file, StandardOpenOption.READ).use { ch ->
-                val jpeg = arena.allocate(ch.size())
-                val buf = jpeg.asByteBuffer()
-                while (buf.hasRemaining() && ch.read(buf) >= 0) Unit
-                if (buf.hasRemaining()) return null
-                jpeg
-            }
+            val jpeg = read(file, arena) ?: return null
             val handle = tj.getValue("tj3Init").invoke(1) as MemorySegment // TJINIT_DECOMPRESS
             if (handle.address() == 0L) return null
             try {
@@ -167,6 +162,68 @@ private fun turboDecode(file: Path, width: Int): BufferedImage? {
 }
 
 /**
+ * The most pixels a thumbnail may hold on the heap, decoded or scaled: 32 MB each, so both shrink threads fit in core's
+ * heap. A cover over it serves its original. It matters: an OutOfMemoryError exits core, and core shrinks covers at start.
+ */
+private const val HEAP_MAX_PIXELS = 8_000_000L
+
+/** libwebp's two calls the covers need; null when the library or a symbol is missing. */
+private val webp: Pair<MethodHandle, MethodHandle>? by lazy {
+    try {
+        val lib = SymbolLookup.libraryLookup("libwebp.so.7", Arena.global())
+        fun call(name: String, fd: FunctionDescriptor) = Linker.nativeLinker().downcallHandle(lib.find(name).get(), fd)
+        call("WebPGetInfo", FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_LONG, ADDRESS, ADDRESS)) to
+            call("WebPDecodeBGRAInto", FunctionDescriptor.of(ADDRESS, ADDRESS, JAVA_LONG, ADDRESS, JAVA_LONG, JAVA_INT))
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+}
+
+/**
+ * A WebP file decoded by libwebp into native memory, with only every skipped row and column copied to the heap. Null on any
+ * trouble (no library, not a still WebP, no wider than [width], a decode over [DECODE_MAX_BYTES]).
+ */
+private fun webpDecode(file: Path, width: Int): BufferedImage? {
+    val (info, decode) = webp ?: return null
+    return try {
+        Arena.ofConfined().use { arena ->
+            val data = read(file, arena) ?: return null
+            val size = arena.allocate(8)
+            if (info.invoke(data, data.byteSize(), size, size.asSlice(4)) as Int == 0) return null
+            val full = size.get(JAVA_INT, 0)
+            val tall = size.get(JAVA_INT, 4)
+            if (full <= width || full.toLong() * tall * 4 > DECODE_MAX_BYTES) return null
+            val pixels = arena.allocate(full.toLong() * tall * 4, 4)
+            if ((decode.invoke(data, data.byteSize(), pixels, pixels.byteSize(), full * 4) as MemorySegment).address() == 0L) return null
+            val skip = imageIoSkip(full, tall, width)
+            val w = (full + skip - 1) / skip
+            val h = (tall + skip - 1) / skip
+            if (w.toLong() * h > HEAP_MAX_PIXELS) return null
+            val alpha = (3 until pixels.byteSize() step 4).any { pixels.get(JAVA_BYTE, it) != (-1).toByte() }
+            val img = BufferedImage(w, h, if (alpha) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
+            // BGRA bytes read as a little-endian int are the ARGB a BufferedImage takes.
+            val argb = (img.raster.dataBuffer as DataBufferInt).data
+            for (i in argb.indices) argb[i] = pixels.get(JAVA_INT, ((i / w) * skip.toLong() * full + (i % w) * skip) * 4)
+            img
+        }
+    } catch (e: Exception) {
+        null
+    } catch (e: LinkageError) {
+        null
+    }
+}
+
+/** The whole file in native memory, or null when it ends early. */
+private fun read(file: Path, arena: Arena): MemorySegment? = FileChannel.open(file, StandardOpenOption.READ).use { ch ->
+    val data = arena.allocate(ch.size())
+    val buf = data.asByteBuffer()
+    while (buf.hasRemaining() && ch.read(buf) >= 0) Unit
+    data.takeUnless { buf.hasRemaining() }
+}
+
+/**
  * The rows and columns ImageIO skips: down to twice [width], and further while the decode would pass [DECODE_MAX_BYTES] at
  * 4 bytes a pixel (a 16-bit PNG takes twice that). A tall, narrow cover would otherwise decode whole onto the heap.
  */
@@ -188,14 +245,16 @@ private fun isJpeg(file: Path): Boolean = try {
 /**
  * The cover file as an image [width] pixels wide: a JPEG, or a PNG when it has transparency. Null when ImageIO cannot read
  * the file or the image is no wider. The file is read from disk, never whole onto the heap. A JPEG decodes at a DCT scale
- * in libturbojpeg; any other format decodes with its rows and columns skipped down to twice the width, then scales
- * bilinearly: a 2880x4096 cover takes milliseconds, not a full decode.
+ * in libturbojpeg and a WebP in libwebp's native memory; any other format decodes with its rows and columns skipped down to
+ * twice the width. Then it scales bilinearly. A WebP that libwebp did not decode answers null, so the original is served.
  */
 fun thumbnail(file: Path, width: Int): ByteArray? {
-    val source = (if (isJpeg(file)) turboDecode(file, width) else null) ?: try {
+    val source = (if (isJpeg(file)) turboDecode(file, width) else webpDecode(file, width)) ?: try {
         ImageIO.createImageInputStream(file.toFile())?.use { input ->
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
+                // ImageIO's WebP reader builds the whole frame on the heap, and trusts a header libwebp refuses.
+                if (reader.formatName.equals("webp", true)) return null
                 reader.setInput(input, true, true)
                 val full = reader.getWidth(0)
                 if (full <= width) return null
@@ -212,6 +271,7 @@ fun thumbnail(file: Path, width: Int): ByteArray? {
     } ?: return null
     val alpha = source.colorModel.hasAlpha()
     val height = maxOf(1, Math.round(source.height.toDouble() * width / source.width).toInt())
+    if (width.toLong() * height > HEAP_MAX_PIXELS) return null
     val out = BufferedImage(width, height, if (alpha) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
     out.createGraphics().apply {
         setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR)

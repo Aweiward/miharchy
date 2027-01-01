@@ -16,6 +16,7 @@ import okhttp3.Cache
 import okhttp3.OkHttpClient
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
@@ -55,18 +56,31 @@ class NetworkHelper(context: Context) {
 
     // keiyoushi's shared code looks for these three interceptors by name and adds its own gzip and brotli handling.
     val client: OkHttpClient = OkHttpClient.Builder()
+        // OkHttp's 5 would cap the parallelPageLimit setting, which goes to 15, on a source with one image host.
+        .dispatcher(okhttp3.Dispatcher().apply { maxRequestsPerHost = 15 })
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .callTimeout(2, TimeUnit.MINUTES)
-        .cache(Cache(File(context.cacheDir, "network"), 5L * 1024 * 1024))
+        // Opened now: the first request would write the cache's journal, and that may be an incognito one.
+        .cache(Cache(File(context.cacheDir, "network"), 5L * 1024 * 1024).apply { initialize() })
         .addInterceptor(UncaughtExceptionInterceptor())
         .addInterceptor(UserAgentInterceptor())
         .addInterceptor(CloudflareInterceptor())
+        // Incognito: see [unkept].
+        .addInterceptor { chain -> chain.proceed(if (unkept.get() == 0) chain.request() else chain.request().newBuilder().cacheControl(NOT_KEPT).build()) }
         .addNetworkInterceptor(userAgents) // last, so it wins over whatever the extension set
         .cookieJar(cookieJar)
         .build()
 
     companion object {
+        /**
+         * Incognito source calls in flight (host ops with "memory"). While one runs, no request is answered from the
+         * disk cache or written to it: a request beside it only loses a cache entry.
+         */
+        val unkept = AtomicInteger()
+
+        private val NOT_KEPT = CacheControl.Builder().noStore().noCache().build()
+
         const val USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
     }

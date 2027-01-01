@@ -126,7 +126,9 @@ function hold(c, url, holder, fetch) {
 }
 
 function arrive(c, e, r) {
-  var holders = e.holders
+  // A destroyed instance can stay a holder, with no methods left. Calling one
+  // would throw here and leave the entry without a file for good.
+  var holders = e.holders = e.holders.filter(function(h) { return typeof h.write === "function" })
   var file = c.prefix + ++c.seq
   // With no holder left the bytes go nowhere, written by no one.
   if (r.status !== 200 || !holders.length || !holders[0].write(file, r.data)) {

@@ -343,10 +343,22 @@ test("dimming, color tint, grayscale and invert default off and come back from m
     meta("miharchy.grayscale", "true"), meta("miharchy.invertColors", "true")
   ] }));
   assert.deepEqual([s.values.readerDim, s.values.tintColor, s.values.tintAlpha, s.values.grayscale, s.values.invertColors], ["50", "#ff9800", "60", true, true]);
-  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.readerDim", "95"), meta("miharchy.tintColor", "#123456"), meta("miharchy.tintAlpha", "100")] }));
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.readerDim", "95"), meta("miharchy.tintColor", "#123456"), meta("miharchy.tintAlpha", "95")] }));
   assert.deepEqual([bad.values.readerDim, bad.values.tintColor, bad.values.tintAlpha], ["0", "off", "30"], "an unknown stored value reads as the default");
   assert.deepEqual(S.savePayload(row("invertColors"), true), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.invertColors", value: "true" }] } });
-  assert.deepEqual(S.activate(row("readerDim"), "80"), { save: "0" }, "Enter past the last step turns dimming off");
+  assert.equal(S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.readerDim", "80")] })).values.readerDim, "75", "the old top step reads as Mihon's -75%");
+  assert.deepEqual(S.activate(row("readerDim"), "-100"), { save: "75" }, "Enter past the last step wraps to the first");
+});
+
+test("vibrance, sharpen and the smart background default off and round-trip through meta", () => {
+  const v = S.initial().values;
+  assert.deepEqual([v.vibrance, v.sharpen, v.smartBackground], ["0", "0", false]);
+  for (const key of ["vibrance", "sharpen", "smartBackground"]) assert.equal(row(key).store, "meta", key);
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.vibrance", "40"), meta("miharchy.sharpen", "100"), meta("miharchy.smartBackground", "true")] }));
+  assert.deepEqual([s.values.vibrance, s.values.sharpen, s.values.smartBackground], ["40", "100", true]);
+  const bad = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.vibrance", "95"), meta("miharchy.sharpen", "x")] }));
+  assert.deepEqual([bad.values.vibrance, bad.values.sharpen], ["0", "0"], "an unknown stored value reads as the default");
+  assert.deepEqual(S.savePayload(row("sharpen"), "60"), { route: "meta.set", body: { metas: [{ scope: "global", key: "miharchy.sharpen", value: "60" }] } });
 });
 
 test("tap zones and their invert rows default to Mihon's and come back from meta (#442)", () => {
@@ -398,9 +410,9 @@ test("every row sits in exactly one section, with none dropped or repeated", () 
 
 test("the sections come in order and hold the rows named for them", () => {
   assert.deepEqual(S.SECTIONS.map((s) => s.title), TITLES);
-  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [2, 3, 15, 11, 9, 5, 10, 12]);
+  assert.deepEqual(S.SECTIONS.map((s) => s.keys.length), [4, 3, 24, 18, 9, 5, 12, 12]);
   assert.deepEqual(S.TRACKER_SECTION.keys, ["trackAfterReading", "trackOnMarkRead"]);
-  assert.equal(S.ROWS.length, 69);
+  assert.equal(S.ROWS.length, 89);
   assert.equal(row("autoLevels").section, "Reader display");
   assert.equal(row("syncHealth").section, "Sync & backups");
   assert.equal(row("libraryCheck").section, "Library & updates");
@@ -454,10 +466,13 @@ test("the backup command finds its row in the new order", () => {
 });
 
 // The 69 rows main had before the sections, by key: none dropped, none new.
-const BEFORE = ["alwaysShowChapterTransition","autoBackupIncludeCategories","autoBackupIncludeChapters","autoBackupIncludeHistory","autoBackupIncludeTracking","autoDownloadIgnoreReUploads","autoDownloadNewChapters","autoLevels","autoScrollSpeed","autoSync","backupInterval","backupPath","backupTTL","backupTime","catchUp","createBackup","cropBordersPaged","cropBordersWebtoon","defaultCategory","defaultReadingMode","deleteAfterMarkRead","deleteAfterRead","deleteBookmarked","downloadAhead","downloadedOnly","downloadsPath","dualPageSplit","dualPageView","excludeCompleted","excludeEntryWithUnreadChapters","excludeNotStarted","excludeOutsideReleasePeriod","excludeUnreadChapters","flareSolverrEnabled","flareSolverrUrl","globalUpdateInterval","grayscale","hideNotificationContent","incognito","invertColors","keepScreenOn","libraryCheck","localSourcePath","notifyBackupFailed","notifyExtensionUpdates","notifyNewChapters","notifyUpdateFailures","pageFit","pageFolder","readerDim","readerTheme","refreshTracksOnUpdate","showNsfw","skipDupe","skipFiltered","skipRead","splitTallImages","syncFolder","syncHealth","tapInvertPaged","tapInvertWebtoon","tapZonesPaged","tapZonesWebtoon","tintAlpha","tintColor","trackAfterReading","trackOnMarkRead","updateMangas","webtoonWidth"];
+const BEFORE = ["alwaysShowChapterTransition","autoBackupIncludeCategories","autoBackupIncludeChapters","autoBackupIncludeHistory","autoBackupIncludeTracking","autoDownloadIgnoreReUploads","autoDownloadNewChapters","autoLevels","autoScrollSpeed","autoSync","backupInterval","backupPath","backupTTL","backupTime","catchUp","coverAccent","createBackup","cropBordersPaged","cropBordersWebtoon","defaultCategory","defaultReadingMode","deleteAfterMarkRead","deleteAfterRead","deleteBookmarked","downloadAhead","downloadedOnly","downloadsPath","dualPageSplit","dualPageView","excludeCompleted","excludeEntryWithUnreadChapters","excludeNotStarted","excludeOutsideReleasePeriod","excludeUnreadChapters","flareSolverrEnabled","flareSolverrUrl","globalUpdateInterval","grayscale","hideNotificationContent","incognito","invertColors","keepScreenOn","libraryCheck","localSourcePath","notifyBackupFailed","notifyExtensionUpdates","notifyNewChapters","notifyUpdateFailures","pageFit","pageFolder","readerDim","readerTheme","refreshTracksOnUpdate","sharpen","showNsfw","skipDupe","skipFiltered","skipRead","smartBackground","splitTallImages","syncFolder","syncHealth","tapInvertPaged","tapInvertWebtoon","tapZonesPaged","tapZonesWebtoon","tintAlpha","tintColor","trackAfterReading","trackOnMarkRead","updateMangas","vibrance","webtoonWidth"];
 
-test("the rows are exactly those that existed before the sections", () => {
-  assert.deepEqual(S.ROWS.map((r) => r.key).sort(), BEFORE);
+// Added after them: the reader's wide pages, page number and color filter rows, and the parallel download counts.
+const ADDED = ["dualPageInvert","rotateWide","rotateWideInvert","dualPageSplitWebtoon","dualPageInvertWebtoon","rotateWideWebtoon","rotateWideInvertWebtoon","showPageNumber","tintMode","tintRed","tintGreen","tintBlue","preloadNextChapter","parallelSourceLimit","parallelPageLimit","followOmarchyTheme"];
+
+test("the rows are those that existed before the sections, plus the named new ones", () => {
+  assert.deepEqual(S.ROWS.map((r) => r.key).sort(), BEFORE.concat(ADDED).sort());
 });
 
 test("a row copied through a QML model still finds its place by key", () => {
@@ -465,4 +480,11 @@ test("a row copied through a QML model still finds its place by key", () => {
   assert.equal(S.cursorOf(copy, ACTIONS), 1);
   assert.equal(S.startsSection(Object.assign({}, row("showNsfw"))), true);
   assert.equal(S.cursorOf(Object.assign({}, row("trackOnMarkRead")), ACTIONS), S.MAIN.length + 1 + ACTIONS + 1);
+});
+
+test("cover accent is off by default, a meta row, and reads back from global meta", () => {
+  assert.equal(S.initial().values.coverAccent, false);
+  assert.equal(row("coverAccent").store, "meta");
+  const s = S.reduce(S.initial(), ok({ settings: {}, metas: [meta("miharchy.coverAccent", "true")] }));
+  assert.equal(s.values.coverAccent, true);
 });

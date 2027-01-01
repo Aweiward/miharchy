@@ -2,6 +2,7 @@ package yomi.host
 
 import eu.kanade.tachiyomi.network.NetworkHelper
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import uy.kohesive.injekt.Injekt
@@ -15,6 +16,9 @@ class StartHostTest {
     fun startsOncePerJvm() {
         startHost(dir)
         startHost(dir)
+        // The HTTP cache writes its journal's header when it first opens. Opened here, no source call writes it later:
+        // that call may be an incognito one. Asked before anything asks for the client.
+        assertTrue(java.io.File(dir, "cache/network/journal").isFile)
         assertNotNull(Injekt.get<NetworkHelper>())
         assertThrows<IllegalArgumentException> { startHost(Files.createTempDirectory("other").toFile()) }
     }

@@ -7,7 +7,7 @@ const L = require("./load")("Library.js");
 // The window with nothing open, on the Library; each change(s) opens one thing.
 const state = (...changes) => {
   const s = {
-    trackAsk: null, readingCard: { open: false }, stats: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
+    trackAsk: null, contextMenu: { open: false }, readingCard: { open: false }, stats: { open: false }, nextChapters: { open: false, editing: false, hint: "NC" },
     restoreView: { open: false, editing: false, restore: { step: "confirm" } },
     syncView: { open: false, sync: { state: "done" }, healthMode: false }, downloadsView: { open: false },
     reader: { open: false, panelOpen: false, editing: false },
@@ -26,6 +26,7 @@ const state = (...changes) => {
 };
 const top = (...changes) => O.top(state(...changes));
 
+const menu = (s) => (s.contextMenu.open = true);
 const trackAsk = (s) => (s.trackAsk = { mangaIds: [1] });
 const card = (s) => (s.readingCard.open = true);
 const next = (s) => (s.nextChapters.open = true);
@@ -44,6 +45,8 @@ const set = (path, value) => (s) => {
 
 test("the top open overlay gives the scope, in stack order", () => {
   const cases = [
+    [[menu, trackAsk], "menu"],
+    [[menu, reader], "menu"],
     [[trackAsk, card], "track-ask"],
     [[card, next], "reading-card"],
     [[card, set("stats.open", true)], "reading-card"],
@@ -61,11 +64,15 @@ test("the top open overlay gives the scope, in stack order", () => {
     [[track, manga], "manga-track"],
     [[track, set("trackPanel.picking", true)], "manga-track-pick"],
     [[manga], "manga"],
+    [[manga, set("mangaDetail.relatedFocus", true)], "manga-related"],
+    [[manga, set("mangaDetail.selecting", true), set("mangaDetail.relatedFocus", true)], "manga-select"],
     [[manga, set("mangaDetail.dupesOpen", true), set("mangaDetail.picking", true)], "manga-duplicates"],
     [[manga, set("mangaDetail.picking", true), set("mangaDetail.optionsOpen", true)], "manga-categories"],
     [[manga, set("mangaDetail.optionsOpen", true), set("mangaDetail.downloadsOpen", true)], "manga-options"],
     [[manga, set("mangaDetail.downloadsOpen", true), set("mangaDetail.selecting", true)], "manga-download"],
     [[manga, set("mangaDetail.selecting", true)], "manga-select"],
+    [[manga, set("mangaDetail.removing", true), set("mangaDetail.selecting", true), set("mangaDetail.relatedFocus", true)], "manga-remove"],
+    [[set("pane", { focused: true, removing: true })], "manga-remove"],
   ];
   for (const [changes, scope] of cases) assert.equal(top(...changes).scope, scope);
 });
@@ -103,10 +110,12 @@ test("the first editing field gives the prefix, whether or not it is on top", ()
 
 test("the hint follows the top overlay, its editing field, or the view", () => {
   const cases = [
+    [[menu, manga], "j k move   enter run   esc close   "],
     [[trackAsk, set("libraryView.editing", true)], "y update   n keep"],
     [[sync, set("libraryView.editing", true)], ""],
     [[restore("path")], ""],
-    [[set("libraryView.editing", true)], "enter keep   esc clear"],
+    [[set("libraryView.editing", true)], "enter keep   esc clear   -not   a || b   title:   genre:   unread>0"],
+    [[set("libraryView.editing", true), set("libraryView.noHits", true)], "enter search every source   esc clear   -not   a || b   title:   genre:   unread>0"],
     [[manga, set("mangaDetail.editing", true), set("mangaDetail.writing", true)], "enter save   shift+enter new line   esc cancel"],
     [[next, set("nextChapters.editing", true)], "enter save   esc cancel"],
     [[set("view", "setup"), set("setupView.confirming", true)], "y run   n cancel"],
@@ -139,13 +148,13 @@ test("the hint names the field that takes the keys", () => {
 // steps and migration steps come from their views, so they are inputs here.
 test("every overlay or screen scope in Commands.js is one the stack returns", () => {
   const views = ["library", "updates", "history", "settings", "browse", "setup", "check", "upcoming"];
-  const browse = ["sources", "extensions", "source", "global", "source-filters", "source-settings", "sources-languages"];
+  const browse = ["sources", "extensions", "source", "global", "feed", "feed-confirm", "source-filters", "source-settings", "sources-languages", "source-saved", "source-saved-confirm"];
   const restores = ["path", "checking", "confirm", "running", "done", "failed"];
   const migrates = ["search", "from", "to", "match", "confirm", "busy", "done"];
   const states = [
-    [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)],
+    [menu], [trackAsk], [card], [set("stats.open", true)], [next], [sync], [held], [downloads], [reader], [reader, set("reader.panelOpen", true)], [reader, set("reader.chaptersOpen", true)],
     [track], [track, set("trackPanel.picking", true)],
-    ...["dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
+    ...["removing", "dupesOpen", "picking", "optionsOpen", "downloadsOpen", "selecting", "relatedFocus"].map((k) => [manga, set("mangaDetail." + k, true)]), [manga],
     ...views.map((v) => [set("view", v)]),
     ...browse.map((b) => [set("view", "browse"), set("browseView.scope", b)]),
     [set("view", "browse"), set("browseView.scope", "extensions"), set("extensionsView.details", true)],
@@ -157,4 +166,32 @@ test("every overlay or screen scope in Commands.js is one the stack returns", ()
   const returned = new Set(states.map((changes) => top(...changes).scope));
   const named = new Set(C.commands.flatMap((c) => (c.view === undefined ? [] : [].concat(c.view))));
   for (const scope of named) assert.ok(returned.has(scope), `Commands.js names scope "${scope}", which Overlays.js never returns`);
+});
+
+// The Library's pane is a second MangaDetail (s.pane), which takes the keys
+// only once Ctrl+Right focused it, and only under every overlay it can open.
+const pane = (changes) => (s) => (s.pane = { open: true, focused: true, dupesOpen: false, picking: false, optionsOpen: false, downloadsOpen: false, selecting: false, relatedFocus: false, editing: false, writing: false, hint: "PN", ...changes });
+
+test("a focused pane gives the manga scope and its own hint; an unfocused one gives the Library's", () => {
+  assert.equal(top(pane()).scope, "manga");
+  assert.equal(top(pane()).hint, "PN: commands   q quit");
+  assert.equal(top(pane({ focused: false })).scope, "library");
+  assert.equal(top(pane({ focused: false })).hint, "LB: commands   r reload   q quit");
+  assert.equal(top().scope, "library", "no pane exists yet");
+  const cases = [["dupesOpen", "manga-duplicates"], ["picking", "manga-categories"], ["optionsOpen", "manga-options"], ["downloadsOpen", "manga-download"], ["selecting", "manga-select"], ["relatedFocus", "manga-related"]];
+  for (const [field, scope] of cases) assert.equal(top(pane({ [field]: true })).scope, scope, field);
+});
+
+test("the full page, the tracking panel and every overlay above the pane take the keys first", () => {
+  assert.equal(top(pane(), manga).hint, "MD: commands   q quit");
+  assert.equal(top(pane({ optionsOpen: true }), manga).scope, "manga");
+  assert.equal(top(pane(), track).scope, "manga-track");
+  assert.equal(top(pane(), reader).scope, "reader");
+  assert.equal(top(pane(), next).scope, "next-chapters");
+});
+
+test("the pane's text fields give the manga prefix and hint", () => {
+  assert.equal(top(pane({ editing: true })).editing, "manga");
+  assert.equal(top(pane({ editing: true })).hint, "enter save   esc cancel");
+  assert.equal(top(pane({ editing: true, writing: true })).hint, "enter save   shift+enter new line   esc cancel");
 });

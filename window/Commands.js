@@ -20,6 +20,8 @@ var KEY = {
   End: 0x01000011,
   PageUp: 0x01000016,
   PageDown: 0x01000017,
+  F10: 0x01000039,
+  Menu: 0x01000055,
   Space: 0x20,
   N: 0x4e,
   P: 0x50
@@ -27,7 +29,10 @@ var KEY = {
 
 // keys: printable characters match event.text; "Esc", "Enter", "Space",
 // "Tab", "Backtab" (Shift-Tab), "Backspace", "Home", "End" and the arrows
-// match the key code.
+// match the key code, so do "F10" and "Menu". "Ctrl+" before one of those
+// (Ctrl+Right) matches it with Ctrl held; the plain label still matches with
+// Ctrl held too, so a Ctrl+ row comes before the row it shadows. "Shift+"
+// (Shift+F10) matches it with Shift held.
 // hidden: reachable by key only, never listed in the palette.
 // view: the command works only while that view (or Browse screen:
 // sources, extensions, extension (an extension's details), source,
@@ -63,6 +68,14 @@ var commands = [
   { id: "extensions.refresh", title: "Refresh extensions", keys: ["r"], view: "extensions", hidden: true },
   { id: "sources.refresh", title: "Refresh sources", keys: ["r"], view: "sources", hidden: true },
   { id: "source.retry", title: "Load again", keys: ["r"], view: "source", hidden: true },
+  // The saved searches list and its delete confirm take Esc before window.quit.
+  { id: "source.savedUp", title: "Previous saved search", keys: ["k", "Up"], view: "source-saved", hidden: true },
+  { id: "source.savedDown", title: "Next saved search", keys: ["j", "Down"], view: "source-saved", hidden: true },
+  { id: "source.savedRun", title: "Run the saved search", keys: ["Enter"], view: "source-saved", hidden: true },
+  { id: "source.savedDelete", title: "Delete the saved search", keys: ["x"], view: "source-saved", hidden: true },
+  { id: "source.savedClose", title: "Close the saved searches", keys: ["Esc", "Backspace", "b"], view: "source-saved", hidden: true },
+  { id: "source.savedYes", title: "Delete it", keys: ["y"], view: "source-saved-confirm", hidden: true },
+  { id: "source.savedNo", title: "Keep it", keys: ["n", "Esc", "Backspace"], view: "source-saved-confirm", hidden: true },
   { id: "manga.refresh", title: "Refresh from the source", keys: ["r"], view: "manga", hidden: true },
   { id: "global.retry", title: "Search failed sources again", keys: ["r"], view: "global", hidden: true },
   { id: "migrate.retry", title: "Search failed again", keys: ["r"], view: ["migrate-search", "migrate-match"], hidden: true },
@@ -77,7 +90,21 @@ var commands = [
   // Asked after a mark read, as Mihon's snackbar; only y, n and Esc answer.
   { id: "trackAsk.yes", title: "Update the trackers", keys: ["y"], view: "track-ask", hidden: true },
   { id: "trackAsk.no", title: "Keep the trackers as they are", keys: ["n", "Esc"], view: "track-ask", hidden: true },
-  { id: "browse.back", title: "Back", keys: ["Esc", "Backspace"], view: ["source", "global"], hidden: true },
+  { id: "browse.back", title: "Back", keys: ["Esc", "Backspace"], view: ["source", "global", "feed"], hidden: true },
+  // The Feed: a delete waits for y, as a saved search does. Before
+  // window.quit, as the confirm takes Esc.
+  { id: "feed.left", title: "Previous result", keys: ["h"], view: "feed", hidden: true },
+  { id: "feed.right", title: "Next result", keys: ["l"], view: "feed", hidden: true },
+  { id: "feed.up", title: "Previous row", keys: ["k", "Up"], view: "feed", hidden: true },
+  { id: "feed.down", title: "Next row", keys: ["j", "Down"], view: "feed", hidden: true },
+  { id: "feed.manga", title: "Open manga", keys: ["Enter"], view: "feed", hidden: true },
+  { id: "feed.reload", title: "Reload every row", keys: ["r"], view: "feed", hidden: true },
+  { id: "feed.remove", title: "Remove the row", keys: ["x"], view: "feed", hidden: true },
+  { id: "feed.removeYes", title: "Remove it", keys: ["y"], view: "feed-confirm", hidden: true },
+  { id: "feed.removeNo", title: "Keep it", keys: ["n", "Esc", "Backspace"], view: "feed-confirm", hidden: true },
+  // a adds the source (Latest) or the selected saved search to the Feed.
+  { id: "feed.add", title: "Add the source to the Feed", keys: ["a"], view: ["sources", "source"], hidden: true },
+  { id: "feed.addSaved", title: "Add the saved search to the Feed", keys: ["a"], view: "source-saved", hidden: true },
   { id: "extension.back", title: "Back", keys: ["Esc", "Backspace"], view: "extension", hidden: true },
   // F and S close the panel they open, as F does on the Library.
   { id: "panel.closeFilters", title: "Close filters", keys: ["Esc", "Backspace", "F"], view: "source-filters", hidden: true },
@@ -86,6 +113,12 @@ var commands = [
   { id: "sources.languagesDown", title: "Next row", keys: ["j", "Down"], view: "sources-languages", hidden: true },
   { id: "sources.languagesChoose", title: "Show or hide", keys: ["Enter", "Space"], view: "sources-languages", hidden: true },
   { id: "panel.closeSettings", title: "Close source settings", keys: ["Esc", "Backspace", "S"], view: "source-settings", hidden: true },
+  // The context menu's own keys come before the global ones they shadow (Esc quits).
+  { id: "menu.up", title: "Previous entry", keys: ["k", "Up"], view: "menu", hidden: true },
+  { id: "menu.down", title: "Next entry", keys: ["j", "Down"], view: "menu", hidden: true },
+  { id: "menu.run", title: "Run the entry", keys: ["Enter", "Space"], view: "menu", hidden: true },
+  { id: "menu.close", title: "Close the menu", keys: ["Esc"], view: "menu", hidden: true },
+  { id: "manga.paneBack", title: "Back from pane", keys: ["Ctrl+Left"], view: "manga", hidden: true },
   { id: "manga.back", title: "Back", keys: ["Esc", "Backspace"], view: "manga", hidden: true },
   { id: "manga.categoriesClose", title: "Close categories", keys: ["Esc", "Backspace", "c"], view: "manga-categories", hidden: true },
   { id: "track.close", title: "Close tracking", keys: ["Esc", "Backspace", "t"], view: "manga-track", hidden: true },
@@ -102,6 +135,9 @@ var commands = [
   // keeps the manga.
   { id: "library.disarm", title: "Keep the manga", keys: ["Esc"], view: "library-remove", hidden: true },
   { id: "library.removeWithDownloads", title: "Remove from library and delete downloads", keys: ["d"], view: "library-remove", hidden: true },
+  // The same confirm on a manga; dispatch() turns every other key into disarm.
+  { id: "manga.disarm", title: "Keep the manga", keys: ["Esc", "Backspace"], view: "manga-remove", hidden: true },
+  { id: "manga.removeWithDownloads", title: "Remove from library and delete downloads", keys: ["d"], view: "manga-remove", hidden: true },
   { id: "library.optionsClose", title: "Close sort and filter", keys: ["Esc", "Backspace", "F"], view: "library-options", hidden: true },
   { id: "updates.filterClose", title: "Close the filters", keys: ["Esc", "Backspace", "F"], view: "updates-filter", hidden: true },
   { id: "updates.filterUp", title: "Previous row", keys: ["k", "Up"], view: "updates-filter", hidden: true },
@@ -121,6 +157,12 @@ var commands = [
   { id: "manga.duplicateOpen", title: "Open the manga in the library", keys: ["Enter"], view: "manga-duplicates", hidden: true },
   { id: "manga.duplicateMigrate", title: "Migrate the manga in the library to this one", keys: ["M"], view: "manga-duplicates", hidden: true },
   { id: "manga.addAnyway", title: "Add anyway", keys: ["a"], view: "manga-duplicates", hidden: true },
+  // The Related row: s moves the cursor onto it, as F opens the filter panel.
+  { id: "manga.related", title: "Related titles", keys: ["s"], view: "manga", hidden: true },
+  { id: "manga.relatedClose", title: "Back to the chapters", keys: ["Esc", "Backspace", "s"], view: "manga-related", hidden: true },
+  { id: "manga.relatedLeft", title: "Previous title", keys: ["h", "Left"], view: "manga-related", hidden: true },
+  { id: "manga.relatedRight", title: "Next title", keys: ["l", "Right"], view: "manga-related", hidden: true },
+  { id: "manga.relatedOpen", title: "Open the title", keys: ["Enter"], view: "manga-related", hidden: true },
   { id: "downloads.close", title: "Close the download queue", keys: ["Esc", "D"], view: "downloads", hidden: true },
   { id: "downloads.retry", title: "Download the failed chapters again", keys: ["r"], view: "downloads", hidden: true },
   { id: "reader.close", title: "Close the reader", keys: ["Esc", "q"], view: "reader", hidden: true },
@@ -131,6 +173,7 @@ var commands = [
   { id: "reader.retry", title: "Load again", keys: ["r"], view: "reader", hidden: true },
   // q too: in the reader, q never quits the window.
   { id: "reader.settingsClose", title: "Close reader settings", keys: ["Esc", "Backspace", "s", "q"], view: "reader-settings", hidden: true },
+  { id: "reader.chaptersClose", title: "Close chapter list", keys: ["Esc", "Backspace", "t", "q"], view: "reader-chapters", hidden: true },
   { id: "history.reload", title: "Reload history", keys: ["r"], view: "history", hidden: true },
   // With no search, Main.qml quits, as Esc does elsewhere.
   { id: "history.clearSearch", title: "Clear the search", keys: ["Esc"], view: "history", hidden: true },
@@ -181,6 +224,9 @@ var commands = [
   { id: "source.open", title: "Open manga", keys: ["Enter"], view: "source", hidden: true },
   // F, as on the Library: f is fullscreen everywhere.
   { id: "source.filters", title: "Filter this source", keys: ["F"], view: "source", hidden: true },
+  // s saves the search showing; b opens the source's saved searches.
+  { id: "source.save", title: "Save this search", keys: ["s"], view: "source", hidden: true },
+  { id: "source.saved", title: "Saved searches", keys: ["b"], view: "source", hidden: true },
   { id: "source.settings", title: "Source settings", keys: ["S"], view: ["sources", "source"], hidden: true },
   // Logs in or passes a challenge by hand in miharchy-webview (#98).
   { id: "source.webview", title: "Open in WebView", keys: ["W"], view: ["sources", "source"], hidden: true },
@@ -199,14 +245,17 @@ var commands = [
   { id: "global.open", title: "Open manga", keys: ["Enter"], view: "global", hidden: true },
   { id: "global.pinnedOnly", title: "Search pinned sources only, or every source", keys: ["p"], view: "global", hidden: true },
   { id: "global.onlyResults", title: "Show only sources with results, or every source", keys: ["F"], view: "global", hidden: true },
+  { id: "manga.menu", title: "Menu for the chapter", keys: ["Shift+F10", "Menu"], view: "manga", hidden: true },
   { id: "manga.up", title: "Previous chapter", keys: ["k", "Up"], view: ["manga", "manga-select"], hidden: true },
   { id: "manga.down", title: "Next chapter", keys: ["j", "Down"], view: ["manga", "manga-select"], hidden: true },
-  { id: "manga.library", title: "Add to or remove from library", keys: ["a"], view: "manga", hidden: true },
+  { id: "manga.library", title: "Add to or remove from library", keys: ["a"], view: ["manga", "manga-remove"], hidden: true },
   { id: "manga.read", title: "Read chapter", keys: ["Enter"], view: "manga", hidden: true },
   { id: "manga.categories", title: "Categories", keys: ["c"], view: "manga", hidden: true },
   { id: "manga.download", title: "Download chapters", keys: ["d"], view: ["manga", "manga-select"], hidden: true },
-  { id: "manga.deleteDownload", title: "Delete downloads", keys: ["x"], view: ["manga", "manga-select"], hidden: true },
+  { id: "manga.deleteDownload", title: "Delete downloads", keys: ["x"], view: ["manga", "manga-select", "manga-remove"], hidden: true },
   { id: "manga.select", title: "Select chapters", keys: ["v"], view: "manga", hidden: true },
+  { id: "manga.selectAll", title: "Select every shown chapter", keys: ["A"], view: ["manga", "manga-select"], hidden: true },
+  { id: "manga.invert", title: "Invert the chapter selection", keys: ["I"], view: ["manga", "manga-select"], hidden: true },
   // Mihon's download menu: the next 1, 5, 10, 25 or a typed number of
   // unread chapters, all unread, or the bookmarked ones.
   { id: "manga.downloads", title: "Download next, unread or bookmarked chapters", keys: ["U"], view: "manga", hidden: true },
@@ -234,9 +283,13 @@ var commands = [
   { id: "downloads.moveDown", title: "Move the download down", keys: ["J"], view: "downloads", hidden: true },
   { id: "downloads.top", title: "Move the download to the top", keys: ["t"], view: "downloads", hidden: true },
   { id: "downloads.bottom", title: "Move the download to the bottom", keys: ["b"], view: "downloads", hidden: true },
+  { id: "downloads.mangaTop", title: "Move the manga's downloads to the top", keys: ["T"], view: "downloads", hidden: true },
+  { id: "downloads.mangaBottom", title: "Move the manga's downloads to the bottom", keys: ["B"], view: "downloads", hidden: true },
+  { id: "downloads.startNow", title: "Start downloading now", keys: ["s"], view: "downloads", hidden: true },
   { id: "downloads.sortNumber", title: "Sort the queue by chapter number", keys: ["n"], view: "downloads", hidden: true },
   { id: "downloads.sortDate", title: "Sort the queue by upload date", keys: ["u"], view: "downloads", hidden: true },
   { id: "downloads.dequeue", title: "Take out of the queue", keys: ["x"], view: "downloads", hidden: true },
+  { id: "downloads.dequeueManga", title: "Take the manga out of the queue", keys: ["C"], view: "downloads", hidden: true },
   { id: "downloads.clear", title: "Cancel all downloads", keys: ["X"], view: "downloads", hidden: true },
   { id: "downloads.toggle", title: "Start or stop downloading", keys: ["Space"], view: "downloads", hidden: true },
   { id: "manga.track", title: "Tracking", keys: ["t"], view: "manga", hidden: true },
@@ -261,6 +314,7 @@ var commands = [
   // Mihon's page actions. Y yanks the page as y yanks the link.
   { id: "reader.savePage", title: "Save the page to Pictures", keys: ["S"], view: "reader", hidden: true },
   { id: "reader.copyPage", title: "Copy the page image", keys: ["Y"], view: "reader", hidden: true },
+  { id: "reader.setAsCover", title: "Set the page as the manga cover", keys: ["e"], view: "reader", hidden: true },
   { id: "track.up", title: "Up", keys: ["k", "Up"], view: ["manga-track", "manga-track-pick"], hidden: true },
   { id: "track.down", title: "Down", keys: ["j", "Down"], view: ["manga-track", "manga-track-pick"], hidden: true },
   { id: "track.search", title: "Find the manga on the tracker", keys: ["Enter"], view: "manga-track", hidden: true },
@@ -298,6 +352,12 @@ var commands = [
   { id: "reader.zoomOut", title: "Zoom out, or a narrower strip", keys: ["-"], view: "reader", hidden: true },
   { id: "reader.zoomReset", title: "Reset the zoom", keys: ["0"], view: "reader", hidden: true },
   { id: "reader.settings", title: "Reader settings", keys: ["s"], view: "reader", hidden: true },
+  { id: "reader.chapters", title: "Chapter list", keys: ["t"], view: "reader", hidden: true },
+  { id: "reader.hud", title: "Show or hide reader controls", keys: ["i"], view: "reader", hidden: true },
+  // x moves the two-page pairs by one page for the chapter; x again undoes it.
+  { id: "reader.shiftPairs", title: "Shift the two-page pairs by one page", keys: ["x"], view: "reader", hidden: true },
+  // Held: p pauses auto-scroll, and letting go resumes it (Main.qml reads the release).
+  { id: "reader.pause", title: "Hold to pause auto-scroll", keys: ["p"], view: "reader", hidden: true },
   { id: "reader.autoScroll", title: "Auto-scroll on or off", keys: ["a"], view: "reader", hidden: true },
   { id: "reader.original", title: "Original pages on or off", keys: ["O"], view: "reader", hidden: true },
   // Only on the Catch-up stop (Reader.caughtUp); elsewhere they do nothing.
@@ -305,7 +365,20 @@ var commands = [
   { id: "reader.catchUpNext", title: "Next manga in Up next", keys: ["n"], view: "reader", hidden: true },
   { id: "reader.settingsUp", title: "Previous setting", keys: ["k", "Up"], view: "reader-settings", hidden: true },
   { id: "reader.settingsDown", title: "Next setting", keys: ["j", "Down"], view: "reader-settings", hidden: true },
+  { id: "reader.settingsPrevTab", title: "Previous settings tab", keys: ["h", "Left"], view: "reader-settings", hidden: true },
+  { id: "reader.settingsNextTab", title: "Next settings tab", keys: ["l", "Right"], view: "reader-settings", hidden: true },
   { id: "reader.settingsChoose", title: "Change setting", keys: ["Enter", "Space"], view: "reader-settings", hidden: true },
+  { id: "reader.chaptersUp", title: "Previous chapter", keys: ["k", "Up"], view: "reader-chapters", hidden: true },
+  { id: "reader.chaptersDown", title: "Next chapter", keys: ["j", "Down"], view: "reader-chapters", hidden: true },
+  { id: "reader.chaptersChoose", title: "Open chapter", keys: ["Enter", "Space"], view: "reader-chapters", hidden: true },
+  // The pane (Pane.js). Ctrl+Right before library.right, which takes Right
+  // with Ctrl held too; p opens the drawer, i the pane (Main.qml run).
+  { id: "library.paneFocus", title: "Move to the pane", keys: ["Ctrl+Right"], view: "library", hidden: true },
+  { id: "library.paneToggle", title: "Show or hide the pane", keys: ["i"], view: "library", hidden: true },
+  { id: "library.paneDrawer", title: "Open or close the pane drawer", keys: ["p"], view: "library", hidden: true },
+  // The context menu (Menus.js): Shift+F10 and the Menu key open it on the
+  // cursor's manga or chapter; its own keys (menu.*) are with the panels'.
+  { id: "library.menu", title: "Menu for the manga", keys: ["Shift+F10", "Menu"], view: "library", hidden: true },
   { id: "library.left", title: "Previous manga", keys: ["h", "Left"], view: "library", hidden: true },
   { id: "library.right", title: "Next manga", keys: ["l", "Right"], view: "library", hidden: true },
   { id: "library.up", title: "Row up", keys: ["k", "Up"], view: "library", hidden: true },
@@ -321,6 +394,8 @@ var commands = [
   // checks for new chapters.
   { id: "library.remove", title: "Remove from library", keys: ["x"], view: ["library", "library-remove"], hidden: true },
   { id: "library.select", title: "Select or deselect the manga", keys: ["v"], view: "library", hidden: true },
+  { id: "library.rangeSelect", title: "Select from the last selected manga to the cursor", keys: ["V"], view: "library", hidden: true },
+  { id: "library.migrate", title: "Migrate the selected manga", keys: ["M"], view: "library", hidden: true },
   { id: "library.selectAll", title: "Select every manga in the category", keys: ["A"], view: "library", hidden: true },
   { id: "library.invert", title: "Invert the selection", keys: ["I"], view: "library", hidden: true },
   { id: "library.markRead", title: "Mark every chapter read", keys: ["R"], view: "library", hidden: true },
@@ -336,7 +411,15 @@ var commands = [
   { id: "library.options", title: "Sort and filter", keys: ["F"], view: "library", hidden: true },
   // Space, as a manga's Read the next unread chapter.
   { id: "library.continue", title: "Read the next unread chapter", keys: ["Space"], view: "library", hidden: true },
+  // g cycles how the tabs group the library: categories, source, status.
+  { id: "library.group", title: "Group the library by category, source or status", keys: ["g"], view: "library", hidden: true },
+  { id: "library.showHidden", title: "Show or hide the hidden categories until the window closes", keys: ["H"], view: "library", hidden: true },
+  // e opens the Feed (Feed.js): one strip per source and saved search.
+  { id: "feed.open", title: "Feed", keys: ["e"], view: "library", hidden: true },
   { id: "library.display", title: "Switch between the cover grid and the list", keys: ["L"], view: "library", hidden: true },
+  { id: "library.random", title: "Open a random manga", keys: ["z"], view: "library", hidden: true },
+  { id: "library.optionsLess", title: "One column fewer", keys: ["h", "Left"], view: "library-options", hidden: true },
+  { id: "library.optionsMore", title: "One column more", keys: ["l", "Right"], view: "library-options", hidden: true },
   { id: "library.optionsUp", title: "Previous row", keys: ["k", "Up"], view: "library-options", hidden: true },
   { id: "library.optionsDown", title: "Next row", keys: ["j", "Down"], view: "library-options", hidden: true },
   { id: "library.optionsChoose", title: "Change filter or sort", keys: ["Enter", "Space"], view: "library-options", hidden: true },
@@ -347,15 +430,25 @@ var commands = [
   { id: "categories.add", title: "Add category", keys: ["a"], view: "categories", hidden: true },
   { id: "categories.rename", title: "Rename category", keys: ["Enter"], view: "categories", hidden: true },
   { id: "categories.remove", title: "Delete category", keys: ["x"], view: "categories", hidden: true },
+  { id: "history.paneFocus", title: "Move to the pane", keys: ["Ctrl+Right"], view: "history", hidden: true },
+  { id: "history.paneToggle", title: "Show or hide the pane", keys: ["i"], view: "history", hidden: true },
+  { id: "history.paneDrawer", title: "Open or close the pane drawer", keys: ["p"], view: "history", hidden: true },
+  { id: "history.menu", title: "Menu for the history entry", keys: ["Shift+F10", "Menu"], view: "history", hidden: true },
   { id: "history.up", title: "Previous entry", keys: ["k", "Up"], view: "history", hidden: true },
   { id: "history.down", title: "Next entry", keys: ["j", "Down"], view: "history", hidden: true },
-  { id: "history.open", title: "Resume chapter", keys: ["Enter"], view: "history", hidden: true },
+  { id: "history.open", title: "Open manga", keys: ["Enter"], view: "history", hidden: true },
+  { id: "history.resume", title: "Resume chapter", keys: ["Space"], view: "history", hidden: true },
   { id: "history.remove", title: "Remove from history", keys: ["x"], view: "history", hidden: true },
   { id: "history.clear", title: "Clear history", keys: ["X"], view: "history", hidden: true },
   { id: "history.search", title: "Search the history", keys: ["/"], view: "history", hidden: true },
+  { id: "updates.paneFocus", title: "Move to the pane", keys: ["Ctrl+Right"], view: "updates", hidden: true },
+  { id: "updates.paneToggle", title: "Show or hide the pane", keys: ["i"], view: "updates", hidden: true },
+  { id: "updates.paneDrawer", title: "Open or close the pane drawer", keys: ["p"], view: "updates", hidden: true },
+  { id: "updates.menu", title: "Menu for the update", keys: ["Shift+F10", "Menu"], view: "updates", hidden: true },
   { id: "updates.up", title: "Previous update", keys: ["k", "Up"], view: "updates", hidden: true },
   { id: "updates.down", title: "Next update", keys: ["j", "Down"], view: "updates", hidden: true },
-  { id: "updates.open", title: "Read chapter", keys: ["Enter"], view: "updates", hidden: true },
+  { id: "updates.open", title: "Open manga", keys: ["Enter"], view: "updates", hidden: true },
+  { id: "updates.read", title: "Read chapter", keys: ["o"], view: "updates", hidden: true },
   // Not r: r reloads what a view shows, and a library update asks every
   // source.
   { id: "updates.check", title: "Check for new chapters", keys: ["u"], view: "updates", hidden: true },
@@ -378,6 +471,7 @@ var commands = [
   { id: "upcoming.open", title: "Open manga", keys: ["Enter"], view: "upcoming", hidden: true },
   { id: "categories.autoDownload", title: "Include in or exclude from auto-download", keys: ["d"], view: "categories", hidden: true },
   { id: "categories.update", title: "Include in or exclude from updates", keys: ["u"], view: "categories", hidden: true },
+  { id: "categories.hide", title: "Hide or show the category in the library", keys: ["h"], view: "categories", hidden: true },
   { id: "categories.keepDownloads", title: "Keep or delete read downloads", keys: ["p"], view: "categories", hidden: true },
   { id: "setup.up", title: "Previous step", keys: ["k", "Up"], view: "setup", hidden: true },
   { id: "setup.down", title: "Next step", keys: ["j", "Down"], view: "setup", hidden: true },
@@ -410,12 +504,14 @@ var commands = [
 // ev: { key, text, ctrl }. Returns { key, text, ctrl } with defaults so
 // callers can pass a QML KeyEvent's fields straight through.
 function keyEvent(key, text, modifiers) {
-  return { key: key, text: text || "", ctrl: (modifiers & 0x04000000) !== 0 }
+  return { key: key, text: text || "", ctrl: (modifiers & 0x04000000) !== 0, shift: (modifiers & 0x02000000) !== 0 }
 }
 
-var KEY_LABELS = { Space: true, Tab: true, Backtab: true, Backspace: true, Home: true, End: true, PageUp: true, PageDown: true, Left: true, Up: true, Right: true, Down: true }
+var KEY_LABELS = { F10: true, Menu: true, Space: true, Tab: true, Backtab: true, Backspace: true, Home: true, End: true, PageUp: true, PageDown: true, Left: true, Up: true, Right: true, Down: true }
 
 function matches(label, ev) {
+  if (label.indexOf("Ctrl+") === 0) return ev.ctrl && ev.key === KEY[label.slice(5)]
+  if (label.indexOf("Shift+") === 0) return ev.shift && ev.key === KEY[label.slice(6)]
   if (label === "Esc") return ev.key === KEY.Escape
   if (label === "Enter") return ev.key === KEY.Return || ev.key === KEY.Enter
   if (KEY_LABELS[label] === true) return ev.key === KEY[label]
@@ -434,6 +530,8 @@ commands.forEach(function(c) { c.defaults = c.keys })
 var rebound = false
 
 function isKey(k) {
+  if (typeof k === "string" && k.indexOf("Ctrl+") === 0) return KEY_LABELS[k.slice(5)] === true
+  if (typeof k === "string" && k.indexOf("Shift+") === 0) return KEY_LABELS[k.slice(6)] === true
   return typeof k === "string" && (k === "Esc" || k === "Enter" || KEY_LABELS[k] === true || (k.length === 1 && k.trim() !== ""))
 }
 
@@ -536,10 +634,40 @@ function dispatch(state, ev) {
     if (ev.key === KEY.Down || (ev.ctrl && ev.key === KEY.N)) return "palette.down"
     return null
   }
+  // An armed manga remove or downloads delete takes only the keys of its own
+  // rows: no global command runs, and any other key just keeps them.
+  var armed = state.view === "manga-remove"
   var here = commandsIn(state.view)
+  if (armed) here = here.filter(function(c) { return c.view })
   for (var i = 0; i < here.length; i++) {
     for (var j = 0; j < here[i].keys.length; j++) {
       if (matches(here[i].keys[j], ev)) return here[i].id
+    }
+  }
+  return armed ? "manga.disarm" : null
+}
+
+// The event of a key label, as handleKey takes it.
+function labelEvent(label) {
+  var modifiers = 0
+  if (label.indexOf("Ctrl+") === 0) { modifiers = 0x04000000; label = label.slice(5) }
+  else if (label.indexOf("Shift+") === 0) { modifiers = 0x02000000; label = label.slice(6) }
+  if (label === "Esc") return { key: KEY.Escape, text: "\u001b", modifiers: modifiers }
+  if (label === "Enter") return { key: KEY.Return, text: "\r", modifiers: modifiers }
+  if (KEY_LABELS[label] === true) return { key: KEY[label], text: label === "Space" ? " " : label === "Tab" ? "\t" : "", modifiers: modifiers }
+  return { key: label.toUpperCase().charCodeAt(0), text: label, modifiers: modifiers }
+}
+
+// The key press that runs the command in scope, from its keys as bound now,
+// so keys.json applies; null when no key gives this id back there. A click
+// on a control sends it through handleKey, as the hint bar does.
+function press(id, scope) {
+  var here = commandsIn(scope)
+  for (var i = 0; i < here.length; i++) {
+    if (here[i].id !== id) continue
+    for (var j = 0; j < here[i].keys.length; j++) {
+      var ev = labelEvent(here[i].keys[j])
+      if (dispatch({ view: scope }, keyEvent(ev.key, ev.text, ev.modifiers)) === id) return ev
     }
   }
   return null
@@ -550,6 +678,11 @@ function dispatch(state, ev) {
 // A new object each time: the key handlers set accepted on it.
 function enter() {
   return { key: KEY.Return, text: "\r", modifiers: 0 }
+}
+
+// The Esc key, for a Cancel button beside a text field.
+function escape() {
+  return { key: KEY.Escape, text: "\u001b", modifiers: 0 }
 }
 
 var HINT_KEYS = { enter: [KEY.Return, "\r"], esc: [KEY.Escape, "\u001b"], space: [KEY.Space, " "], tab: [KEY.Tab, "\t"] }
@@ -613,6 +746,8 @@ if (typeof module !== "undefined") {
     keyEvent: keyEvent,
     dispatch: dispatch,
     enter: enter,
+    escape: escape,
+    press: press,
     hintParts: hintParts,
     hintText: hintText,
     bind: bind,

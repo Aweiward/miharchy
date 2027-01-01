@@ -12,6 +12,8 @@
 #include <functional>
 #include <memory>
 
+#include "looknode.h"
+
 class QNetworkAccessManager;
 class QRhiTexture;
 class QQuickWindow;
@@ -44,6 +46,10 @@ struct Want {
     double boxW = 0, boxH = 0, zoom = 1;
     QHash<int, QSizeF> need;     // laid-out pages: the whole page's drawn size, physical pixels
     bool crop = false, levels = false;   // paged: Crop borders, Auto levels
+    int turn = 0;                // paged: a wide page shows turned (ReaderView's rotate wide pages)
+    QString wide;                // strip: what a wide page's pixels become (Reader.WIDE_OPS)
+    bool reshapes(QSize natural) const { return webtoon && !wide.isEmpty() && natural.width() > natural.height(); }
+    QSize shaped(QSize raw, QSize natural) const;   // a raw decode's size once reshaped
     QHash<int, Lv> lv;           // laid-out pages: the levels the reader shows them with
     double strip = 0; bool webtoon = false;   // strip: its width, logical pixels; crop and levels are the page's own scan
     QSizeF drawn(int page, QSize natural) const;   // physical pixels
@@ -60,7 +66,8 @@ struct Placed {
     int page = 0;
     QRectF rect, part{0, 0, 1, 1};
     Lv levels;
-    bool operator==(const Placed &o) const { return page == o.page && rect == o.rect && part == o.part && levels == o.levels; }
+    int turn = 0;   // 90 or -90: the page turned sideways into rect
+    bool operator==(const Placed &o) const { return page == o.page && rect == o.rect && part == o.part && levels == o.levels && turn == o.turn; }
 };
 
 // Which Qt the module was built against and which Qt runs it. The loader compares the two before it creates a
@@ -81,7 +88,7 @@ class Fetcher : public QObject {
 public:
     using Done = std::function<void(int, QByteArray, QSize)>;
     void setCore(const QString &url, const QByteArray &secret);
-    void get(int chapter, int index, bool urgent, Done done);
+    void get(int chapter, int index, bool incognito, bool urgent, Done done);
 private:
     QNetworkAccessManager *m_nam = nullptr;
     QString m_url;
@@ -111,13 +118,23 @@ struct Slot {
     QSize decoded;
     Scanned scan;
     Lv baked;                // the levels in the decoded pixels
+    QString wide;            // strip: the Reader.WIDE_OPS operation in the decoded pixels
     QString error;           // Failed: why
     // The running fetch, decode and slab cuts: false once the slot is dropped or restarted, and the workers skip them.
     // Without it a fast reader's dropped pages queue up whole files and strips behind the pool.
     std::shared_ptr<std::atomic<bool>> live;
     QImage src;              // webtoon: the whole decoded strip, while the page is near the view
     QVector<Tile> tiles;
-    qint64 bytes() const { qint64 b = src.isNull() ? 0 : src.sizeInBytes(); for (const Tile &t : tiles) if (t.handed || t.building) b += t.bytes(); return b; }
+    // The decode before this one, drawn where the page now sits until this one's tiles in view are up.
+    struct Old { QSize decoded; QString wide; QVector<Tile> tiles; } old;
+    // A tall strip page, whole and small, in one tile: drawn under the page while a slab in view is not up, so a jump
+    // to slabs that were dropped shows the page soft, never blank. softWas is the decode before, until soft is up.
+    Old soft, softWas;
+    qint64 bytes() const {
+        qint64 b = src.isNull() ? 0 : src.sizeInBytes();
+        for (const QVector<Tile> *ts : {&tiles, &old.tiles, &soft.tiles, &softWas.tiles}) for (const Tile &t : *ts) if (t.handed || t.building) b += t.bytes();
+        return b;
+    }
 };
 
 // What the item and the render thread share. Held by both, so it outlives either: the render thread can be inside
@@ -148,6 +165,14 @@ class PageSurface : public QQuickItem {
     // decode worker (pageScanned); Auto levels is in the pixels before upload.
     Q_PROPERTY(bool cropping READ cropping WRITE setCropping NOTIFY lookChanged)
     Q_PROPERTY(bool leveling READ leveling WRITE setLeveling NOTIFY lookChanged)
+    // The color look (Reader.look: sat, invert, gain, r, g, b, a, mode; empty for none) as each tile's material, and
+    // its compiled shaders [vertex, fragment], the files the window holds. Wide pages: the pager's turn, the strip's op.
+    Q_PROPERTY(QVariantMap look READ lookMap WRITE setLookMap NOTIFY lookChanged)
+    Q_PROPERTY(QVariantList shaders READ shaders WRITE setShaders NOTIFY lookChanged)
+    Q_PROPERTY(int turn READ turn WRITE setTurn NOTIFY lookChanged)
+    Q_PROPERTY(QString wide READ wide WRITE setWide NOTIFY lookChanged)
+    // Incognito mode: page requests say so, and core keeps none of them on disk. Set before open().
+    Q_PROPERTY(bool incognito MEMBER m_incognito)
     // Counts the opens: a strip delegate places its page for the open it was made in (placeStrip), not a later one.
     Q_PROPERTY(int session READ session NOTIFY openChanged)
 public:
@@ -163,6 +188,14 @@ public:
     bool leveling() const { return m_levels; }
     void setCropping(bool on) { if (on != m_crop) { m_crop = on; look(); } }
     void setLeveling(bool on) { if (on != m_levels) { m_levels = on; look(); } }
+    QVariantMap lookMap() const { return m_lookMap; }
+    void setLookMap(const QVariantMap &m);
+    QVariantList shaders() const { return m_shaders; }
+    void setShaders(const QVariantList &urls);
+    int turn() const { return m_turn; }
+    void setTurn(int t) { if (t != m_turn) { m_turn = t; look(); } }
+    QString wide() const { return m_wide; }
+    void setWide(const QString &w) { if (w != m_wide) { m_wide = w; look(); } }
     void setScrollY(qreal y);
     void setStripWidth(qreal w);
 
@@ -221,14 +254,18 @@ private:
     void startSlot(int i, bool urgent);
     void dropSlot(int i);
     void dropTiles(Slot &s);
+    void letGo(QVector<Tile> &tiles);
+    void retireOld();
     void cancel(Slot &s);
     void fail(int i, const QString &reason);
     void sized(int i, int epoch, QSize natural);
-    void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked);
+    void decoded(int i, int epoch, const QImage &img, QSize natural, bool jpeg, const QString &err, const Scanned &sc, Lv baked, const QString &shaped);
     void look();
-    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked);
-    void tileBuilt(int i, int epoch, int tile, const QImage &img);
+    void aheadIn(int epoch, const QImage &img, QSize natural, bool jpeg, bool webtoon, const Scanned &sc, Lv baked, const QString &shaped);
+    void tileBuilt(int i, int epoch, qint64 of, int tile, const QImage &img);   // of: the decode it was cut from
     void buildTiles(int i, const QVector<int> &which);
+    void buildSoft(int i);
+    void softBuilt(int i, int epoch, qint64 of, const QImage &img);
     void texturesLost();
     Want want() const;
     void refreshWant();
@@ -239,6 +276,11 @@ private:
     qreal stripW() const { return m_handed ? width() : m_stripW; }
     QRectF partOf(int i) const;                 // strip: the part of page i drawn, fractions
     QRectF tileAt(int i, const Tile &t) const;  // strip: where tile t of page i draws, in the strip's content
+    bool tilesUp(int i) const;                  // strip: every tile of page i's newest decode in view is up
+    bool covered(int i) const;                  // strip: the tiles page i draws now cover all of its place in view
+    const Slot::Old *softOf(int i) const;       // strip: page i's small whole picture that is up, or null
+    // Strip: a tile of a decode that made "wide" of the page, in the view as the page is laid out now.
+    QVector<Quad> quadsOf(int i, QSize decoded, const QString &wide, const Tile &t) const;
 
     int m_chapter = 0, m_pages = 0, m_current = 0, m_epochSeq = 0;
     bool m_open = false, m_webtoon = false;
@@ -253,12 +295,18 @@ private:
     QVector<Placed> m_layout;                       // paged, by page; empty: goTo's page fit to the item
     QString m_fit = QStringLiteral("screen");
     qreal m_boxW = 0, m_boxH = 0, m_zoom = 1;
-    bool m_crop = false, m_levels = false;
+    bool m_crop = false, m_levels = false, m_incognito = false;
+    int m_turn = 0;
+    QString m_wide;
+    QVariantMap m_lookMap;
+    QVariantList m_shaders;
+    Look m_lookNow;
     // preload()'s page: another chapter's, kept across close() for the open() of that chapter
-    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true, webtoon = false; Scanned scan; Lv baked; };
+    struct Ahead { int chapter = -1, page = -1, epoch = 0; std::shared_ptr<std::atomic<bool>> live; QImage img; QSize natural; bool jpeg = true, webtoon = false; Scanned scan; Lv baked; QString wide; };
     Ahead m_ahead;
     quint64 m_nextId = 1;
-    int m_fetches = 0, m_decodes = 0;               // since open
+    int m_fetches = 0, m_decodes = 0, m_viewDecodes = 0;   // since open; viewDecodes: of a page in view
+    int m_softShown = 0;                            // pages drawn with their small picture under them, last sync
     // Since open: decodes that finished for a page no longer wanted, and decodes stopped because their page was dropped.
     int m_decodesStale = 0;
     std::shared_ptr<std::atomic<int>> m_decodesCancelled = std::make_shared<std::atomic<int>>(0);

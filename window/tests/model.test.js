@@ -72,10 +72,11 @@ test("a library manga carries what search, filters and sort read; LongString tim
     { id: 8, title: "Bare", sourceId: "9", source: null }
   ] }, metas: { nodes: [{ value: JSON.stringify({ 9: "Asura Scans" }) }] } } };
   const [full, bare] = M.reduce(M.initial(), respond(200, body)).manga;
-  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, coverFile: "", categories: [], source: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
+  assert.deepEqual({ ...full, cover: undefined }, { id: 7, title: "Yotsuba&!", cover: undefined, coverFile: "", categories: [], source: "MangaDex (EN)", sourceId: "1", sourceName: "MangaDex (EN)", lang: "en", unread: 3, author: "Azuma", artist: "", genre: ["Comedy"], status: "COMPLETED",
     total: 10, read: 7, downloads: 2, bookmarks: 1, tracks: 2, trackers: [{ id: 2, score: 7.5 }], lastRead: 1700000500, latestUpload: 1690000000000, lastUpdate: 1700000100, added: 1700000000 });
   assert.deepEqual([bare.read, bare.lastRead, bare.added, bare.genre, bare.status, bare.trackers], [0, 0, 0, [], "", []]);
   assert.equal(bare.source, "Asura Scans (not installed)", "a missing source takes its name from the sync's meta");
+  assert.deepEqual([bare.sourceId, bare.sourceName], ["9", "Asura Scans"], "a batch migration searches by the source's own name");
 });
 
 test("sourceLabel names the installed source, a known missing one, or the id", () => {
@@ -268,6 +269,36 @@ test("a list changes in place: one op per manga read, removed, added back or mov
     assert.equal(kinds(c), ops, what);
     assert.deepEqual(applyOps(before, c, items), items, what);
   }
+});
+
+test("the ops turn any list into any other: narrowed, widened, reordered and changed", () => {
+  let seed = 7;
+  const rnd = (n) => { seed = (Math.imul(seed, 48271) >>> 0) % 2147483647; return seed % n; };
+  const all = manga(60);
+  const some = () => {
+    const keep = rnd(10);
+    const list = all.filter(() => rnd(10) <= keep).map((m) => rnd(8) ? m : { ...m, unread: rnd(5) });
+    for (let swaps = rnd(3) ? 0 : rnd(list.length + 1); swaps > 0; swaps--) {
+      const [a, b] = [rnd(list.length), rnd(list.length)];
+      [list[a], list[b]] = [list[b], list[a]];
+    }
+    return list;
+  };
+  for (let round = 0; round < 3000; round++) {
+    const before = some();
+    const items = some();
+    assert.deepEqual(applyOps(before, M.listChanges(before, items), items), items, `round ${round}`);
+  }
+});
+
+// A search narrows and widens a whole library on every keystroke.
+test("narrowing and widening 50,000 rows is quick", { timeout: 20000 }, () => {
+  const all = manga(50000);
+  const most = all.filter((m) => m.id % 7 !== 0);
+  const started = Date.now();
+  assert.equal(M.listChanges(all, most).reset, false);
+  assert.equal(M.listChanges(most, all).reset, false);
+  assert.ok(Date.now() - started < 2000, `${Date.now() - started} ms`);
 });
 
 test("rows that come after the rows shown are one insert", () => {

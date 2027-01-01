@@ -132,10 +132,117 @@ test("levels read the part shown: inside the crop box, and each half on its own"
 });
 
 test("the effect stretches the black point to black and the white point to white, linearly", () => {
-  // MultiEffect's shader: (v - 0.5) * (1 + contrast) + 0.5 + brightness.
+  // The stretch: (v - 0.5) * (1 + contrast) + 0.5 + brightness.
   const shade = (e, v) => ((v / 255 - 0.5) * (1 + e.contrast) + 0.5 + e.brightness) * 255;
   const e = S.effect({ black: 60, white: 190 });
   assert.ok(Math.abs(shade(e, 60)) < 1e-9 && Math.abs(shade(e, 190) - 255) < 1e-9);
   assert.ok(Math.abs(shade(e, 125) - 127.5) < 1e-9, "the middle stays the middle");
   assert.equal(S.effect(null), null);
+});
+
+// Smart background: the edge color, or "" for the theme.
+const rgb = (w, h, f) => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const [r, g, b] = f(x, y), i = (y * w + x) * 4;
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  }
+  return data;
+};
+
+test("smart background: a white edge is white, a dark edge is that dark, a plain color is itself", () => {
+  assert.equal(S.background(rgb(100, 140, () => [255, 255, 255]), 100, 140), "#ffffff");
+  assert.equal(S.background(rgb(100, 140, () => [10, 12, 14]), 100, 140), "#0a0c0e");
+  assert.equal(S.background(rgb(100, 140, () => [200, 180, 120]), 100, 140), "#c8b478", "six edge points that agree and are not white");
+});
+
+test("smart background: edges that disagree, or a page too small to read, keep the theme", () => {
+  assert.equal(S.background(rgb(100, 140, (x, y) => y < 70 ? [255, 255, 255] : [5, 5, 5]), 100, 140), "", "white top, dark bottom");
+  assert.equal(S.background(rgb(100, 140, (x) => x < 50 ? [255, 255, 255] : [5, 5, 5]), 100, 140), "", "white left, dark right");
+  assert.equal(S.background(rgb(100, 140, (x, y) => y < 70 ? [5, 5, 5] : [240, 240, 240]), 100, 140), "", "dark top, light (not white) bottom");
+  assert.equal(S.background(rgb(100, 140, (x, y) => x < 3 && y > 100 ? [250, 250, 250] : [5, 5, 5]), 100, 140), "", "one light corner");
+  const clear = new Uint8ClampedArray(100 * 140 * 4);
+  assert.equal(S.background(clear, 100, 140), "", "a transparent edge");
+  assert.equal(S.background(rgb(4, 4, () => [0, 0, 0]), 4, 4), "");
+  assert.equal(S.analyze(rgb(100, 140, () => [255, 255, 255]), 100, 140).background, "#ffffff", "analyze carries it, once per page");
+});
+
+test("smart background: a webtoon page, 20 px wide in the thumbnail, white margins and art between", () => {
+  const w = 20, h = 256;
+  const strip = rgb(w, h, (x, y) => x < 2 || x > 17 ? [255, 255, 255] : [30 + y % 90, 80, 200]);
+  assert.equal(S.background(strip, w, h), "#ffffff");
+  const dark = rgb(w, h, (x, y) => x < 2 || x > 17 ? [8, 8, 8] : [30 + y % 90, 80, 200]);
+  assert.equal(S.background(dark, w, h), "#080808");
+});
+
+test("smart background in the strip: the side margins decide, the top and bottom rows do not", () => {
+  const w = 20, h = 256;
+  // White margins thinner than a thumbnail pixel blend with the art; art runs to the top and bottom.
+  const blend = rgb(w, h, (x, y) => x === 0 || x === 19 ? [214, 239, 245] : [40, 90, 200]);
+  assert.equal(S.sideBackground(blend, w, h), "#ffffff", "near white");
+  assert.equal(S.background(blend, w, h), "", "the page rules find the edges disagree");
+  assert.equal(S.sideBackground(rgb(w, h, (x) => x === 0 || x === 19 ? [8, 8, 8] : [40, 90, 200]), w, h), "#080808");
+  assert.equal(S.sideBackground(rgb(w, h, (x, y) => x === 0 ? [255, 255, 255] : [8, 8, 8]), w, h), "", "left white, right dark");
+  assert.equal(S.sideBackground(rgb(w, h, (x, y) => y < 128 ? [255, 255, 255] : [8, 8, 8]), w, h), "", "margin changes down the page");
+  assert.equal(S.sideBackground(new Uint8ClampedArray(w * h * 4), w, h), "", "transparent");
+  assert.equal(S.analyze(blend, w, h).sideBackground, "#ffffff");
+});
+
+// Cover accent: a w x h cover of one RGB color per pixel, rgb(x, y).
+const cover = (w, h, rgb) => {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set([...rgb(x, y), 255], (y * w + x) * 4);
+  return data;
+};
+const DARK_BG = "#101315", LIGHT_BG = "#f2f0e8";
+const pick = (rgb, bg = DARK_BG) => S.accent(cover(40, 60, rgb), 40, 60, bg);
+
+test("a bright colorful cover gives its color, readable on the background", () => {
+  const a = pick(() => [220, 60, 60]);
+  assert.match(a, /^#[0-9a-f]{6}$/);
+  assert.ok(S.contrast(a, DARK_BG) >= 4.5, a);
+  assert.ok(parseInt(a.slice(1, 3), 16) > parseInt(a.slice(3, 5), 16), "still red: " + a);
+});
+
+test("a gray, black or white cover keeps the theme accent", () => {
+  for (const v of [128, 20, 250]) assert.equal(pick(() => [v, v, v]), "", String(v));
+});
+
+test("a dark or a pale colorful cover keeps the theme accent", () => {
+  assert.equal(pick(() => [20, 10, 60]), "");
+  assert.equal(pick(() => [255, 235, 240]), "");
+});
+
+test("a color too close to the background to reach contrast keeps the theme accent", () => {
+  assert.equal(pick(() => [0x7a, 0x3e, 0x3e], "#7a3e3e"), "");
+});
+
+test("a dark color is lightened on a dark background and darkened on a light one", () => {
+  const dark = pick(() => [60, 60, 200]), light = pick(() => [60, 60, 200], LIGHT_BG);
+  assert.ok(S.contrast(dark, DARK_BG) >= 4.5 && S.contrast(light, LIGHT_BG) >= 4.5);
+  assert.notEqual(dark, light);
+});
+
+test("a hue that holds under 4% of the cover is not picked", () => {
+  const data = cover(40, 60, (x, y) => y < 2 ? [220, 60, 60] : [128, 128, 128]);
+  assert.equal(S.accent(data, 40, 60, DARK_BG), "");
+});
+
+test("the most vivid share wins over a bigger dull one, and a transparent cover gives nothing", () => {
+  assert.match(pick((x) => x < 30 ? [200, 60, 60] : [60, 200, 60]), /^#/);
+  const clear = new Uint8ClampedArray(40 * 60 * 4);
+  assert.equal(S.accent(clear, 40, 60, DARK_BG), "");
+  assert.equal(pick(() => [220, 60, 60], "not a color"), "");
+});
+
+test("a mid-tone background takes the darker side, where contrast is reachable", () => {
+  const a = pick(() => [130, 30, 30], "#999999");
+  assert.ok(S.contrast(a, "#999999") >= 4.5, a);
+});
+
+test("a small vivid speck does not hide the cover's real color", () => {
+  const data = cover(100, 100, (x, y) => y < 3 ? [255, 0, 0] : x < 12 ? [54, 54, 100] : [128, 128, 128]);
+  const a = S.accent(data, 100, 100, DARK_BG);
+  assert.match(a, /^#[0-9a-f]{6}$/);
+  assert.ok(parseInt(a.slice(5, 7), 16) > parseInt(a.slice(1, 3), 16), "blue, not the red speck: " + a);
 });

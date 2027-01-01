@@ -283,3 +283,22 @@ test("every holder gets the page size core read from the image header, before an
   w.answer(1);
   assert.equal(c.shown[0].size, "", "no header, no size");
 });
+
+// A destroyed ServerImage keeps its place in the holders; its wrapper has no methods.
+test("a destroyed holder neither takes the bytes nor keeps the others waiting", () => {
+  const w = world(0);
+  const gone = {}, a = w.holder("a");
+  w.hold("u", gone);
+  w.hold("u", a);
+  w.answer(0);
+  assert.equal(a.shown.length, 1);
+  assert.equal(a.shown[0].bytes, 10);
+});
+
+test("bytes that arrive with only destroyed holders are dropped, and the next hold fetches again", () => {
+  const w = world(0);
+  w.hold("u", {});
+  w.answer(0);
+  w.hold("u", w.holder("a"));
+  assert.equal(w.requests.length, 2);
+});

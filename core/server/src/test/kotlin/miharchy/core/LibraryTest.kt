@@ -47,6 +47,25 @@ class LibraryTest {
     }
 
     @Test
+    fun theSearchTextsCarryDescriptionNotesAndTheUpdateEstimateOfLibraryManga() = runBlocking {
+        Database(file).use { db ->
+            val (a, b) = seed(db)
+            val r = library(db)
+            r.call("manga.update", obj("ids" to listOf(a), "inLibrary" to true))
+            db.run { c ->
+                c.update("UPDATE manga SET remote_description = 'A dark tale.', state_chapter_next_update = 5000, state_chapter_fetch_interval = -7 WHERE id = ?", a)
+                c.update("INSERT INTO metas (scope, owner, key, value) VALUES ('manga', ?, ?, 'mine')", a, miharchy.sync.NOTES_KEY)
+            }
+            val texts = r.call("library.texts")["mangas"]!!.jsonArray.map { it.o() }
+            assertEquals(listOf(a), texts.map { it.l("id") }, "$b is not in the library")
+            assertEquals(JsonPrimitive("A dark tale."), texts[0]["description"])
+            assertEquals(JsonPrimitive("mine"), texts[0]["notes"])
+            assertEquals(JsonPrimitive(5000L), texts[0]["nextUpdate"])
+            assertEquals(JsonPrimitive(-7), texts[0]["fetchInterval"])
+        }
+    }
+
+    @Test
     fun aGridCoverOnDiskIsListedByItsPath() = runBlocking {
         Database(file).use { db ->
             val (a, b) = seed(db)
@@ -160,6 +179,52 @@ class LibraryTest {
             val tracks = r.call("library.list")["mangas"]!!.jsonArray.associate { it.o().l("id") to it.o()["tracks"].toString() }
             assertEquals("""[{"trackerId":1,"score":8.0},{"trackerId":2,"score":7.0}]""", tracks[a])
             assertEquals("[]", tracks[b], "a manga with no track lists none")
+        }
+    }
+
+    @Test
+    fun readDurationAddsUpAndTouchesNothingElse() = runBlocking {
+        Database(file).use { db ->
+            val r = library(db)
+            seed(db)
+            suspend fun row(id: Long) = db.run { c ->
+                c.query("SELECT read_at, read_duration FROM history WHERE chapter_id = ?", id) { it.getObject(1)?.toString()?.toLong() to it.getLong(2) }.singleOrNull()
+            }
+            suspend fun total() = r.call("stats.get").l("readDuration")
+            r.call("chapter.update", obj("ids" to listOf(2), "isRead" to true, "lastPageRead" to 5, "readDurationDelta" to 1500))
+            db.run { c -> c.update("UPDATE history SET read_at = 1000 WHERE chapter_id = 2") }
+            assertEquals(1500, total())
+
+            // An id named twice still adds the time once.
+            val ch = r.call("chapter.update", obj("ids" to listOf(2, 2), "readDurationDelta" to 2500))["chapters"]!!.jsonArray.single().o()
+            assertEquals(1000L to 4000L, row(2), "the time adds up and read_at stays")
+            assertEquals(listOf("true", "5"), listOf("isRead", "lastPageRead").map { ch[it].toString() })
+            assertEquals(4000, total())
+            r.call("chapter.update", obj("ids" to listOf(2), "readDurationDelta" to 0))
+            assertEquals(1000L to 4000L, row(2))
+            r.call("chapter.update", obj("ids" to listOf(2), "lastPageRead" to 6))
+            assertEquals(4000, row(2)!!.second, "a save with no time keeps the time")
+
+            r.call("chapter.update", obj("ids" to listOf(3), "readDurationDelta" to 0))
+            assertEquals(null, row(3), "no time makes no history")
+
+            // Mihon's history.sq upsert: a chapter with no row gets one, read now.
+            val before = System.currentTimeMillis()
+            r.call("chapter.update", obj("ids" to listOf(4), "readDurationDelta" to 700))
+            val fresh = row(4)!!
+            assertEquals(700, fresh.second)
+            assertTrue(fresh.first!! in before..System.currentTimeMillis())
+            assertEquals(4700, total())
+
+            // A bad value is refused before anything is written, the page beside it included.
+            val kept = row(2)
+            for (bad in listOf(JsonPrimitive(-1), JsonPrimitive(1.5), JsonPrimitive("5"), JsonPrimitive(true), JsonNull, JsonArray(emptyList()))) {
+                r.expect(Kind.invalid, "chapter.update", JsonObject(obj("ids" to listOf(2), "lastPageRead" to 1) + ("readDurationDelta" to bad)))
+            }
+            r.expect(Kind.notFound, "chapter.update", obj("ids" to listOf(2, 999), "readDurationDelta" to 50))
+            assertEquals(kept, row(2))
+            assertEquals("6", r.call("chapter.update", obj("ids" to listOf(2), "isBookmarked" to false))["chapters"]!!.jsonArray.single().o()["lastPageRead"].toString())
+            assertEquals(4700, total())
         }
     }
 

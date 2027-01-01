@@ -1,4 +1,4 @@
-// Copied from mihonapp/mihon@7aacaa349019ff42b8b05403d8beebe94c8f6dfc
+// Copied from mihonapp/mihon@2cf5477dd03632af1ba30b5a1a5da0dfaedb8637
 // app/src/main/java/eu/kanade/tachiyomi/data/backup/models/BackupManga.kt
 // Licensed under Apache-2.0. Mappers to Mihon domain types are removed; the schema is unchanged.
 
@@ -48,4 +48,19 @@ class BackupManga(
     @ProtoNumber(110) var notes: String = "",
     @ProtoNumber(111) var initialized: Boolean = false,
     @ProtoNumber(112) var memo: ByteArray = JsonObjectEmptyBytes,
+    @ProtoNumber(113) var nextUpdate: Long = 0,
+    @ProtoNumber(114) var altTitles: List<String> = emptyList(),
+    @ProtoNumber(115) var banner: String? = null,
+    @ProtoNumber(116) var language: String? = null,
+    @ProtoNumber(117) var contentRating: Int? = null,
+    @ProtoNumber(118) var score: Int? = null,
+    @ProtoNumber(119) var readingMode: Int? = null,
+    @ProtoNumber(120) var votes: Int? = null,
+    @ProtoNumber(121) var originalLanguage: String? = null,
+    @ProtoNumber(122) var externalLinks: List<BackupExternalLink> = emptyList(),
+    @ProtoNumber(123) var trackers: Map<String, String> = emptyMap(),
+    @ProtoNumber(124) var views: Long? = null,
+    @ProtoNumber(125) var likes: Long? = null,
+    @ProtoNumber(126) var followers: Long? = null,
+    @ProtoNumber(127) var extraInfo: List<BackupExtraInfo> = emptyList(),
 )

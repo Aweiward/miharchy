@@ -106,6 +106,8 @@ function markInLibrary(s, mangaId, inLibrary) {
 // One line per group: "waiting", "searching", "timed out", "N results",
 // or its notice.
 function status(group, configPath) {
+  // A feed row nothing asks for says why (Feed.js).
+  if (group.state === "unavailable") return group.note
   if (group.state === "idle") return "waiting"
   if (group.state === "loading") return "searching"
   if (group.state === "timeout") return "timed out. Press r to retry."

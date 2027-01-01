@@ -41,6 +41,7 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.sql.Connection
 import java.sql.ResultSet
+import java.util.Base64
 import java.util.concurrent.Executors
 
 /** An image route's reply. */
@@ -91,6 +92,7 @@ suspend fun Host.call(req: JsonObject, seconds: Long = 120): JsonElement {
 class Browse(
     private val db: Database, private val host: Host, private val extensions: Extensions, private val covers: Path, private val downloads: DownloadsFolder,
     private val local: Local = Local { downloads.default.resolveSibling("local") },
+    private val pageCache: PageCache = PageCache(covers.resolveSibling("pages")),
 ) {
     /** Gets the chapters each refresh queues for auto-download (#424). Main sets it to the download queue. */
     var autoDownload: suspend (List<Long>) -> Unit = {}
@@ -101,8 +103,16 @@ class Browse(
 
     // For writes the page route starts but does not wait for.
     private val background = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val fill = PageFill(background)
 
-    init { ownerOnlyDir(covers) }
+    // The cached pages on their way to a download, see [pageFile].
+    private val pageFiles = ownerOnlyDir(covers.resolveSibling("page-files"))
+
+    init {
+        ownerOnlyDir(covers)
+        // Left by a run that crashed before the downloader deleted them.
+        Files.list(pageFiles).use { s -> s.toList() }.forEach(Files::deleteIfExists)
+    }
 
     val routes: Map<String, Route> = mapOf(
         "source.list" to { _ -> buildJsonObject { put("sources", JsonArray(extensions.sources())) } },
@@ -118,6 +128,7 @@ class Browse(
         "source.setCookies" to { input -> setCookies(input) },
         "manga.get" to { input -> buildJsonObject { put("manga", detail(input.id("id"))) } },
         "manga.refresh" to { input -> refresh(input.id("id"), manual = true) },
+        "manga.related" to { input -> related(input.id("id")) },
         "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
         "manga.resetCover" to { input -> resetCover(input.id("id")) },
         "covers.refresh" to { _ -> refreshCovers() },
@@ -133,7 +144,9 @@ class Browse(
             val args = listOfNotNull<Any>(idList(ids), since).toTypedArray()
             buildJsonObject { put("chapters", JsonArray(db.run { c -> chapterRows(c, where, *args) })) }
         },
-        "chapter.pages" to { input -> chapterPages(input.id("id")) },
+        "chapter.pages" to { input -> chapterPages(input.id("id"), (input["private"] as? JsonPrimitive)?.booleanOrNull == true) },
+        // The reader closed an incognito session: its pages leave core's memory.
+        "page.forget" to { _ -> pageCache.forget(); JsonObject(emptyMap()) },
     )
 
     val images: Map<String, ImageRoute> = mapOf(
@@ -144,11 +157,14 @@ class Browse(
             if (id == null || path.size > 2 || (width != null && width <= 0)) throw ApiError(Kind.notFound, "No such cover.")
             if (width == null) cover(id) else coverThumb(id, width)
         },
+        // page/<chapter>/<index>, and .../private from a reader in incognito mode. The flag is on each request, so no
+        // restart of core can forget it.
         "page" to { path ->
             val chapter = path.getOrNull(0)?.toLongOrNull()
             val index = path.getOrNull(1)?.toIntOrNull()
-            if (chapter == null || index == null || path.size != 2) throw ApiError(Kind.notFound, "No such page.")
-            page(chapter, index)
+            val private = path.getOrNull(2) == "private"
+            if (chapter == null || index == null || path.size != (if (private) 3 else 2)) throw ApiError(Kind.notFound, "No such page.")
+            page(chapter, index, private)
         },
     )
 
@@ -197,7 +213,7 @@ class Browse(
     private fun upsertListed(c: Connection, source: Long, m: JsonObject): JsonObject = c.prepareStatement(
         """INSERT INTO manga (source_id, remote_url, remote_title, remote_cover) VALUES (?, ?, ?, ?)
            ON CONFLICT (source_id, remote_url) DO UPDATE SET
-             remote_title = CASE WHEN state_initialized = 0 THEN excluded.remote_title ELSE remote_title END,
+             remote_title = CASE WHEN excluded.remote_title != '' AND (state_initialized = 0 OR remote_title = '') THEN excluded.remote_title ELSE remote_title END,
              remote_cover = CASE WHEN state_initialized = 0 THEN coalesce(excluded.remote_cover, remote_cover) ELSE remote_cover END
            RETURNING id, remote_title, remote_cover, user_favorite_at""",
     ).use { p ->
@@ -280,6 +296,24 @@ class Browse(
         }
     }
 
+    /**
+     * The source's own suggestions for manga [id]: `{supported: false}` when the source gives none (the local source, a source
+     * not installed, one without related titles), else `{supported: true, mangas}`, each stored and shaped as a listing's.
+     */
+    private suspend fun related(id: Long): JsonObject {
+        val row = db.run { c -> row(c, id) }
+        val source = row.source.toString()
+        val unsupported = buildJsonObject { put("supported", false) }
+        if (source == LOCAL_SOURCE || extensions.sources().none { it["id"]!!.jsonPrimitive.content == source }) return unsupported
+        val reply = host.call(buildJsonObject { put("op", "related"); put("source", source); put("manga", hostManga(row)) }, seconds = 30).jsonObject
+        if ((reply["supported"] as? JsonPrimitive)?.booleanOrNull != true) return unsupported
+        // Sites list the manga itself, or one title twice: both go before anything is stored.
+        val found = (reply["mangas"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+            .filter { !it.s("url").isNullOrBlank() && it.s("url") != row.fields.s("url") }.distinctBy { it.s("url") }
+        val mangas = if (found.isEmpty()) emptyList() else db.run { c -> c.transaction { found.map { upsertListed(c, row.source, it) } } }
+        return buildJsonObject { put("supported", true); put("mangas", JsonArray(mangas)) }
+    }
+
     private fun chapters(c: Connection, mangaId: Long) = chapterRows(c, "ch.manga_id = ?", mangaId)
 
     /**
@@ -301,9 +335,11 @@ class Browse(
         val list = reply["chapters"]!!.jsonArray.map { it.jsonObject }.filter { it.s("url") != null }
         // An empty list is a source failure, never a reason to drop the chapters the user has read.
         if (list.isEmpty()) throw ApiError(Kind.source, "The source returned no chapters for ${row.fields.s("title")}.")
+        // A details page the source no longer parses gives a blank title. Mihon never stores one.
+        val title = m.s("title")?.takeIf { it.isNotBlank() } ?: row.fields.s("title").orEmpty()
         // Many sources leave the number unset; Mihon reads it from the names, with the whole list for context.
         val numbers = ChapterRecognition.parseChapterNumbers(
-            m.s("title") ?: row.fields.s("title").orEmpty(),
+            title,
             list.map { ChapterRecognition.Chapter(it.s("name").orEmpty(), it["chapterNumber"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: -1.0) },
         ).map { n -> n.chapter?.let(ChapterRecognition::toDouble) ?: -1.0 }
         val coverChanged = fetched && m.s("thumbnailUrl") != null && m.s("thumbnailUrl") != row.fields.s("thumbnailUrl")
@@ -314,7 +350,7 @@ class Browse(
                          remote_status = ?, remote_cover = coalesce(?, remote_cover), remote_update_strategy = ?, remote_memo = ?,
                          state_initialized = max(state_initialized, ?), state_chapter_last_update = ? WHERE id = ?""",
                 ).use { p ->
-                    p.setString(1, m.s("title") ?: row.fields.s("title")); p.setString(2, m.s("author")); p.setString(3, m.s("artist"))
+                    p.setString(1, title); p.setString(2, m.s("author")); p.setString(3, m.s("artist"))
                     p.setString(4, m.s("description")); p.setString(5, m.s("genre")); p.setInt(6, m["status"]?.jsonPrimitive?.intOrNull ?: 0)
                     p.setString(7, m.s("thumbnailUrl")); p.setInt(8, if (m.s("updateStrategy") == "ONLY_FETCH_ONCE") 1 else 0)
                     p.setString(9, (m["memo"] as? JsonObject ?: JsonObject(emptyMap())).toString())
@@ -382,8 +418,10 @@ class Browse(
         }
     }
 
-    private suspend fun chapterPages(id: Long): JsonObject {
-        val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false).size
+    private suspend fun chapterPages(id: Long, private: Boolean): JsonObject {
+        // A fill an earlier normal read started would go on writing pages while this chapter is read in incognito.
+        if (private) fill.stop()
+        val count = archive(id)?.let { file -> withContext(Dispatchers.IO) { cbzPages(file).size } } ?: pageList(id, fresh = false, private = private).size
         return buildJsonObject {
             put("pages", JsonArray((0 until count).map { JsonPrimitive("/api/page/$id/$it") }))
             put("chapter", readState(id))
@@ -410,7 +448,7 @@ class Browse(
      * A chapter's page list: the source's list when [fresh], else the one cached since it was last fetched.
      * A new page count is stored before the call returns, unless [awaitCount] is false: the page route never waits for a write.
      */
-    internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true): List<JsonObject> {
+    internal suspend fun pageList(id: Long, fresh: Boolean = true, awaitCount: Boolean = true, private: Boolean = false): List<JsonObject> {
         val (source, chapter, known) = db.readPage { c ->
             c.prepareStatement(
                 """SELECT m.source_id, ch.remote_url, ch.remote_name, ch.remote_chapter_number, ch.remote_scanlator, ch.remote_date_upload,
@@ -432,7 +470,7 @@ class Browse(
             }
         }
         if (!fresh) synchronized(pages) { pages[id] }?.let { return it }
-        val list = call(buildJsonObject { put("op", "pages"); put("source", source); put("chapter", chapter) }).jsonArray.map { it.jsonObject }
+        val list = call(buildJsonObject { put("op", "pages"); put("source", source); put("chapter", chapter); if (private) put("memory", true) }).jsonArray.map { it.jsonObject }
         synchronized(pages) { pages[id] = list }
         // Suwayomi's pageCount, which History and Up next show.
         if (list.size != known) {
@@ -443,39 +481,78 @@ class Browse(
     }
 
     /** A page from the chapter's .cbz when it is downloaded, else from the source. */
-    private suspend fun page(chapter: Long, index: Int): Image {
+    private suspend fun page(chapter: Long, index: Int, private: Boolean): Image {
         archive(chapter)?.let { file ->
             val bytes = withContext(Dispatchers.IO) { cbzPage(file, index) } ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
             return Image(bytes, sniff(bytes))
         }
-        return fetchPage(chapter, index)
+        // Incognito: no fill, and one still running for the chapter read before writes no more.
+        if (private) {
+            fill.stop()
+            return fetchPage(chapter, index, private = true)
+        }
+        val image = fill.first { fetchPage(chapter, index) }
+        // Not on the reader's time: the reply goes out first.
+        background.launch {
+            runCatching {
+                val source = sourceOf(chapter)
+                if (source == LOCAL_SOURCE) return@launch
+                // A fresh list, when it replaced an expired one, is the cached one by now.
+                val list = pageList(chapter, fresh = false, awaitCount = false)
+                fill.from(PageFill.Chapter(chapter, list.size, { !pageCache.has(pageKey(source, list[it])) }) { fetchPage(chapter, it).bytes.size }, index)
+            }
+        }
+        return image
+    }
+
+    private suspend fun sourceOf(chapter: Long): String = db.readPage { c ->
+        c.query("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?", chapter) { it.getLong(1).toString() }.firstOrNull()
+    } ?: throw ApiError(Kind.notFound, "There is no chapter $chapter.")
+
+    /** A page's name in the cache: its source and its entry in the page list, so new image URLs are new pages. */
+    private fun pageKey(source: String, page: JsonObject) = sha1("$source $page")
+
+    /** A page from the source, kept in the page cache; a [private] one stays in memory only. */
+    private suspend fun fetchPage(chapter: Long, index: Int, private: Boolean = false): Image = listed(chapter, index, private) { source, page ->
+        if (source == LOCAL_SOURCE) {
+            val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
+            return@listed Image(bytes, sniff(bytes))
+        }
+        val key = pageKey(source, page)
+        val fetch: suspend () -> ByteArray = { download(pageRequest(source, page, private)).bytes }
+        (if (private) pageCache.unkept(key, fetch) else pageCache.page(key, fetch)).let { Image(it, sniff(it)) }
     }
 
     /**
-     * A page from the source, which the downloader writes to the .cbz. A page that fails on the cached list asks the
-     * source for the list once more: its image URLs may have expired since.
+     * A page for the downloader, in a temporary file the caller deletes: several chapters hold several pages each, and core's heap
+     * is small. The page cache answers first and never gets the page: a long queue would push out the chapters being read.
      */
-    internal suspend fun fetchPage(chapter: Long, index: Int): Image {
-        val list = pageList(chapter, fresh = false, awaitCount = false)
+    internal suspend fun pageFile(chapter: Long, index: Int): File = listed(chapter, index) { source, page ->
+        // Written with no suspension after it, so a cancel cannot lose the file on its way to the caller.
+        withContext(Dispatchers.IO) { pageCache.get(pageKey(source, page)) }?.let { bytes ->
+            val file = File.createTempFile("img", ".bin", pageFiles.toFile())
+            try { file.apply { writeBytes(bytes) } } catch (e: Throwable) { file.delete(); throw e }
+        }
+            ?: File(host.call(pageRequest(source, page)).jsonPrimitive.content)
+    }
+
+    private fun pageRequest(source: String, page: JsonObject, private: Boolean = false) =
+        buildJsonObject { put("op", "download"); put("source", source); put("page", page); if (private) put("memory", true) }
+
+    /** [fetch] on the page's entry in the cached list, and once more on a fresh list when it fails: the image URLs may have expired since. */
+    private suspend fun <T> listed(chapter: Long, index: Int, private: Boolean = false, fetch: suspend (String, JsonObject) -> T): T {
+        suspend fun from(list: List<JsonObject>) =
+            fetch(sourceOf(chapter), list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index."))
+        val list = pageList(chapter, fresh = false, awaitCount = false, private = private)
         return try {
-            fetchPage(chapter, index, list)
+            from(list)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            val fresh = pageList(chapter, awaitCount = false)
+            val fresh = pageList(chapter, awaitCount = false, private = private)
             if (fresh == list) throw e
-            fetchPage(chapter, index, fresh)
+            from(fresh)
         }
-    }
-
-    private suspend fun fetchPage(chapter: Long, index: Int, list: List<JsonObject>): Image {
-        val page = list.getOrNull(index) ?: throw ApiError(Kind.notFound, "Chapter $chapter has no page $index.")
-        val source = db.readPage { c -> c.prepareStatement("SELECT m.source_id FROM chapter ch JOIN manga m ON m.id = ch.manga_id WHERE ch.id = ?").use { p -> p.setLong(1, chapter); p.executeQuery().use { r -> r.next(); r.getLong(1).toString() } } }
-        if (source == LOCAL_SOURCE) {
-            val bytes = local.page(page.s("url").orEmpty(), page.s("imageUrl").orEmpty())
-            return Image(bytes, sniff(bytes))
-        }
-        return download(buildJsonObject { put("op", "download"); put("source", source); put("page", page) })
     }
 
     /** A cover, cached in the data folder under its URL's hash, so a new cover URL fetches again. */
@@ -624,9 +701,11 @@ class Browse(
         try { coverThumb(id, THUMB_GRID) } catch (e: CancellationException) { throw e } catch (e: Exception) { }
     }
 
-    /** The host writes the image to a temporary file; core reads it and deletes it. */
+    /** The host writes the image to a temporary file; core reads it and deletes it. With "memory" it replies the bytes. */
     private suspend fun download(req: JsonObject): Image {
-        val path = host.call(req).jsonPrimitive.content
+        val reply = host.call(req).jsonPrimitive.content
+        if ("memory" in req) return Base64.getDecoder().decode(reply).let { Image(it, sniff(it)) }
+        val path = reply
         return withContext(Dispatchers.IO) {
             val file = File(path)
             try {

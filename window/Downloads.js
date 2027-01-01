@@ -7,9 +7,11 @@
 // send the payloads built here.
 
 // queue.state: "loading" | "ok" | a failed connection state.
-// running: the downloader is started. items: in queue order, each
-// { chapterId, mangaId, manga, chapter, chapterNumber, uploadDate (ms),
-// state, progress, tries, sourceMissing } with state "QUEUED" | "DOWNLOADING" | "FINISHED" | "ERROR" and progress 0..1.
+// running: the downloader is started. items: by source, as Mihon's queue
+// screen shows them, each source where its first download stands and its
+// downloads in queue order. Each
+// { chapterId, mangaId, manga, sourceId ("" when it is not installed),
+// source (its name), chapter, chapterNumber, uploadDate (ms), state, progress, tries, sourceMissing } with state "QUEUED" | "DOWNLOADING" | "FINISHED" | "ERROR" and progress 0..1.
 function initial() {
   return { state: "loading", message: "", running: false, items: [] }
 }
@@ -30,6 +32,8 @@ function item(d) {
     chapterId: d.chapter.id,
     mangaId: d.chapter.mangaId,
     manga: String(d.manga.title || ""),
+    sourceId: d.manga.source ? d.manga.source.id : "",
+    source: d.manga.source ? d.manga.source.name : "Source not installed",
     chapter: String(d.chapter.name || ""),
     chapterNumber: Number(d.chapter.chapterNumber),
     uploadDate: Number(d.chapter.uploadDate),
@@ -43,7 +47,25 @@ function item(d) {
 }
 
 function queueOf(running, items) {
-  return { state: "ok", message: "", running: running, items: items }
+  return { state: "ok", message: "", running: running, items: [].concat.apply([], bySource(items)) }
+}
+
+// The items split by source, each source where its first item stands.
+function bySource(items) {
+  var groups = [], at = {}
+  items.forEach(function(i) {
+    if (at[i.sourceId] === undefined) at[i.sourceId] = groups.push([]) - 1
+    groups[at[i.sourceId]].push(i)
+  })
+  return groups
+}
+
+// The heading above items[index]: its source and how many downloads it has,
+// on the source's first item, "" on the rest.
+function heading(items, index) {
+  var i = items[index]
+  if (!i || (index > 0 && items[index - 1].sourceId === i.sourceId)) return ""
+  return i.source + " (" + items.filter(function(o) { return o.sourceId === i.sourceId }).length + ")"
 }
 
 // event.type:
@@ -178,6 +200,19 @@ function dequeuePayload(chapterId) {
   return { route: "download.dequeue", body: { ids: [chapterId] } }
 }
 
+// Mihon's cancel all for this series: the queued chapters of the manga of
+// items[index].
+function dequeueMangaPayload(q, index) {
+  var mangaId = q.items[index].mangaId
+  return { route: "download.dequeue", body: { ids: chapterIds(q.items.filter(function(i) { return i.mangaId === mangaId })) } }
+}
+
+// Mihon's "Start downloading now": core puts the chapter first and starts
+// the queue, paused or not.
+function startNowPayload(chapterId) {
+  return { route: "download.startNow", body: { chapterId: chapterId } }
+}
+
 // chapterIds: failed downloads, all in the queue.
 // Core requeues a failed chapter in its place, keeping its tries.
 function retryPayload(chapterIds) {
@@ -188,21 +223,41 @@ function chapterIds(items) {
   return items.map(function(i) { return i.chapterId })
 }
 
-// The queue's chapter ids with items[index] moved to position to, clamped:
-// Mihon's move up, down, to the top and to the bottom.
+// The queue's chapter ids with items[index] moved to position to, clamped
+// to its source's downloads: Mihon's move up, down, to the top and to the
+// bottom.
 function moved(q, index, to) {
   var order = chapterIds(q.items)
+  var source = q.items[index].sourceId
+  var first = q.items.findIndex(function(i) { return i.sourceId === source })
+  var last = first + q.items.filter(function(i) { return i.sourceId === source }).length - 1
   var id = order.splice(index, 1)[0]
-  order.splice(Math.max(0, Math.min(order.length, to)), 0, id)
+  order.splice(Math.max(first, Math.min(last, to)), 0, id)
   return order
 }
 
-// The queue's chapter ids sorted by key, "chapterNumber" or "uploadDate":
+// The queue's chapter ids with every download of the manga of items[index]
+// at the top or the bottom of its source's downloads, in their order.
+// Mihon's moves them past the other sources too.
+function movedManga(q, index, toTop) {
+  var item = q.items[index]
+  return [].concat.apply([], bySource(q.items).map(function(group) {
+    if (group[0].sourceId !== item.sourceId) return chapterIds(group)
+    var mine = group.filter(function(i) { return i.mangaId === item.mangaId })
+    var rest = group.filter(function(i) { return i.mangaId !== item.mangaId })
+    return chapterIds(toTop ? mine.concat(rest) : rest.concat(mine))
+  }))
+}
+
+// The queue's chapter ids with each source's downloads sorted by key,
+// "chapterNumber" or "uploadDate":
 // ascending, or descending when the queue already runs ascending. Mihon
 // offers both directions of each sort; here one key flips between them.
 function sorted(q, key) {
   var by = function(sign) {
-    return chapterIds(q.items.slice().sort(function(a, b) { return sign * (a[key] - b[key]) }))
+    return chapterIds([].concat.apply([], bySource(q.items).map(function(group) {
+      return group.sort(function(a, b) { return sign * (a[key] - b[key]) })
+    })))
   }
   var up = by(1)
   return String(up) === String(chapterIds(q.items)) ? by(-1) : up
@@ -278,6 +333,10 @@ if (typeof module !== "undefined") {
     deleteSlots: deleteSlots,
     autoDeletePayload: autoDeletePayload,
     dequeuePayload: dequeuePayload,
+    startNowPayload: startNowPayload,
+    heading: heading,
+    dequeueMangaPayload: dequeueMangaPayload,
+    movedManga: movedManga,
     retryPayload: retryPayload,
     moved: moved,
     sorted: sorted,

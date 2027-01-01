@@ -345,9 +345,103 @@ test("the grid appends a page and marks a row in place; only a new listing clear
   assert.deepEqual(ids(B.gridChanges(more.items, first.items)), { reset: true, append: [1, 2], marks: [] }, "fewer items: a new listing");
 });
 
-test("a page reply loads the next one when the cursor is near the end or a duplicate page leaves the grid at its end", () => {
+const popular = (ids, inLib, hasNext = false) => {
+  const l = B.reduceListing(B.reduceListing(B.listing({ id: "9", name: "S" }, "popular", ""), { type: "request" }), { type: "reply", reply: page(ids, hasNext), config });
+  return l.items.reduce((acc, m) => B.markInLibrary(acc, m.id, inLib.includes(m.id)), l);
+};
+const hide = { hideInLibrary: "on" }, show = { hideInLibrary: "off" };
+const idsOf = (items) => items.map((m) => m.id);
+
+test("hide in library drops library manga and keeps the order; off brings them back in place", () => {
+  const l = popular([5, 2, 9, 1, 7], [2, 7]);
+  assert.deepEqual(idsOf(B.visible(l, show)), [5, 2, 9, 1, 7]);
+  assert.deepEqual(idsOf(B.visible(l, hide)), [5, 9, 1]);
+  assert.deepEqual(idsOf(B.visible(l, show)), [5, 2, 9, 1, 7], "the listing itself lost nothing");
+  assert.deepEqual(B.visible(null, hide), [], "no listing yet");
+  assert.deepEqual(B.visible(popular([], []), hide), [], "an empty listing");
+});
+
+test("a library change while the listing is open follows the hide choice", () => {
+  let l = popular([1, 2, 3], []);
+  l = B.markInLibrary(l, 2, true);
+  assert.deepEqual(idsOf(B.visible(l, hide)), [1, 3]);
+  assert.deepEqual(idsOf(B.visible(B.markInLibrary(l, 2, false), hide)), [1, 2, 3]);
+});
+
+test("the cursor follows its manga when others hide or return, and leaves one that hides", () => {
+  const l = popular([1, 2, 3, 4, 5], [1, 3, 5]);
+  const all = B.visible(l, show), some = B.visible(l, hide);
+  assert.equal(B.follow(all, some, 3), 1, "manga 4 moves from 3 to 1");
+  assert.equal(B.follow(some, all, 1), 3, "and back");
+  assert.equal(B.follow(all, some, 2), 1, "hidden: the next one shown");
+  assert.equal(B.follow(all, some, 4), 1, "hidden at the end: the one before");
+  assert.equal(B.follow(all, [], 3), 0, "all hidden");
+  assert.equal(B.follow([], all, 0), 0, "shown again from nothing");
+});
+
+test("the grid starts over when rows hide or return among the rows it shows", () => {
+  const l = popular([1, 2, 3, 4], [2]);
+  const c = (a, b) => { const r = B.gridChanges(a, b); return [r.reset, idsOf(r.append)]; };
+  assert.deepEqual(c(B.visible(l, show), B.visible(l, hide)), [true, [1, 3, 4]]);
+  assert.deepEqual(c(B.visible(l, hide), B.visible(l, show)), [true, [1, 2, 3, 4]], "the first manga is the same, the second is not");
+});
+
+test("hide in library asks for the next page while its rows do not fill the grid's height", () => {
+  const ids = Array.from({ length: 40 }, (_, i) => i + 1);
+  const l = popular(ids, ids.slice(5), true);
+  const due = (shown, cursor = 0) => B.pageDue(l, shown, cursor, 7, 270, 700);
+  assert.equal(due(B.visible(l, show)), false, "6 rows of 270 px fill 700 px");
+  assert.equal(due(l.items.slice(0, 15)), false, "3 rows are 810 px");
+  assert.equal(due(l.items.slice(0, 14)), true, "2 rows are 540 px");
+  assert.equal(due(B.visible(l, hide)), true);
+  assert.equal(due([]), true, "all hidden");
+  assert.equal(due(B.visible(l, show), 30), true, "the cursor in the last two rows");
+  const last = popular(ids, ids, false);
+  assert.equal(B.pageDue(last, [], 0, 7, 270, 700), false, "the last page");
+  assert.equal(B.pageDue(popular([], [], true), [], 0, 7, 270, 700), false, "an empty listing");
+  assert.equal(B.pageDue(null, [], 0, 7, 270, 700), false);
+});
+
+test("a listing whose every manga is hidden says so; an empty one still says it is empty", () => {
+  const l = popular([1, 2], [1, 2]);
+  assert.match(B.notice(l, "", "", B.visible(l, hide)).title, /in your library/);
+  assert.match(B.notice(l, "", "", []).detail, /hide in library/);
+  assert.match(B.notice(popular([1], [1], true), "", "", []).detail, /load more/, "more pages wait");
+  assert.equal(B.notice(l, "", "", B.visible(l, show)), null);
+  assert.equal(B.notice(popular([], []), "", "", []).title, "No manga found");
+  assert.equal(B.notice(B.reduceListing(popular([1], [1], true), { type: "request" }), "", "", []), null, "not while a page loads");
+});
+
+test("the display modes: columns follow the width in both grids, the list has one", () => {
+  // 1280 px less the grid's margins, at the default 12 px font: 156 px cells.
+  assert.equal(B.columns("comfortable", 1232, 12), 7);
+  assert.equal(B.columns("compact", 1232, 12), 7);
+  assert.equal(B.columns("list", 1232, 12), 1);
+  assert.equal(B.columns("comfortable", 600, 12), 3, "a narrow window");
+  for (const d of ["comfortable", "compact", "list"]) assert.equal(B.columns(d, 0, 12), 1, d + " before the view has a size");
+  assert.deepEqual(B.cellSize("comfortable", 1232, 12), { width: 156, height: 270 }, "the layout from before the modes");
+  assert.deepEqual(B.cellSize("compact", 1232, 12), { width: 156, height: 228 }, "no room under the cover");
+  assert.deepEqual(B.cellSize("list", 1232, 12), { width: 1232, height: 48 });
+});
+
+test("the hide choice and the display mode load from global meta; a bad value reads as the default", () => {
+  const P = require("./load")("Prefs.js");
+  const defaults = P.defaults(B.PREFS);
+  assert.equal(defaults.hideInLibrary, "off");
+  assert.equal(defaults.sourceDisplay, "comfortable");
+  const read = (hideValue, display) => {
+    const metas = [["hideInLibrary", hideValue], ["sourceDisplay", display]].map(([key, value]) => P.savePayload(key, value).body.metas[0]);
+    const v = P.read(B.PREFS, { metas }, defaults);
+    return [v.hideInLibrary, v.sourceDisplay];
+  };
+  assert.deepEqual(read("on", "list"), ["on", "list"]);
+  assert.deepEqual(read("on", "compact"), ["on", "compact"]);
+  assert.deepEqual(read("maybe", "covers"), ["off", "comfortable"]);
+});
+
+test("a page reply loads the next one when the cursor is near the end and never after a page that added nothing", () => {
   const items = (n) => Array.from({ length: n }, (_, i) => ({ id: i }));
-  assert.equal(B.loadAgain(items(40), items(40), true, 0, 7, true), true, "nothing added at the end");
+  assert.equal(B.loadAgain(items(40), items(40), true, 0, 7, true), false, "nothing added at the end");
   assert.equal(B.loadAgain(items(40), items(40), true, 0, 7, false), false, "nothing added, away from the end");
   assert.equal(B.loadAgain(items(40), items(40), false, 39, 7, true), false, "the last page");
   assert.equal(B.loadAgain(items(20), items(40), true, 0, 7, true), false, "a page added, cursor far from the end");
@@ -501,4 +595,56 @@ test("the detail shows the release period only with the setting on, and the inte
   assert.deepEqual(B.intervalPayload(d, " 5 ").payload, { route: "manga.update", body: { ids: [5], fetchInterval: 5 } });
   assert.deepEqual(B.intervalPayload(d, "0").payload.body.fetchInterval, 0);
   for (const bad of ["29", "-1", "", "two", "1.5"]) assert.ok(B.intervalPayload(d, bad).error, bad);
+});
+
+test("related titles are asked only once the detail has loaded, and only once", () => {
+  let d = B.detail(5, true);
+  let r = B.related(5);
+  assert.equal(B.relatedPayload(r, d), null, "nothing before the detail");
+  d = B.reduceDetail(d, { type: "reply", reply: ok({ manga: mangaNode() }), config });
+  assert.equal(d.step, "fetch");
+  assert.equal(B.relatedPayload(r, d), null, "nothing while the source fetch is due");
+  d = B.reduceDetail(d, { type: "reply", reply: ok({ manga: mangaNode(), chapters: mangaNode().chapters }), config });
+  assert.deepEqual(B.relatedPayload(r, d), { route: "manga.related", body: { id: 5 } });
+  r = B.reduceRelated(r, { type: "request" });
+  assert.equal(B.relatedPayload(r, d), null, "asked once");
+  assert.equal(B.relatedPayload(B.related(6), d), null, "never for another manga");
+  const failed = B.reduceDetail(B.detail(5), { type: "reply", reply: fail("down"), config });
+  assert.equal(B.relatedPayload(B.related(5), failed), null, "nothing for a detail that failed");
+});
+
+test("the Related row hides for an unsupported source and an empty reply", () => {
+  const asked = B.reduceRelated(B.related(5), { type: "request" });
+  for (const data of [{ supported: false }, { supported: true, mangas: [] }]) {
+    const r = B.reduceRelated(asked, { type: "reply", reply: ok(data), config });
+    assert.equal(r.state, "hidden", JSON.stringify(data));
+    assert.deepEqual(r.items, []);
+    assert.equal(B.relatedLine(r), "");
+  }
+  assert.equal(B.relatedLine(asked), "", "no line while loading");
+});
+
+test("the Related row shows the titles as a listing's, opening by id", () => {
+  const asked = B.reduceRelated(B.related(5), { type: "request" });
+  const r = B.reduceRelated(asked, { type: "reply", reply: ok({ supported: true, mangas: [
+    { id: 8, title: "Vagabond", thumbnailUrl: "/api/cover/8", inLibrary: true },
+    { id: 9, title: "Kingdom", thumbnailUrl: null, inLibrary: false }
+  ] }), config });
+  assert.equal(r.state, "ok");
+  assert.deepEqual(r.items, [
+    { id: 8, title: "Vagabond", cover: "http://127.0.0.1:4591/api/cover/8", inLibrary: true },
+    { id: 9, title: "Kingdom", cover: "", inLibrary: false }
+  ]);
+  assert.equal(B.relatedLine(r), "");
+});
+
+test("a failed Related request leaves one short line, and r asks again", () => {
+  const asked = B.reduceRelated(B.related(5), { type: "request" });
+  const r = B.reduceRelated(asked, { type: "reply", reply: cloudflare, config });
+  assert.equal(r.state, "error");
+  assert.deepEqual(r.items, []);
+  assert.equal(B.relatedLine(r), "Related titles did not load (cloudflare).");
+  assert.equal(B.reduceRelated(r, { type: "retry" }).state, "idle");
+  const shown = B.reduceRelated(asked, { type: "reply", reply: ok({ supported: true, mangas: [{ id: 8, title: "V" }] }), config });
+  assert.equal(B.reduceRelated(shown, { type: "retry" }), shown, "a shown row stays");
 });

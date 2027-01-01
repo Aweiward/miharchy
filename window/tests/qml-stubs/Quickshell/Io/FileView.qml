@@ -8,6 +8,9 @@ QtObject {
   signal loaded()
   signal loadFailed()
   signal fileChanged()
+  property bool preload: true
+  property bool blockWrites: false
+  signal saveFailed()
   function text() { return "" }
   function reload() {}
 }

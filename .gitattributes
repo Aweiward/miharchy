@@ -1,0 +1,6 @@
+window/tests/** linguist-detectable=false
+plugin/tests/** linguist-detectable=false
+native/tests/** linguist-detectable=false
+sync/src/test/** linguist-detectable=false
+core/server/src/test/** linguist-detectable=false
+core/host/** linguist-vendored

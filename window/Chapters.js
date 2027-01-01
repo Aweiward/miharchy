@@ -105,11 +105,31 @@ var FILTERS = [
   { id: "bookmarked", label: "Bookmarked", test: function(c) { return c.bookmarked } }
 ]
 
-// Mihon's alphabetical sort is left out.
+// A name's runs of digits and of other characters, without case or accents.
+function runs(name) {
+  return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/\d+|\D+/g) || []
+}
+
+// Chapter 2 before Chapter 10. QML's engine ignores localeCompare's numeric
+// and sensitivity options, so digit runs are compared as numbers here.
+// ponytail: splits both names on every comparison; cache per chapter if an
+// alphabetical sort of a long list shows up in a profile.
+function naturalCompare(a, b) {
+  var x = runs(a), y = runs(b)
+  for (var i = 0; i < x.length && i < y.length; i++) {
+    var n = /^\d/.test(x[i]) && /^\d/.test(y[i]) ? x[i] - y[i] : x[i].localeCompare(y[i])
+    if (n) return n
+  }
+  return x.length - y.length
+}
+
+// Mihon's sorts, including CHAPTER_SORTING_ALPHABET; source order still
+// breaks ties.
 var SORTS = [
   { id: "source", label: "By source", value: function(c) { return c.sourceOrder } },
   { id: "number", label: "By chapter number", value: function(c) { return c.number } },
-  { id: "uploadDate", label: "By upload date", value: function(c) { return c.uploadDate } }
+  { id: "uploadDate", label: "By upload date", value: function(c) { return c.uploadDate } },
+  { id: "alphabet", label: "By alphabet", compare: function(a, b) { return naturalCompare(a.name, b.name) } }
 ]
 
 // How a chapter is named: its source title, or "Chapter N" (Mihon's
@@ -171,6 +191,13 @@ function sortOf(prefs) {
   return SORTS.filter(function(s) { return s.id === prefs.chapterSort })[0] || SORTS[0]
 }
 
+// Negative when a comes before b in ascending order. Numeric sorts subtract;
+// alphabet compares names. Source order breaks ties either way.
+function compared(sort, a, b) {
+  var n = sort.compare ? sort.compare(a, b) : (sort.value(a) - sort.value(b))
+  return n || (a.sourceOrder - b.sourceOrder)
+}
+
 // The chapters that pass every filter and whose scanlator is not excluded,
 // sorted; descending is newest first, and source order breaks ties. A copy:
 // the list given stays in source order, which the reader turns chapters by.
@@ -179,7 +206,7 @@ function apply(chapters, prefs) {
   var dir = prefs.chapterSortDirection === "asc" ? 1 : -1
   var gone = excluded(prefs)
   return chapters.filter(function(c) { return gone.indexOf(c.scanlator) === -1 && passes(c, prefs) }).sort(function(a, b) {
-    return dir * ((sort.value(a) - sort.value(b)) || (a.sourceOrder - b.sourceOrder))
+    return dir * compared(sort, a, b)
   })
 }
 
@@ -206,7 +233,7 @@ function readingOrder(chapters, prefs, chapterId, skip) {
   var list = chapters.filter(function(c) {
     return c === opened || gone.indexOf(c.scanlator) === -1 && !(skip.read && c.read) && !(skip.filtered && !passes(c, prefs)) && !(skip.downloaded && !c.downloaded)
   }).sort(function(a, b) {
-    return (sort.value(a) - sort.value(b)) || (a.sourceOrder - b.sourceOrder)
+    return compared(sort, a, b)
   })
   if (skip.dupe && opened) {
     var groups = {}
@@ -226,7 +253,8 @@ function readingOrder(chapters, prefs, chapterId, skip) {
 // The panel: each filter with its state, each of the manga's scanlators
 // ("exclude" or "off"), each sort with "asc" or "desc" on the chosen one
 // and "" on the rest, the two chapter labels ("on" for the chosen), then
-// the two ways to save as default. names: scanlators().
+// the two ways to save as default, then Reset (Mihon's reset to defaults).
+// names: scanlators().
 function rows(prefs, names) {
   var gone = excluded(prefs)
   return FILTERS.map(function(f) {
@@ -239,7 +267,8 @@ function rows(prefs, names) {
     return { kind: "display", id: d.id, label: d.label, state: d.id === prefs.chapterDisplay ? "on" : "" }
   })).concat([
     { kind: "default", id: "default", label: "Save as default", state: "" },
-    { kind: "default", id: "defaultAll", label: "Save as default for every manga in the library", state: "" }
+    { kind: "default", id: "defaultAll", label: "Save as default for every manga in the library", state: "" },
+    { kind: "reset", id: "reset", label: "Reset", state: "" }
   ])
 }
 
@@ -255,6 +284,50 @@ function choose(prefs, row) {
   if (row.kind !== "sort") return []
   if (row.state) return [{ key: "chapterSortDirection", value: row.state === "asc" ? "desc" : "asc" }]
   return [{ key: "chapterSort", value: row.id }, { key: "chapterSortDirection", value: "asc" }]
+}
+
+// The ids as an object's keys, for a look-up per chapter.
+function idSet(ids) {
+  var set = {}
+  for (var i = 0; ids && i < ids.length; i++) set[ids[i]] = true
+  return set
+}
+
+// The chapters an action takes. picked: null for a v range (anchor -1 is
+// the cursor alone), or the ids of a set A or I made. Only shown chapters
+// are returned, so a filter never lets a hidden one ride along.
+function marked(shown, cursor, anchor, picked) {
+  if (picked) {
+    var have = idSet(picked)
+    return shown.filter(function(c) { return have[c.id] === true })
+  }
+  if (anchor < 0) return shown[cursor] ? [shown[cursor]] : []
+  return shown.slice(Math.min(cursor, anchor), Math.max(cursor, anchor) + 1)
+}
+
+function selectAll(shown) {
+  return shown.map(function(c) { return c.id })
+}
+
+// Invert among the chapters shown. Invert of nothing selects all, as
+// Updates and the Library do.
+function invert(shown, selectedIds) {
+  var have = idSet(selectedIds)
+  return shown.filter(function(c) { return !have[c.id] }).map(function(c) { return c.id })
+}
+
+// Invert the current selection among shown. QML lists that crossed a
+// binding have no map(), so the ids are taken here.
+function invertShown(shown, cursor, anchor, picked, selecting) {
+  var current = selecting ? marked(shown, cursor, anchor, picked) : []
+  return invert(shown, current.map(function(c) { return c.id }))
+}
+
+// A row's check box: the ids now selected, with this chapter put in or taken
+// out. A v range becomes such a set, so its other rows stay.
+function toggleShown(shown, cursor, anchor, picked, id) {
+  var have = marked(shown, cursor, anchor, picked).map(function(c) { return c.id })
+  return have.indexOf(id) !== -1 ? have.filter(function(h) { return h !== id }) : have.concat([id])
 }
 
 // Mihon's "mark previous as read": the chapters before the one under the
@@ -343,6 +416,12 @@ if (typeof module !== "undefined") {
     readingOrder: readingOrder,
     rows: rows,
     choose: choose,
+    marked: marked,
+    selectAll: selectAll,
+    invert: invert,
+    invertShown: invertShown,
+    idSet: idSet,
+    toggleShown: toggleShown,
     previous: previous,
     nextUnread: nextUnread,
     resumeLabel: resumeLabel

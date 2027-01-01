@@ -389,7 +389,10 @@ test("in the reader, s opens its settings panel; there j/k move, Enter or Space 
   assert.equal(C.dispatch(p, C.keyEvent(C.KEY.Space, " ", 0)), "reader.settingsChoose");
   for (const t of ["s", "q"]) assert.equal(C.dispatch(p, text(t)), "reader.settingsClose", t);
   assert.equal(C.dispatch(p, key(C.KEY.Escape)), "reader.settingsClose", "Esc closes the panel, not the window");
-  assert.equal(C.dispatch(p, text("l")), null, "the panel holds the page still");
+  assert.equal(C.dispatch(p, text("l")), "reader.settingsNextTab", "h and l step the tabs, not the page");
+  assert.equal(C.dispatch(p, text("h")), "reader.settingsPrevTab");
+  assert.equal(C.dispatch(p, key(C.KEY.Right)), "reader.settingsNextTab");
+  assert.equal(C.dispatch(p, key(C.KEY.Left)), "reader.settingsPrevTab");
 });
 
 test("f toggles fullscreen everywhere, but types in an edit field or the palette", () => {
@@ -399,13 +402,14 @@ test("f toggles fullscreen everywhere, but types in an edit field or the palette
   assert.ok(C.paletteRows("full").some((c) => c.id === "window.fullscreen"));
 });
 
-test("on History, j/k move, Enter resumes, x removes an entry, X clears it all and r reloads", () => {
+test("on History, j/k move, Enter opens the manga, Space resumes, x removes an entry, X clears it all and r reloads", () => {
   const h = screen("history");
   assert.equal(C.dispatch(h, text("j")), "history.down");
   assert.equal(C.dispatch(h, key(C.KEY.Down)), "history.down");
   assert.equal(C.dispatch(h, text("k")), "history.up");
   assert.equal(C.dispatch(h, key(C.KEY.Up)), "history.up");
   assert.equal(C.dispatch(h, key(C.KEY.Return)), "history.open");
+  assert.equal(C.dispatch(h, C.keyEvent(C.KEY.Space, " ", 0)), "history.resume");
   assert.equal(C.dispatch(h, text("x")), "history.remove");
   assert.equal(C.dispatch(h, text("X")), "history.clear");
   assert.equal(C.dispatch(h, text("r")), "history.reload");
@@ -436,13 +440,14 @@ test("in each view a key has one command, and a view's own command comes before 
   }
 });
 
-test("on Updates, j/k move, Enter reads the chapter, u checks for updates and r reloads", () => {
+test("on Updates, j/k move, Enter opens the manga, o reads the chapter, u checks for updates and r reloads", () => {
   const updates = screen("updates");
   assert.equal(C.dispatch(updates, text("j")), "updates.down");
   assert.equal(C.dispatch(updates, key(C.KEY.Down)), "updates.down");
   assert.equal(C.dispatch(updates, text("k")), "updates.up");
   assert.equal(C.dispatch(updates, key(C.KEY.Up)), "updates.up");
   assert.equal(C.dispatch(updates, key(C.KEY.Return)), "updates.open");
+  assert.equal(C.dispatch(updates, text("o")), "updates.read");
   assert.equal(C.dispatch(updates, text("u")), "updates.check");
   assert.equal(C.dispatch(updates, text("r")), "library.reload");
   assert.equal(C.dispatch(updates, key(C.KEY.Escape)), "updates.clearSelection", "Esc ends a selection, else quits");
@@ -491,6 +496,19 @@ test("an armed remove takes x to keep the downloads and d to delete them; Esc ke
   assert.equal(C.dispatch(armed, key(C.KEY.Escape)), "library.disarm");
   assert.equal(C.dispatch(armed, text("j")), null, "any other key only disarms");
   assert.equal(C.dispatch(screen("library"), text("d")), "library.download", "unarmed, d downloads");
+});
+
+test("an armed manga remove takes a and d; every other key only keeps the manga", () => {
+  const armed = screen("manga-remove");
+  assert.equal(C.dispatch(armed, text("a")), "manga.library");
+  assert.equal(C.dispatch(armed, text("d")), "manga.removeWithDownloads");
+  assert.equal(C.dispatch(armed, key(C.KEY.Escape)), "manga.disarm");
+  assert.equal(C.dispatch(armed, key(C.KEY.Backspace)), "manga.disarm");
+  for (const t of ["q", "f", ":", "1", "r", "Q", "t", "M", "D", "j", "z"]) assert.equal(C.dispatch(armed, text(t)), "manga.disarm", t);
+  assert.equal(C.dispatch(armed, key(C.KEY.F10, 0x02000000)), "manga.disarm", "Shift+F10");
+  assert.equal(C.dispatch(armed, key(C.KEY.Menu)), "manga.disarm", "Menu");
+  assert.equal(C.dispatch(armed, key(C.KEY.Left, CTRL)), "manga.disarm", "Ctrl+Left");
+  assert.equal(C.dispatch(screen("manga"), text("d")), "manga.download", "unarmed, d downloads");
 });
 
 test("on a manga, d downloads, U opens the download menu, x deletes downloads and v starts a selection", () => {
@@ -598,6 +616,16 @@ test("in a selection, j/k extend it, d and x act on it, and v or Esc ends it wit
   assert.equal(C.dispatch(s, key(C.KEY.Return)), null, "Enter does not read a range");
 });
 
+test("on a manga and in a chapter selection, A selects every shown chapter and I inverts", () => {
+  const m = screen("manga");
+  assert.equal(C.dispatch(m, text("A")), "manga.selectAll");
+  assert.equal(C.dispatch(m, text("I")), "manga.invert");
+  const s = screen("manga-select");
+  assert.equal(C.dispatch(s, text("A")), "manga.selectAll");
+  assert.equal(C.dispatch(s, text("I")), "manga.invert");
+  assert.equal(C.dispatch(s, text("v")), "manga.selectEnd", "v still ends the selection");
+});
+
 test("the download queue opens from the palette or D on the Library and a manga; there j/k move, x dequeues, Space starts or stops, Esc or D closes", () => {
   assert.ok(C.paletteRows("download").some((c) => c.id === "downloads.open"));
   assert.equal(C.dispatch(screen("library"), text("D")), "downloads.open");
@@ -606,6 +634,7 @@ test("the download queue opens from the palette or D on the Library and a manga;
   assert.equal(C.dispatch(q, text("j")), "downloads.down");
   assert.equal(C.dispatch(q, text("k")), "downloads.up");
   assert.equal(C.dispatch(q, text("x")), "downloads.dequeue");
+  assert.deepEqual(["T", "B", "C", "s"].map((t) => C.dispatch(q, text(t))), ["downloads.mangaTop", "downloads.mangaBottom", "downloads.dequeueManga", "downloads.startNow"]);
   assert.equal(C.dispatch(q, C.keyEvent(C.KEY.Space, " ", 0)), "downloads.toggle");
   assert.equal(C.dispatch(q, key(C.KEY.Escape)), "downloads.close");
   assert.equal(C.dispatch(q, text("D")), "downloads.close");
@@ -640,7 +669,8 @@ test("M on a manga migrates it; M on the sources screen or the palette migrates 
   assert.equal(C.dispatch(screen("manga"), text("m")), null);
   assert.equal(C.dispatch(screen("sources"), text("M")), "migrate.batch");
   assert.ok(C.paletteRows("migrate").some((c) => c.id === "migrate.batch"));
-  assert.equal(C.dispatch(screen("library"), text("M")), null);
+  assert.equal(C.dispatch(screen("library"), text("M")), "library.migrate");
+  assert.equal(C.dispatch(screen("library"), text("V")), "library.rangeSelect");
 });
 
 test("every migration step takes Esc as back, never quit, even while it runs", () => {
@@ -765,4 +795,78 @@ test("on a manga, e sets the cover, E resets it, S saves it and C copies it (#43
   const field = { palette: false, view: "manga", editing: "manga" };
   assert.equal(C.dispatch(field, key(C.KEY.Return)), "manga.commit", "Enter sets the typed path");
   assert.equal(C.dispatch(field, text("e")), null, "letters type into the path");
+});
+
+test("on a manga, s moves onto the Related row, where h/l move, Enter opens and Esc goes back", () => {
+  const manga = screen("manga");
+  const related = screen("manga-related");
+  assert.equal(C.dispatch(manga, text("s")), "manga.related");
+  assert.equal(C.dispatch(related, text("h")), "manga.relatedLeft");
+  assert.equal(C.dispatch(related, key(C.KEY.Left)), "manga.relatedLeft");
+  assert.equal(C.dispatch(related, text("l")), "manga.relatedRight");
+  assert.equal(C.dispatch(related, key(C.KEY.Right)), "manga.relatedRight");
+  assert.equal(C.dispatch(related, key(C.KEY.Return)), "manga.relatedOpen");
+  assert.equal(C.dispatch(related, key(C.KEY.Escape)), "manga.relatedClose");
+  assert.equal(C.dispatch(related, text("s")), "manga.relatedClose");
+  assert.equal(C.dispatch(related, text("j")), null, "the chapters wait");
+});
+
+test("x shifts the reader's two-page pairs", () => {
+  assert.equal(C.dispatch({ view: "reader" }, C.keyEvent(0x58, "x", 0)), "reader.shiftPairs");
+});
+
+test("p pauses the reader's auto-scroll while held", () => {
+  assert.equal(C.dispatch({ view: "reader" }, C.keyEvent(0x50, "p", 0)), "reader.pause");
+});
+
+test("Ctrl+Right moves from the Library's grid to the pane, Ctrl+Left back; plain arrows still move", () => {
+  const library = { view: "library" };
+  assert.equal(C.dispatch(library, key(C.KEY.Right, CTRL)), "library.paneFocus");
+  assert.equal(C.dispatch(library, key(C.KEY.Right)), "library.right");
+  assert.equal(C.dispatch(library, key(C.KEY.Left)), "library.left");
+  assert.equal(C.dispatch(library, key(C.KEY.Left, CTRL)), "library.left", "Ctrl+Left has no pane row on the grid, so it keeps its old meaning");
+  assert.equal(C.dispatch({ view: "manga" }, key(C.KEY.Left, CTRL)), "manga.paneBack");
+  assert.equal(C.dispatch({ view: "manga" }, key(C.KEY.Right, CTRL)), null);
+  assert.equal(C.dispatch({ view: "manga-related" }, key(C.KEY.Right, CTRL)), "manga.relatedRight", "the Related row keeps the arrows");
+  assert.equal(C.dispatch({ view: "reader" }, key(C.KEY.Right, CTRL)), "reader.right", "no pane in the reader");
+});
+
+test("i toggles the pane and p its drawer on Library, Updates and History; elsewhere they keep their meaning", () => {
+  assert.equal(C.dispatch({ view: "library" }, text("i")), "library.paneToggle");
+  assert.equal(C.dispatch({ view: "library" }, text("p")), "library.paneDrawer");
+  assert.equal(C.dispatch({ view: "updates" }, text("i")), "updates.paneToggle");
+  assert.equal(C.dispatch({ view: "updates" }, text("p")), "updates.paneDrawer");
+  assert.equal(C.dispatch({ view: "history" }, text("i")), "history.paneToggle");
+  assert.equal(C.dispatch({ view: "history" }, text("p")), "history.paneDrawer");
+  assert.equal(C.dispatch({ view: "library" }, C.keyEvent(0x49, "i", CTRL)), null, "Ctrl-i is not i");
+  assert.equal(C.dispatch({ view: "manga" }, text("i")), "manga.interval", "on a manga i is still the interval");
+  assert.equal(C.dispatch({ view: "manga" }, text("p")), null);
+  assert.equal(C.dispatch({ view: "library-options" }, text("i")), null);
+  assert.equal(C.dispatch({ view: "source" }, text("p")), "source.popular");
+  assert.equal(C.dispatch({ view: "reader" }, text("p")), "reader.pause");
+  assert.equal(C.dispatch({ view: "categories" }, text("p")), "categories.keepDownloads");
+});
+
+test("the pane's keys rebind from keys.json, and a Ctrl+ key that names no arrow is refused", () => {
+  try {
+    assert.deepEqual(C.bind(JSON.stringify({ "library.paneFocus": "Ctrl+Down", "library.paneToggle": ["i", "I"] })), ["library.paneToggle: I is taken by library.invert"]);
+    assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Down, CTRL)), "library.paneFocus");
+    assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Right, CTRL)), "library.right");
+    assert.deepEqual(C.bind(JSON.stringify({ "manga.paneBack": "Ctrl+Left" })), []);
+    assert.deepEqual(C.bind(JSON.stringify({ "library.paneFocus": "Ctrl+x" })), ['library.paneFocus: not a key: "Ctrl+x"']);
+    assert.deepEqual(C.bind(JSON.stringify({ "library.paneFocus": "Alt+Right" })), ['library.paneFocus: not a key: "Alt+Right"']);
+    assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Right, CTRL)), "library.paneFocus", "a refused binding leaves the default");
+  } finally {
+    C.bind("");
+  }
+});
+
+test("the Menu key and Shift+F10 open the context menu where a cursor is; the menu's own keys shadow the global ones", () => {
+  const SHIFT = 0x02000000;
+  assert.equal(C.dispatch({ view: "library" }, key(C.KEY.F10, SHIFT)), "library.menu");
+  assert.equal(C.dispatch({ view: "manga" }, key(C.KEY.Menu)), "manga.menu");
+  assert.equal(C.dispatch({ view: "menu" }, key(C.KEY.Escape)), "menu.close", "Esc closes the menu, it does not quit");
+  assert.equal(C.dispatch({ view: "library" }, text("x")), "library.remove", "the Library's keys are unchanged");
+  assert.equal(C.dispatch({ view: "library" }, key(C.KEY.Escape)), "library.clearSearch");
+  assert.equal(C.dispatch({ view: "manga" }, text("i")), "manga.interval");
 });

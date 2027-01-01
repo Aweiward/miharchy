@@ -209,6 +209,68 @@ function filterChanges(widgets) {
   return changedCount(widgets) ? coreStates(widgets) : []
 }
 
+// A saved search keeps the changed filters by name, not position: the
+// source's list may have moved since. Each is { path: [group names...,
+// the filter's name], kind, value }; a value is what the widget holds
+// (see the top). Headers and separators carry no value.
+function savedFilters(widgets) {
+  var out = []
+  function walk(list, path) {
+    list.forEach(function(w) {
+      if (w.kind === "group") walk(w.children, path.concat([w.label]))
+      else if (w.kind !== "header" && w.kind !== "separator" && changed(w)) {
+        var saved = { path: path.concat([w.label]), kind: w.kind, value: JSON.parse(JSON.stringify(w.value)) }
+        // A select keeps the chosen label too: the source may reorder its options.
+        if (w.kind === "choice" && w.options[w.value] !== undefined) saved.label = w.options[w.value]
+        out.push(saved)
+      }
+    })
+  }
+  walk(widgets, [])
+  return out
+}
+
+function locate(widgets, path, kind) {
+  for (var i = 0; i < widgets.length; i++) {
+    var w = widgets[i]
+    if (w.label !== path[0]) continue
+    if (path.length === 1 && w.kind === kind) return [i]
+    if (path.length > 1 && w.kind === "group") {
+      var below = locate(w.children, path.slice(1), kind)
+      if (below) return [i].concat(below)
+    }
+  }
+  return null
+}
+
+// Whether a saved value still fits the widget: the source may have fewer
+// options now.
+function fits(w, v) {
+  switch (w.kind) {
+    case "bool": return typeof v === "boolean"
+    case "tristate": return TRISTATES.indexOf(v) !== -1
+    case "choice": return Number.isInteger(v) && v >= -1 && v < w.options.length
+    case "sort": return v === null || (!!v && Number.isInteger(v.index) && v.index >= 0 && v.index < w.options.length && typeof v.ascending === "boolean")
+    case "text": return typeof v === "string"
+  }
+  return false
+}
+
+// The source's fresh filter widgets with the saved values put back, and
+// how many saved filters the source no longer has (or no longer fits).
+function restoreFilters(widgets, saved) {
+  var next = reset(widgets)
+  var missing = 0
+  saved.forEach(function(s) {
+    var path = s && Array.isArray(s.path) && s.path.length ? locate(next, s.path, s.kind) : null
+    var value = s && s.value
+    if (path && s.kind === "choice" && typeof s.label === "string") value = at(next, path).options.indexOf(s.label)
+    if (path && (s.kind === "choice" && typeof s.label === "string" ? value !== -1 : true) && fits(at(next, path), value)) next = update(next, path, value)
+    else missing++
+  })
+  return { widgets: next, missing: missing }
+}
+
 // panel.kind: "filters" | "preferences". state: "loading" | "ok" | a
 // failed connection state. error: why the last save failed. open: the
 // keys of open groups and lists. saved: a preference saved since the panel
@@ -267,6 +329,8 @@ if (typeof module !== "undefined") {
     reset: reset,
     changedCount: changedCount,
     filterChanges: filterChanges,
+    savedFilters: savedFilters,
+    restoreFilters: restoreFilters,
     panel: panel,
     loadPayload: loadPayload,
     savePayload: savePayload,

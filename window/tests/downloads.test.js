@@ -204,3 +204,63 @@ test("a local manga offers no download or delete", () => {
   assert.equal(D.offered({ sourceId: "2499283573021220255" }), true);
   assert.equal(D.offered(null), true);
 });
+
+// Chapters as [id, manga, source, number], in core's queue order.
+const across = (state, list) => polled(D.initial(), status(state, list.map(([id, manga, source, number]) => {
+  const i = item(id, "QUEUED", 0, manga);
+  i.manga.source = source && { id: source, name: "Source " + source };
+  i.chapter.chapterNumber = number || 0;
+  return i;
+})));
+const order = (q) => q.items.map((i) => i.chapterId);
+// Manga 7 and 8 are source a's, mixed; 9 is b's.
+const mixed = () => across("STOPPED", [[1, 8, "a", 5], [2, 9, "b", 9], [3, 7, "a", 3], [4, 8, "a", 4], [5, 9, "b", 2], [6, 7, "a", 1]]);
+
+test("the queue groups its rows by source, a heading with the count over each group's first row", () => {
+  const q = across("STARTED", [[1, 8, "a"], [2, 9, "b"], [3, 7, "a"], [4, 6, null], [5, 9, "b"]]);
+  assert.deepEqual(order(q), [1, 3, 2, 5, 4]);
+  assert.deepEqual(q.items.map((_, i) => D.heading(q.items, i)), ["Source a (2)", "", "Source b (2)", "", "Source not installed (1)"]);
+  assert.equal(D.heading([], 0), "");
+});
+
+test("a move and a sort stay inside the source's group", () => {
+  const q = mixed();
+  assert.deepEqual(order(q), [1, 3, 4, 6, 2, 5]);
+  assert.deepEqual(D.moved(q, 3, 6), [1, 3, 4, 6, 2, 5], "the last of its group does not go down");
+  assert.deepEqual(D.moved(q, 4, 3), [1, 3, 4, 6, 2, 5], "the first of its group does not go up");
+  assert.deepEqual(D.moved(q, 5, 0), [1, 3, 4, 6, 5, 2]);
+  assert.deepEqual(D.moved(q, 0, 6), [3, 4, 6, 1, 2, 5]);
+  assert.deepEqual(D.sorted(q, "chapterNumber"), [6, 3, 4, 1, 5, 2]);
+});
+
+test("T and B put a manga's scattered downloads together at the top or bottom of its source's group", () => {
+  const q = mixed();
+  assert.deepEqual(D.orderPayload(q, D.movedManga(q, 3, true)), { route: "download.reorder", body: { order: [3, 6, 1, 4, 2, 5] } });
+  assert.deepEqual(D.movedManga(q, 1, false), [1, 4, 3, 6, 2, 5]);
+  assert.equal(D.orderPayload(q, D.movedManga(q, 4, true)), null, "a group of one manga does not change");
+});
+
+test("C takes every download of the manga out of the queue, and no other", () => {
+  const q = mixed();
+  assert.deepEqual(D.dequeueMangaPayload(q, 3), { route: "download.dequeue", body: { ids: [3, 6] } });
+  assert.deepEqual(D.dequeueMangaPayload(q, 5).body.ids, [2, 5]);
+});
+
+test("start now on a paused queue sends the one chapter, and core's reply runs the queue with it first", () => {
+  const q = mixed();
+  assert.equal(q.running, false);
+  assert.deepEqual(D.startNowPayload(q.items[5].chapterId), { route: "download.startNow", body: { chapterId: 5 } });
+  const next = across("STARTED", [[5, 9, "b"], [1, 8, "a"], [2, 9, "b"], [3, 7, "a"]]);
+  assert.equal(next.running, true);
+  assert.deepEqual(order(next), [5, 2, 1, 3]);
+});
+
+// The view itself needs a real Qt Quick window, as in settings-login.test.js.
+const runner = "/usr/lib/qt6/bin/qmltestrunner";
+
+test("n and u sort from the summary line, and the hint wraps in a narrow window", { skip: !require("node:fs").existsSync(runner) && "no qmltestrunner" }, () => {
+  const r = require("node:child_process").spawnSync(runner, ["-import", "qml-stubs", "-input", "tst_downloads.qml"], {
+    cwd: __dirname, env: Object.assign({}, process.env, { QT_QPA_PLATFORM: "offscreen" }), encoding: "utf8", timeout: 60000
+  });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+});

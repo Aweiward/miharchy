@@ -32,9 +32,9 @@ test("a move goes one place up or down, as a 1-based position after Default; non
 test("rows count the library manga in each category", () => {
   const manga = [{ id: 1, categories: [4, 2] }, { id: 3, categories: [4] }, { id: 5, categories: [] }];
   assert.deepEqual(K.rows(cats, manga), [
-    { id: 4, name: "Action", download: "UNSET", update: "UNSET", keep: false, count: 2 },
-    { id: 2, name: "Romance", download: "UNSET", update: "UNSET", keep: false, count: 1 },
-    { id: 7, name: "Later", download: "UNSET", update: "UNSET", keep: false, count: 0 }
+    { id: 4, name: "Action", download: "UNSET", update: "UNSET", keep: false, hidden: false, count: 2 },
+    { id: 2, name: "Romance", download: "UNSET", update: "UNSET", keep: false, hidden: false, count: 1 },
+    { id: 7, name: "Later", download: "UNSET", update: "UNSET", keep: false, hidden: false, count: 0 }
   ]);
 });
 

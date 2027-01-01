@@ -21,12 +21,12 @@ const shelf = [
 test("the defaults sort by title ascending with every filter off", () => {
   assert.deepEqual(P.defaults(L.PREFS), {
     librarySort: "title", librarySortDirection: "asc", libraryDisplay: "grid",
-    libraryGridStyle: "comfortable", libraryCoverSize: "medium",
+    libraryGridStyle: "comfortable", libraryCoverSize: "medium", libraryColumns: "0", libraryCategory: "-1",
     libraryFilterDownloaded: "off", libraryFilterUnread: "off", libraryFilterStarted: "off",
     libraryFilterBookmarked: "off", libraryFilterCompleted: "off", libraryFilterTracked: "off",
-    libraryBadgeDownloads: "off", libraryBadgeLanguage: "off", libraryTabCounts: "off",
+    libraryBadgeUnread: "on", libraryBadgeDownloads: "off", libraryBadgeLocal: "on", libraryBadgeLanguage: "off", libraryTabs: "on", libraryTabCounts: "off",
     libraryPerCategorySort: "off", libraryAllSort: "", libraryAllSortDirection: "",
-    libraryRandomSeed: "0", libraryFilterTrackers: "{}"
+    libraryRandomSeed: "0", libraryFilterTrackers: "{}", libraryHiddenCategories: "[]", libraryGroup: "categories"
   });
   assert.deepEqual(ids(L.apply(shelf, prefs(), "")), [2, 1, 3, 4], "title ignores case");
 });
@@ -86,8 +86,8 @@ test("the panel lists the filters, then the sorts, then the display modes, with 
   assert.deepEqual(rows.map((r) => r.label), ["Downloaded", "Unread", "Started", "Bookmarked", "Completed", "Tracked",
     "Title", "Total chapters", "Last read", "Last update", "Unread count", "Latest chapter", "Chapter fetch date", "Date added",
     "Tracker mean score", "Random", "Cover grid", "List",
-    "Comfortable", "Compact", "Cover only", "Small", "Medium", "Large",
-    "Downloaded chapters", "Language", "Number of items", "Sort per category"]);
+    "Comfortable", "Compact", "Cover only", "Small", "Medium", "Large", "‹ Auto ›",
+    "Unread chapters", "Downloaded chapters", "Local source", "Language", "Category tabs", "Number of items", "Sort per category"]);
   assert.deepEqual(rows.filter((r) => r.kind === "display").map((r) => r.state), ["picked", "unpicked"]);
   assert.deepEqual(rows.filter((r) => r.kind === "filter").map((r) => r.state), ["off", "exclude", "off", "off", "off", "off"]);
   assert.deepEqual(rows.filter((r) => r.kind === "sort").map((r) => r.state), ["", "", "", "", "", "", "", "desc", "", ""]);
@@ -267,6 +267,25 @@ test("the header names the search, the active filters and a sort other than the 
   assert.equal(L.summary(prefs({ librarySortDirection: "desc" }), ""), "title ↓");
 });
 
+test("the toolbar counts the filters that are on, trackers included, and names the sort", () => {
+  assert.equal(L.filterCount(prefs()), 0);
+  assert.equal(L.filterCount(prefs({ libraryFilterUnread: "include", libraryFilterDownloaded: "exclude" })), 2, "an exclude counts");
+  const p = prefs({ loggedInTrackers: [{ id: 1, name: "MyAnimeList" }, { id: 2, name: "AniList" }], libraryFilterTrackers: JSON.stringify({ 1: "include", 7: "include" }), libraryFilterStarted: "include" });
+  assert.equal(L.filterCount(p), 2, "a logged-out tracker's state does not count");
+  assert.equal(L.sortLabel(prefs()), "Title ↑");
+  assert.equal(L.sortLabel(prefs({ librarySort: "unread", librarySortDirection: "desc" })), "Unread count ↓");
+  assert.equal(L.sortLabel(prefs({ librarySort: "nonsense" })), "Title ↑", "an unknown sort reads as the default");
+});
+
+test("a toolbar click puts the panel cursor on the first filter or the first sort row", () => {
+  assert.equal(L.firstRow(prefs(), "filter"), 0);
+  const sorts = L.rows(prefs()).findIndex((r) => r.kind === "sort");
+  assert.equal(L.firstRow(prefs(), "sort"), sorts);
+  const withTrackers = prefs({ loggedInTrackers: [{ id: 1, name: "MyAnimeList" }] });
+  assert.equal(L.firstRow(withTrackers, "sort"), sorts + 1, "the tracker rows come before the sorts");
+  assert.equal(L.firstRow(prefs(), "nothing"), 0);
+});
+
 // The Library view's state: Library.reduce, Library.scope, Library.hint.
 const state = (extra) => ({ ...L.initial(), ...extra });
 const cat = (id, name, list) => ({ id, name, manga: list });
@@ -341,7 +360,7 @@ test("the scope: the categories screen, then a remove armed, the categories pane
 
 test("the hint follows the screen, the panels, the note, an arm, the error and the selection", () => {
   const ctx = (extra) => ({ categoriesHint: "CAT", targets: 2, prefs: prefs(), tabs: true, ...extra });
-  const tail = "u update   c categories   D queue   s sync   ";
+  const tail = "u update   c categories   e feed   D queue   s sync   ";
   const cases = [
     [state({ screen: "categories", pickIds: [1] }), ctx(), "CAT"],
     [state({ pickIds: [1], options: true }), ctx(), "j k move   enter in or out   esc close   "],
@@ -350,12 +369,21 @@ test("the hint follows the screen, the panels, the note, an arm, the error and t
     [state({ armed: "remove" }), ctx(), "x again to remove 2 manga from the library   d also delete the downloads   esc keep   "],
     [state({ armed: "remove" }), ctx({ targets: 1 }), "x again to remove the manga from the library   d also delete the downloads   esc keep   "],
     [state({ armed: "delete" }), ctx(), "X again to delete the downloads of 2 manga, any other key keeps them   "],
-    [state({ error: "Server down", selected: [1, 2] }), ctx(), "Server down   2 selected   v select   A all   I invert   R read   U unread   d download   X delete downloads   C categories   x remove   esc clear   "],
-    [state({ error: "Server down" }), ctx(), "Server down   enter open   space read   v select   x remove   / search   F sort & filter   L list   tab category   " + tail],
-    [state(), ctx(), "enter open   space read   v select   x remove   / search   F sort & filter   L list   tab category   " + tail],
-    [state({ query: "b" }), ctx({ tabs: false, prefs: prefs({ libraryDisplay: "list" }) }), "enter open   space read   v select   x remove   esc clear search   F sort & filter   L grid   " + tail],
+    [state({ error: "Server down", selected: [1, 2] }), ctx(), "Server down   2 selected   v select   V range   A all   I invert   R read   U unread   d download   X delete downloads   C categories   M migrate   x remove   esc clear   "],
+    [state({ error: "Server down" }), ctx(), "Server down   enter open   space read   v select   V range   M migrate   x remove   / search   F sort & filter   L list   tab category   g group   " + tail],
+    [state(), ctx(), "enter open   space read   v select   V range   M migrate   x remove   / search   F sort & filter   L list   tab category   g group   " + tail],
+    [state({ query: "b" }), ctx({ tabs: false, prefs: prefs({ libraryDisplay: "list" }) }), "enter open   space read   v select   V range   M migrate   x remove   esc clear search   F sort & filter   L grid   g group   " + tail],
   ];
   for (const [s, c, hint] of cases) assert.equal(L.hint(s, c), hint);
+});
+
+test("the hint names the key that shows the pane: i docked, p as a drawer, none without one", () => {
+  const ctx = (pane) => ({ categoriesHint: "", targets: 1, prefs: prefs(), tabs: false, pane });
+  assert.ok(L.hint(state(), ctx("docked")).endsWith("D queue   s sync   i pane   "));
+  assert.ok(L.hint(state(), ctx("drawer")).endsWith("D queue   s sync   p pane   "));
+  assert.ok(L.hint(state(), ctx("none")).endsWith("D queue   s sync   "));
+  assert.ok(L.hint(state(), ctx(undefined)).endsWith("D queue   s sync   "));
+  assert.ok(!L.hint(state({ selected: [1] }), ctx("docked")).includes("pane"), "a selection's hint stays as it was");
 });
 
 test("x and X arm once when there is something to act on; the same key again disarms", () => {
@@ -620,4 +648,21 @@ test("choosing a tracker row keeps a logged-out tracker's stored state", () => {
   const p = logged({ libraryFilterTrackers: JSON.stringify({ 3: "exclude", 9: "sideways" }) });
   const mal = L.rows(p).find((r) => r.kind === "tracker" && r.id === 1);
   assert.deepEqual(JSON.parse(L.choose(p, mal).value), { 1: "include", 3: "exclude" }, "Kitsu's exclude stays; a bad state goes");
+});
+
+test("a sort leaves nothing on a manga that a row comparison can see", () => {
+  // Model.listChanges compares rows with JSON.stringify: a cached value in it would rewrite unchanged rows.
+  const list = [manga(1, "Berserk"), manga(2, "ajin")];
+  const before = JSON.stringify(list);
+  L.sorted(list, { librarySort: "title", librarySortDirection: "asc" });
+  assert.equal(JSON.stringify(list), before);
+});
+
+test("the Up next cursor leaves the row for a cover or another category, and the hint names its keys", () => {
+  const on = L.reduce(L.initial(), { type: "upNext", index: 2 });
+  assert.equal(on.upNext, 2);
+  assert.equal(L.reduce(on, { type: "point", index: 1 }).upNext, -1);
+  assert.equal(L.reduce(on, { type: "tab", id: 7 }).upNext, -1);
+  assert.equal(L.reduce(on, { type: "switch", by: 1, switcher: [{ id: -1 }, { id: 7 }] }).upNext, -1);
+  assert.equal(L.hint(on, { upNext: true, pane: "docked" }), "h l move   enter open   space resume   j covers   i pane   ");
 });

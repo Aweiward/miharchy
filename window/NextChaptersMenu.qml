@@ -1,6 +1,9 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import "Session.js" as Session
 import "Chapters.js" as Chapters
+import "Commands.js" as Commands
 import "Downloads.js" as Downloads
 import "NextChapters.js" as NextChapters
 import "UpNext.js" as UpNext
@@ -21,6 +24,8 @@ Item {
   property var set: null
   property int cursor: 0
   property bool counting: false
+  // The scope a key runs in now, which the tracker question can hold.
+  property string scope: "next-chapters"
   property string note: ""
   // NextChapters.start()'s run, the last one; null before the first.
   property var lastRun: null
@@ -35,6 +40,8 @@ Item {
   // The run queued chapters; the window shows the queue.
   signal queued()
   signal key(var event)
+  // A click whose command has no key in scope (runFromPointer).
+  signal command(string id)
   signal editEnded()
 
   visible: open
@@ -44,6 +51,12 @@ Item {
     config: view.config
     table: NextChapters.MENU_PREFS
     onConfigChanged: load()
+  }
+
+  onCountingChanged: {
+    if (!counting) return
+    countField.text = ""
+    countField.forceActiveFocus()
   }
 
   function openFor(s) {
@@ -130,7 +143,7 @@ Item {
         else start(row, row.count)
         break
       case "nextChapters.commit":
-        var n = Chapters.count(menu.countText)
+        var n = Chapters.count(countField.text)
         if (!n) {
           note = "Type a whole number above 0"
           break
@@ -147,19 +160,98 @@ Item {
   // Under the menu: a click outside it reaches nothing behind.
   MouseArea {
     anchors.fill: parent
+    hoverEnabled: true
   }
 
-  DownloadMenu {
+  Panel {
     id: menu
     anchors.top: parent.top
     anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
+    anchors.margins: view.theme.px(24)
+    width: view.theme.px(360)
     theme: view.theme
     title: view.set ? "Download for " + view.set.label + (view.set.label === view.set.manga.length + " manga" ? "" : " (" + view.set.manga.length + " manga)") : ""
-    cursor: view.cursor
-    counting: view.counting
-    note: view.note
-    onMoved: function(index) { view.cursor = index }
+    closeCommand: "nextChapters.close"
+    scope: view.scope
+    tipLayer: view.parent
+    // Its key would only leave the number field.
+    onClosed: view.endEdit()
     onKey: function(event) { view.key(event) }
+    onRun: function(id) { view.command(id) }
+
+    Column {
+      x: -view.theme.px(8)
+      width: parent.width + view.theme.px(16)
+
+      Repeater {
+        model: Chapters.DOWNLOADS
+
+        OptionRow {
+          required property var modelData
+          required property int index
+          width: parent.width
+          theme: view.theme
+          text: modelData.label
+          current: index === view.cursor
+          disabled: view.counting
+          command: "nextChapters.choose"
+          scope: view.scope
+          onClicked: view.cursor = index
+          onKey: function(event) { view.key(event) }
+          onRun: function(id) { view.command(id) }
+        }
+      }
+
+      Row {
+        x: view.theme.px(8)
+        visible: view.counting
+        topPadding: view.theme.px(8)
+        spacing: view.theme.px(8)
+
+        Field {
+          theme: view.theme
+          width: view.theme.px(130)
+          input: countField
+          placeholder: "How many"
+
+          TextInput {
+            id: countField
+            anchors.fill: parent
+            verticalAlignment: TextInput.AlignVCenter
+            color: view.theme.textPrimary
+            selectionColor: view.theme.accentWash
+            selectedTextColor: view.theme.textPrimary
+            font.family: view.theme.fontFamily
+            font.pixelSize: view.theme.px(13)
+            Keys.onPressed: function(event) { view.key(event) }
+          }
+        }
+
+        Button {
+          theme: view.theme
+          text: "Download"
+          onClicked: view.key(Commands.enter())
+        }
+
+        Button {
+          theme: view.theme
+          text: "Cancel"
+          onClicked: view.key(Commands.escape())
+        }
+      }
+
+      Text {
+        textFormat: Text.PlainText
+        x: view.theme.px(8)
+        width: parent.width - view.theme.px(16)
+        visible: text !== ""
+        topPadding: view.theme.px(10)
+        wrapMode: Text.Wrap
+        text: view.note
+        color: view.theme.accentText
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.px(12)
+      }
+    }
   }
 }

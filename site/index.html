@@ -3,541 +3,623 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Miharchy</title>
-<meta name="description" content="A keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone.">
+<title>Miharchy — Mihon for Desktop</title>
+<meta name="description" content="Mihon for Desktop. Read with your Keiyoushi extensions, sync your library with Mihon on your phone, and use the mouse or the keyboard. No cloud, no account. Currently built and packaged for Omarchy (Arch + Hyprland).">
 <meta name="theme-color" content="#111216">
-<meta property="og:title" content="Miharchy">
-<meta property="og:description" content="A keyboard-first manga reader for Omarchy that syncs with Mihon.">
+<meta property="og:title" content="Miharchy — Mihon for Desktop">
+<meta property="og:description" content="Mihon for Desktop. Read with your Keiyoushi extensions, sync your library with Mihon on your phone, and use the mouse or the keyboard. No cloud, no account.">
 <meta property="og:image" content="https://aweiward.github.io/miharchy/banner.png">
 <link rel="icon" href="miharchy.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700;800&family=Noto+Sans+JP:wght@900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root {
-  --bg: #111216;
-  --bg-dark: #16171b;
-  --bg-darker: #0c0d10;
-  --panel: #1e1f25;
-  --line: #2e3038;
-  --fg: #F4F4F6;
-  --fg-dim: #A9ABB4;
-  --red: #E53935;
-  --red-hi: #FF6B66;
+  --canvas: #111216;
+  --rail: #0c0d11;
+  --surface: #171920;
+  --elevated: #20232c;
+  --active-fill: #292d38;
+  --border-subtle: rgba(244, 244, 246, 0.08);
+  --border-strong: rgba(244, 244, 246, 0.18);
+  --text-primary: #f4f4f6;
+  --text-secondary: #a4a8b6;
+  --text-muted: #868b9e;
+  --accent: #e53935;
+  --accent-fill: #d32f2f;
+  --accent-fill-hover: #da3532;
+  --accent-wash: rgba(229, 57, 53, 0.16);
+  --accent-text: #ff6b66;
+  --download: #2fb380;
+  --bookmark: #f0b44c;
+  --sans: "Inter", system-ui, -apple-system, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
-  --jp: "Noto Sans JP", "Noto Sans CJK JP", sans-serif;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
-html { background: var(--bg); }
+html { background: var(--canvas); scroll-behavior: smooth; }
 body {
-  position: relative;
   margin: 0;
-  background: var(--bg);
-  color: var(--fg);
-  font: 16px/1.6 var(--mono);
+  background: var(--canvas);
+  color: var(--text-primary);
+  font: 400 16px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
 img { max-width: 100%; height: auto; display: block; }
-a { color: var(--red-hi); text-underline-offset: 3px; }
-a:hover { color: var(--fg); }
-:focus-visible { outline: 2px solid var(--fg); outline-offset: 3px; }
-.skip { position: absolute; left: -999px; top: 8px; background: var(--fg); color: var(--bg); padding: 6px 10px; z-index: 10; }
+a { color: var(--accent-text); text-underline-offset: 3px; }
+a:hover { color: var(--text-primary); }
+:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 3px; }
+.skip {
+  position: absolute;
+  left: -999px;
+  top: 12px;
+  background: var(--accent-fill);
+  color: #fff;
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-weight: 600;
+  z-index: 20;
+}
 .skip:focus { left: 16px; }
 
-/* CRT: scanlines over everything, drifting slowly; a soft vignette. */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 50;
-  background:
-    repeating-linear-gradient(to bottom, rgba(0,0,0,.18) 0 1px, transparent 1px 3px),
-    radial-gradient(ellipse at center, transparent 60%, rgba(0,0,0,.35) 100%);
-  animation: drift 14s linear infinite;
-}
-@keyframes drift { to { background-position: 0 30px, 0 0; } }
-
-/* 漫画, huge, behind the page. */
-.kanji-bg { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
-.kanji-bg span {
-  position: absolute;
-  right: -2vw;
-  top: 520px;
-  font: 900 34vw/1 var(--jp);
-  color: var(--fg);
-  opacity: .035;
-  writing-mode: vertical-rl;
-  user-select: none;
-}
-
-.wrap { position: relative; z-index: 1; max-width: 1200px; margin: 0 auto; padding: 0 16px; }
-section { padding: 72px 0; border-top: 1px solid var(--line); }
-.label {
-  display: inline-block;
-  font-size: 12px;
-  letter-spacing: .2em;
+.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+section { padding: 72px 0; border-top: 1px solid var(--border-subtle); }
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font: 600 12px/1 var(--sans);
+  letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--bg);
-  background: var(--red);
-  padding: 2px 10px;
+  color: var(--accent-text);
+  background: var(--accent-wash);
+  border: 1px solid rgba(229, 57, 53, 0.28);
+  border-radius: 999px;
+  padding: 6px 12px;
   margin: 0 0 16px;
 }
-h2 { font-size: clamp(26px, 4vw, 40px); line-height: 1.15; margin: 0 0 12px; }
-h3 { font-size: 18px; margin: 0 0 6px; }
-.lede { color: var(--fg-dim); max-width: 64ch; margin: 0 0 32px; }
+h2 {
+  font-size: clamp(26px, 3.6vw, 38px);
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.15;
+  margin: 0 0 12px;
+}
+h3 { font-size: 16px; font-weight: 600; margin: 0 0 6px; letter-spacing: -.01em; }
+.lede { color: var(--text-secondary); max-width: 66ch; margin: 0 0 32px; font-size: 16px; }
 kbd {
-  font: 700 13px var(--mono);
-  color: var(--bg);
-  background: var(--fg-dim);
+  font: 600 12px/1.2 var(--mono);
+  color: var(--text-primary);
+  background: var(--elevated);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+code {
+  font: 400 14px/1.5 var(--mono);
+  color: var(--text-primary);
+  background: var(--elevated);
   padding: 1px 6px;
-  border-bottom: 2px solid var(--line);
+  border-radius: 5px;
 }
-code { font-family: var(--mono); color: var(--fg); }
+pre code, .install code { background: none; padding: 0; border-radius: 0; }
 
-/* Hero: a VHS box. The spine on the left, the mark on the cover. */
-.hero { padding: 40px 0 72px; border: 0; }
-.box {
+/* Hero */
+.hero { padding: 48px 0 64px; border: 0; }
+.hero-card {
   position: relative;
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  background: var(--bg);
-  border: 1px solid var(--line);
-  overflow: hidden;
-  animation: tracking .9s steps(1, end) 1;
-}
-.spine {
-  background: var(--red);
-  color: var(--bg);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  writing-mode: vertical-rl;
-  padding: 18px 0;
-  font-weight: 800;
-  letter-spacing: .3em;
-  font-size: 15px;
-}
-.spine span:last-child { font: 900 20px var(--jp); letter-spacing: .1em; }
-.cover {
-  position: relative;
-  padding: 48px clamp(20px, 5vw, 64px) 44px;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
-  gap: 24px clamp(24px, 5vw, 56px);
+  gap: 28px clamp(24px, 4.5vw, 52px);
   align-items: center;
-  isolation: isolate;
+  padding: clamp(32px, 5vw, 56px);
+  background:
+    radial-gradient(640px 320px at 96% 4%, rgba(229, 57, 53, 0.14), transparent 65%),
+    linear-gradient(180deg, var(--surface) 0%, #14161c 100%);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  overflow: hidden;
 }
-/* Halftone dots, fading from the top right corner. */
-.cover::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background-image: radial-gradient(var(--red) 1.6px, transparent 1.8px);
-  background-size: 11px 11px;
-  -webkit-mask-image: radial-gradient(circle at 100% 0%, #000 0, transparent 55%);
-  mask-image: radial-gradient(circle at 100% 0%, #000 0, transparent 55%);
-  opacity: .5;
-}
-.burst {
-  position: relative;
-  width: clamp(150px, 22vw, 230px);
+.mark-wrap {
+  width: clamp(112px, 16vw, 176px);
   aspect-ratio: 1;
   display: grid;
   place-items: center;
+  background: var(--rail);
+  border: 1px solid var(--border-subtle);
+  border-radius: 24px;
+  padding: clamp(18px, 2.8vw, 30px);
 }
-.burst svg { width: 100%; height: 100%; }
-.burst .slash { fill: var(--red); }
-.burst .m { fill: var(--fg); }
+.mark-wrap svg { width: 100%; height: 100%; }
+.mark-wrap .slash { fill: var(--accent); }
+.mark-wrap .m { fill: var(--text-primary); }
 .title h1 {
-  font-size: clamp(44px, 8vw, 92px);
-  line-height: .95;
+  font-size: clamp(40px, 6.5vw, 68px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: -.035em;
   margin: 0;
-  letter-spacing: -.02em;
-  color: var(--fg);
-  text-shadow: none;
+  color: var(--text-primary);
 }
-.title .kata {
-  font: 900 clamp(22px, 3.6vw, 40px)/1 var(--jp);
-  color: var(--red);
-  margin: 0 0 12px;
-  letter-spacing: .08em;
+.pitch {
+  font-size: clamp(16px, 1.9vw, 19px);
+  line-height: 1.55;
+  color: var(--text-secondary);
+  margin: 14px 0 0;
+  max-width: 54ch;
 }
-.pitch { font-size: clamp(16px, 2vw, 20px); color: var(--fg); margin: 18px 0 0; max-width: 46ch; }
+.pitch strong { color: var(--text-primary); font-weight: 600; }
 .install {
   grid-column: 1 / -1;
   display: flex;
   align-items: stretch;
-  border: 1px solid var(--line);
-  background: var(--bg-darker);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--rail);
+  overflow: hidden;
   max-width: 100%;
 }
 .install code {
   flex: 1;
-  padding: 14px 16px;
+  padding: 13px 16px;
   overflow-x: auto;
   white-space: nowrap;
+  font: 400 14px/1.5 var(--mono);
+  color: var(--text-primary);
+}
+.install code::before { content: "$ "; color: var(--accent-text); }
+.copy {
+  font: 600 13px/1 var(--sans);
+  background: var(--accent-fill);
+  color: #fff;
+  border: 0;
+  padding: 0 20px;
+  cursor: pointer;
+  letter-spacing: .01em;
+  transition: background .15s ease;
+}
+.copy:hover { background: var(--accent-fill-hover); }
+.tags {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tags li {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: var(--elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  padding: 5px 12px;
+}
+
+/* Gallery */
+.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; }
+.shot {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  overflow: hidden;
+  transition: border-color .15s ease;
+}
+.shot:hover { border-color: var(--border-strong); }
+.shot.wide { grid-column: 1 / -1; }
+.shot a { display: block; background: var(--rail); }
+.shot img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  object-position: top;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.shot.card-aspect img { aspect-ratio: 16 / 9; }
+.shot figcaption {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 14px 16px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.shot .no {
+  font: 600 12px/1 var(--mono);
+  color: var(--accent-text);
+  background: var(--accent-wash);
+  border-radius: 6px;
+  padding: 4px 7px;
+  flex-shrink: 0;
+}
+.shot .txt b { color: var(--text-primary); font-weight: 600; }
+
+/* Bar widget */
+.two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 36px; align-items: start; }
+.bar-shot {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--rail);
+  overflow: hidden;
+}
+.bar-shot img { width: 100%; }
+.note { font-size: 13px; color: var(--text-muted); margin: 14px 0 0; max-width: 82ch; line-height: 1.55; }
+.keys { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.keys li {
+  position: relative;
+  padding-left: 18px;
+  color: var(--text-secondary);
   font-size: 15px;
 }
-.install code::before { content: "$ "; color: var(--red); }
-.copy {
-  font: 700 14px var(--mono);
-  background: var(--red);
-  color: var(--bg);
-  border: 0;
-  padding: 0 18px;
-  cursor: pointer;
-  text-transform: uppercase;
-  letter-spacing: .1em;
+.keys li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 10px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
 }
-.copy:hover { background: var(--fg); }
-.tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--fg-dim); font-size: 13px; margin: 0; padding: 0; list-style: none; }
-.tags li::before { content: "▮ "; color: var(--red); }
-.box-foot {
-  grid-column: 2;
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  border-top: 1px solid var(--line);
-  padding: 8px clamp(20px, 5vw, 64px);
-  font-size: 12px;
-  color: var(--fg-dim);
-  letter-spacing: .15em;
-  text-transform: uppercase;
-}
-.rec::before { content: "● "; color: var(--red); }
+.diagram + .keys { margin-top: 28px; max-width: 78ch; }
 
-/* One VHS tracking glitch on load. */
-@keyframes tracking {
-  0% { transform: translateX(-6px); filter: brightness(1.6) contrast(1.3); clip-path: inset(0 0 62% 0); }
-  12% { transform: translateX(5px); clip-path: inset(30% 0 20% 0); }
-  24% { transform: translateX(-2px); filter: none; clip-path: inset(0 0 0 0); }
-  36% { transform: translateX(3px); filter: hue-rotate(-12deg); }
-  48% { transform: none; filter: none; }
-}
-
-/* Gallery: each capture a tape, its spine a label. */
-.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
-.tape { margin: 0; background: var(--bg-dark); border: 1px solid var(--line); }
-.tape.wide { grid-column: 1 / -1; }
-.tape a { display: block; }
-.tape img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
-.tape figcaption { display: grid; grid-template-columns: auto 1fr; }
-.tape .no {
-  background: var(--red);
-  color: var(--bg);
-  font-weight: 800;
-  padding: 10px 12px;
-  font-size: 13px;
-  letter-spacing: .1em;
-}
-.tape .txt { padding: 10px 14px; font-size: 14px; color: var(--fg-dim); }
-.tape .txt b { color: var(--fg); }
-.tape video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--bg-darker); border-bottom: 1px solid var(--line); }
-
-/* Bar widget. */
-.bar-shot { border: 1px solid var(--line); background: var(--bg-dark); max-width: 900px; }
-.bar-shot img { width: 100%; }
-.note { font-size: 13px; color: var(--fg-dim); margin: 12px 0 0; max-width: 90ch; }
-.two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; align-items: start; }
-.keys { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; }
-.keys li { color: var(--fg-dim); }
-.sync + .keys { margin-top: 32px; max-width: 80ch; }
-
-/* Sync diagram. */
-.sync { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 0; }
+/* Flow diagrams (Peek + Sync) */
+.diagram { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: stretch; gap: 0; }
 .node {
-  border: 1px solid var(--line);
-  background: var(--bg-dark);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--surface);
   padding: 20px;
 }
-.node .dev { font-size: 12px; letter-spacing: .2em; text-transform: uppercase; color: var(--red-hi); }
-.node h3 { margin-top: 6px; }
-.node p { margin: 0; color: var(--fg-dim); font-size: 14px; }
+.node .dev {
+  font: 600 11px/1 var(--mono);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.node h3 { margin-top: 8px; font-size: 17px; }
+.node p { margin: 0; color: var(--text-secondary); font-size: 14px; }
 .arrow {
   display: grid;
   place-items: center;
   padding: 0 14px;
-  color: var(--red);
-  font-size: 28px;
-  font-weight: 800;
-  text-shadow: 0 0 12px rgba(229,57,53,.6);
+  color: var(--text-muted);
+  font: 600 22px/1 var(--mono);
 }
-.steps { counter-reset: s; list-style: none; padding: 0; margin: 32px 0 0; display: grid; gap: 14px; max-width: 80ch; }
-.steps li { counter-increment: s; display: grid; grid-template-columns: 44px 1fr; gap: 12px; color: var(--fg-dim); }
+.steps { counter-reset: s; list-style: none; padding: 0; margin: 28px 0 0; display: grid; gap: 14px; max-width: 78ch; }
+.steps li { counter-increment: s; display: grid; grid-template-columns: 32px 1fr; gap: 14px; align-items: start; color: var(--text-secondary); font-size: 15px; }
 .steps li::before {
-  content: counter(s, decimal-leading-zero);
-  background: var(--panel);
-  border-left: 3px solid var(--red);
-  color: var(--fg);
-  font-weight: 800;
-  text-align: center;
+  content: counter(s);
+  display: grid;
+  place-items: center;
+  width: 32px;
   height: 28px;
-  line-height: 28px;
+  border-radius: 8px;
+  background: var(--accent-wash);
+  border: 1px solid rgba(229, 57, 53, 0.28);
+  color: var(--accent-text);
+  font: 600 13px/1 var(--mono);
 }
 
-/* Features. */
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
-.feat { background: var(--bg-dark); padding: 22px 20px; }
-.feat .ico { color: var(--red-hi); font-weight: 800; font-size: 13px; letter-spacing: .15em; }
-.feat p { margin: 0; color: var(--fg-dim); font-size: 14px; }
+/* Capabilities grid */
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
+.feat {
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 20px;
+}
+.feat .tag {
+  display: inline-block;
+  font: 600 11px/1 var(--mono);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  margin-bottom: 10px;
+}
+.feat p { margin: 0; color: var(--text-secondary); font-size: 14px; line-height: 1.55; }
 
-/* Install. */
+/* Install */
 pre {
   margin: 0;
-  background: var(--bg-darker);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--red);
+  background: var(--rail);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
   padding: 14px 16px;
   overflow-x: auto;
-  font: 14px/1.6 var(--mono);
-  color: var(--fg);
+  font: 400 14px/1.6 var(--mono);
+  color: var(--text-primary);
 }
-.setup { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.setup li { border: 1px solid var(--line); background: var(--bg-dark); padding: 14px 16px; color: var(--fg-dim); font-size: 14px; }
-.setup b { color: var(--fg); display: block; }
+.setup { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; counter-reset: step; }
+.setup li {
+  counter-increment: step;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 14px 16px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+.setup b { color: var(--text-primary); display: block; margin-bottom: 4px; font-weight: 600; }
+.setup b::before {
+  content: counter(step, decimal-leading-zero) " ";
+  font: 600 12px/1 var(--mono);
+  color: var(--accent-text);
+  margin-right: 4px;
+}
 
-footer { border-top: 1px solid var(--line); padding: 40px 0 56px; color: var(--fg-dim); font-size: 14px; }
-footer .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 18px; align-items: center; }
-footer img { width: 32px; height: 32px; display: inline-block; vertical-align: middle; margin-right: 10px; }
+/* Footer & Credits */
+footer.wrap { border-top: 1px solid var(--border-subtle); padding: 48px 24px 64px; color: var(--text-secondary); font-size: 14px; }
+footer .row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 18px; align-items: center; }
+footer .brand { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; color: var(--text-primary); }
+footer .meta-links { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; color: var(--text-secondary); }
+footer img { width: 28px; height: 28px; }
+.credits {
+  margin-top: 28px;
+  padding: 20px 22px;
+  background: var(--surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+}
+.credits h3 { font-size: 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-primary); margin: 0 0 8px; }
+.credits .policy { font-size: 13px; color: var(--text-muted); margin: 0 0 14px; }
+.credits ul {
+  margin: 0;
+  padding-left: 18px;
+  columns: 2;
+  column-gap: 32px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.credits li { break-inside: avoid; margin-bottom: 6px; }
+.credits .credit-note { color: var(--text-muted); }
 
 @media (max-width: 860px) {
-  .cover { grid-template-columns: minmax(0, 1fr); }
-  .burst { width: 140px; }
+  .hero-card { grid-template-columns: minmax(0, 1fr); }
+  .mark-wrap { width: 104px; border-radius: 18px; padding: 18px; }
   .gallery { grid-template-columns: 1fr; }
   .two { grid-template-columns: 1fr; }
-  .sync { grid-template-columns: 1fr; }
+  .diagram { grid-template-columns: 1fr; }
   .arrow { padding: 8px 0; transform: rotate(90deg); }
+  .credits ul { columns: 1; }
 }
 @media (max-width: 520px) {
-  .box { grid-template-columns: 36px minmax(0, 1fr); }
-  .spine { font-size: 11px; }
-  .spine span:last-child { font-size: 15px; }
-  .box-foot { grid-column: 1 / -1; }
-  .copy { padding: 0 12px; }
-  section { padding: 56px 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  body::after, .box { animation: none; }
+  .wrap { padding: 0 16px; }
+  .hero { padding: 24px 0 48px; }
+  .hero-card { padding: 24px 20px; }
+  .copy { padding: 0 14px; }
+  section { padding: 52px 0; }
+  footer.wrap { padding: 40px 16px 56px; }
 }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="kanji-bg" aria-hidden="true"><span>漫画</span></div>
 
 <main id="main" class="wrap">
 
 <header class="hero" id="hero">
-  <div class="box">
-    <div class="spine" aria-hidden="true"><span>MIHARCHY</span><span>ミハーキー</span></div>
-    <div class="cover">
-      <div class="burst" aria-hidden="true">
-        <svg viewBox="0 0 48 48" focusable="false">
-          <path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/>
-          <path class="slash" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/>
-        </svg>
-      </div>
-      <div class="title">
-        <p class="kata" lang="ja" aria-hidden="true">ミハーキー</p>
-        <h1>Miharchy</h1>
-        <p class="pitch">A keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone.</p>
-      </div>
-      <div class="install">
-        <code id="cmd">omarchy plugin add https://github.com/Aweiward/miharchy --enable</code>
-        <button class="copy" type="button" data-copy="cmd" aria-label="Copy the install command">Copy</button>
-      </div>
-      <ul class="tags">
-        <li>Omarchy plugin</li>
-        <li>Keiyoushi extensions</li>
-        <li>Syncs with Mihon</li>
-        <li>MIT</li>
-      </ul>
+  <div class="hero-card">
+    <div class="mark-wrap" aria-hidden="true">
+      <svg viewBox="0 0 48 48" focusable="false">
+        <path class="m" d="M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z"/>
+        <path class="slash" d="M47.00 14.58L24.52 39.00L9.41 43.50Z"/>
+      </svg>
     </div>
-    <div class="box-foot" aria-hidden="true"><span class="rec">REC</span><span>Omarchy theme</span><span>SP · 漫画</span></div>
+    <div class="title">
+      <p class="eyebrow">Mihon for Desktop</p>
+      <h1>Miharchy</h1>
+      <p class="pitch">Read with your Keiyoushi extensions, sync your library with <strong>Mihon</strong> on your phone, and use the <strong>mouse or the keyboard</strong>. No cloud, no account. Currently built and packaged for Omarchy (Arch + Hyprland).</p>
+    </div>
+    <div class="install">
+      <code id="cmd">omarchy plugin add https://github.com/Aweiward/miharchy --enable</code>
+      <button class="copy" type="button" data-copy="cmd" aria-label="Copy the install command">Copy</button>
+    </div>
+    <ul class="tags">
+      <li>Omarchy (Arch + Hyprland)</li>
+      <li>Mouse + Keyboard</li>
+      <li>Keiyoushi extensions</li>
+      <li>Syncs with Mihon</li>
+      <li>Brand look + Omarchy theme</li>
+      <li>MIT</li>
+    </ul>
   </div>
 </header>
 
-<section id="trailer" aria-labelledby="trailer-h">
-  <p class="label">Trailer</p>
-  <h2 id="trailer-h">Thirty-one seconds of Miharchy</h2>
-  <figure class="tape">
-    <video src="img/trailer.mp4" poster="img/trailer-poster.webp" width="1920" height="1080" controls playsinline preload="none" aria-label="The Miharchy trailer, 31 seconds with music: the logo, the headline A keyboard-first manga reader for Omarchy, then the Library, Keiyoushi extensions in Browse, the paged and webtoon readers, Upcoming and smart updates, the reading card, rebindable keys, the bar popup and sync with Mihon, and the install command."></video>
-    <figcaption><span class="no">00</span><span class="txt"><b>Trailer.</b> Real captures. Music: “Machine” by Zambolino.</span></figcaption>
-  </figure>
-</section>
-
 <section id="window" aria-labelledby="window-h">
-  <p class="label">Side A · the window</p>
-  <h2 id="window-h">Your library, one key away</h2>
-  <p class="lede">A Quickshell window that follows your Omarchy theme. Every view below is a real capture of Miharchy on a scratch server, in the Tokyo Night theme. Select a capture to open it full size.</p>
+  <p class="eyebrow">The window</p>
+  <h2 id="window-h">Built for desktop reading</h2>
+  <p class="lede">Brand look (<code>#111216</code> and Inter) by default, or flip one switch in Settings to follow your Omarchy theme live. Every image below is a real offscreen capture of the window at 1440×900 against a scratch <code>miharchy-core</code>, using open-licensed and public domain comics. Select any capture to open it full size.</p>
   <div class="gallery">
-    <figure class="tape wide">
-      <a href="img/library.webp"><img src="img/library.webp" width="1280" height="800" alt="The Library view: a grid of manga covers with unread-chapter badges, and category tabs All, Default, Reading, Webtoon and Plan to read." loading="eager"></a>
-      <figcaption><span class="no">01</span><span class="txt"><b>Library.</b> Covers, unread badges, categories. Sort, filter and search with <kbd>F</kbd> and <kbd>/</kbd>.</span></figcaption>
+    <figure class="shot wide">
+      <a href="img/library.webp"><img src="img/library.webp" width="1440" height="900" alt="The Library view in Miharchy's Brand look: 222 px labeled left navigation rail, category chips, Up next row (Pepper&amp;Carrot, Wuffle, First Woman), 5-column cover grid with unread and local badges, hovered red Resume banner on Wuffle, and the 320 px docked detail pane on the right showing Pepper&amp;Carrot." loading="eager"></a>
+      <figcaption><span class="no">01</span><span class="txt"><b>Library.</b> Labeled nav rail, Up next row, docked detail pane, and hover Resume banner across a 5-column cover grid.</span></figcaption>
     </figure>
-    <figure class="tape">
-      <a href="img/manga.webp"><img src="img/manga.webp" width="1280" height="800" alt="The manga page for Yotsuba&amp;!: cover, author, genres, description and the chapter list with read chapters dimmed." loading="lazy"></a>
-      <figcaption><span class="no">02</span><span class="txt"><b>Manga.</b> Chapters, read state, bookmarks. <kbd>Space</kbd> resumes where you stopped.</span></figcaption>
+    <figure class="shot">
+      <a href="img/manga.webp"><img src="img/manga.webp" width="1440" height="900" alt="The manga page for Pepper&amp;Carrot with a blurred cover backdrop, action buttons, genre chips, Markdown notes, Related row, and chapter list showing a bookmark star and downloaded checkmarks." loading="lazy"></a>
+      <figcaption><span class="no">02</span><span class="txt"><b>Manga page.</b> Blurred cover backdrop, one-click actions, Markdown notes, Related titles, and chapter list.</span></figcaption>
     </figure>
-    <figure class="tape">
-      <a href="img/reader-paged.webp"><img src="img/reader-paged.webp" width="1280" height="800" alt="The paged reader showing a black-and-white page of Yotsuba&amp;! chapter 110, read right to left." loading="lazy"></a>
-      <figcaption><span class="no">03</span><span class="txt"><b>Paged reader.</b> Right to left, left to right, vertical, spreads.</span></figcaption>
+    <figure class="shot">
+      <a href="img/reader-paged.webp"><img src="img/reader-paged.webp" width="1440" height="900" alt="The paged reader showing a full-color page of Pepper&amp;Carrot Episode 38 with the auto-hiding top bar and bottom page scrubber (page 2 of 9) revealed." loading="lazy"></a>
+      <figcaption><span class="no">03</span><span class="txt"><b>Paged reader &amp; HUD.</b> Auto-hiding top bar and page scrubber for mouse reading alongside full keyboard controls.</span></figcaption>
     </figure>
-    <figure class="tape">
-      <a href="img/reader-webtoon.webp"><img src="img/reader-webtoon.webp" width="1280" height="800" alt="The webtoon reader showing a full-color strip of Eleceed with a speech bubble above a white cat." loading="lazy"></a>
-      <figcaption><span class="no">04</span><span class="txt"><b>Webtoon.</b> Long strips scroll as one, picked from the manga's tags.</span></figcaption>
+    <figure class="shot">
+      <a href="img/reader-settings.webp"><img src="img/reader-settings.webp" width="1440" height="900" alt="The paged reader on Pepper&amp;Carrot Episode 38 with the tabbed Reader settings side panel open on the right showing Reading mode choice chips, a live 3x3 tap-zone legend, and toggle switches." loading="lazy"></a>
+      <figcaption><span class="no">04</span><span class="txt"><b>Reader settings.</b> Tabbed side panel (<kbd>s</kbd>) with Reading mode chips, live 3×3 tap-zone map, Display, and Filters.</span></figcaption>
     </figure>
-    <figure class="tape">
-      <a href="img/updates.webp"><img src="img/updates.webp" width="1280" height="800" alt="The Updates view, last checked today, listing new chapters grouped by the day they were found: Today, Yesterday, 2026-10-07 and 2026-10-05. Series include The Guy She Was Interested in Wasn't a Guy at All, SSS-Class Revival Hunter, Iruma-kun, The Eminence in Shadow and The Rising of the Shield Hero, with a downloaded marker and two bookmark stars." loading="lazy"></a>
-      <figcaption><span class="no">05</span><span class="txt"><b>Updates.</b> New chapters from your library, with bookmarks, downloads, filters and bulk actions.</span></figcaption>
+    <figure class="shot">
+      <a href="img/reader-webtoon.webp"><img src="img/reader-webtoon.webp" width="1440" height="900" alt="The webtoon reader showing a single-column vertical scroll strip adapted from Wuffle Chapter 5 (The Carrot Hunt, CC0) centered cleanly with the HUD hidden." loading="lazy"></a>
+      <figcaption><span class="no">05</span><span class="txt"><b>Webtoon mode.</b> Seamless vertical scroll strip with configurable column width, auto-selected from tags.</span></figcaption>
     </figure>
-    <figure class="tape wide">
-      <a href="img/browse.webp"><img src="img/browse.webp" width="1280" height="800" alt="Browse: MangaDex with six filters applied, a cover grid of the most-followed award-winning series such as Solo Leveling, Frieren, Komi Can't Communicate, SPY×FAMILY, Kaguya-sama, Delicious in Dungeon and Attack on Titan, with titles already in the library marked." loading="lazy"></a>
-      <figcaption><span class="no">06</span><span class="txt"><b>Browse.</b> Every source from the extension repos you add. Here MangaDex with its own filters: safe, award winning, most followed.</span></figcaption>
+    <figure class="shot">
+      <a href="img/updates.webp"><img src="img/updates.webp" width="1440" height="900" alt="The Updates view after a library check showing four day groups (Today, Yesterday, 2026-12-29, 2026-12-27) of open-licensed and public domain chapters, bookmark stars, downloaded tags, row hover controls, and the docked detail pane." loading="lazy"></a>
+      <figcaption><span class="no">06</span><span class="txt"><b>Updates.</b> New chapters grouped by fetch day, with bookmarks, downloads, Upcoming calendar, and the docked pane.</span></figcaption>
     </figure>
-    <figure class="tape wide">
-      <a href="img/reading-card.webp"><img src="img/reading-card.webp" width="2400" height="1350" alt="The reading card in Tokyo Night colors: 43 chapters in the last 7 days, 8 manga in progress, a 1 day streak, the dates Oct 3 to Oct 10, 2026, and the covers of The Saga of Tanya the Evil, Iruma-kun and The Guy She Was Interested in Wasn't a Guy at All." loading="lazy"></a>
-      <figcaption><span class="no">07</span><span class="txt"><b>Reading card.</b> Your week of reading, from <kbd>c</kbd> on History. <kbd>S</kbd> saves it, <kbd>Y</kbd> copies it.</span></figcaption>
+    <figure class="shot">
+      <a href="img/library-omarchy.webp"><img src="img/library-omarchy.webp" width="1440" height="900" alt="The Library view with Follow the Omarchy theme switched on in Tokyo Night colors (#1a1b26 canvas and #7aa2f7 blue accent) while keeping Inter typography." loading="lazy"></a>
+      <figcaption><span class="no">07</span><span class="txt"><b>Optional Omarchy theme.</b> Flip one switch in Settings to follow your active Omarchy theme colors live while keeping Inter.</span></figcaption>
+    </figure>
+    <figure class="shot wide">
+      <a href="img/browse.webp"><img src="img/browse.webp" width="1440" height="900" alt="Two-pane Browse showing the Sources, Extensions and Feed segment bar, a 276 px left source list with custom icons, pinned source, Local source and Portuguese source, and Open Comics Archive filtered (Filters 1) with In library badges on followed titles." loading="lazy"></a>
+      <figcaption><span class="no">08</span><span class="txt"><b>Two-pane Browse.</b> Sources, Extensions, and Feed in one header, pinned sources, source filters, and Hide in library.</span></figcaption>
+    </figure>
+    <figure class="shot wide card-aspect">
+      <a href="img/reading-card.webp"><img src="img/reading-card.webp" width="2400" height="1350" alt="The 2400x1350 Reading card exported in Brand look: 8 chapters in the last 7 days, 3 manga in progress, 6 day streak, date range, and the covers of Pepper&amp;Carrot, Wuffle, and First Woman." loading="lazy"></a>
+      <figcaption><span class="no">09</span><span class="txt"><b>Reading card.</b> Export your week of reading (<kbd>c</kbd> on History, then Save or <kbd>S</kbd>) at 2400×1350 in Brand look or your active theme.</span></figcaption>
     </figure>
   </div>
 </section>
 
 <section id="bar" aria-labelledby="bar-h">
-  <p class="label">Side B · the bar</p>
+  <p class="eyebrow">The bar</p>
   <h2 id="bar-h">New chapters in the bar</h2>
   <div class="two">
     <div>
       <div class="bar-shot">
-        <img src="img/bar-popup.webp" width="1520" height="1600" alt="The Miharchy mark in a bar strip with a count of 17, and its popup. Up next lists Eleceed at page 12 of 21, SSS-Class Revival Hunter with 2 chapters left and Iruma-kun with 3 left. Updates lists ten new chapters, 7 more in the window, and the hints enter read, w window, s sync and r refresh." loading="lazy">
+        <img src="img/bar-popup.webp" width="1520" height="1600" alt="The Miharchy mark in a dark Tokyo Night bar strip showing 13 unread updates, with its popup open listing three Up next entries (Pepper&amp;Carrot at page 2 of 9, Wuffle with 1 left, First Woman with 1 left) above recent updates and key hints." loading="lazy">
       </div>
-      <p class="note">The mark and its popup are the real <code>plugin/Mark.qml</code>, rendered offscreen. The bar around them (workspaces, clock, tray) and the popup's frame are stand-ins drawn for this picture, not a desktop capture.</p>
+      <p class="note">The mark and its popup are the real <code>plugin/Mark.qml</code> rendered offscreen in Tokyo Night. The surrounding bar strip (workspaces, clock, tray) and popup frame are stand-ins drawn for this capture.</p>
     </div>
     <ul class="keys">
-      <li>The mark counts unread updates and checks once a minute.</li>
-      <li><kbd>Left click</kbd> lists the first 3 manga in Up next, then the new chapters. <kbd>Enter</kbd> opens one in the reader.</li>
-      <li><kbd>Middle click</kbd> or <kbd>w</kbd> opens the window.</li>
-      <li><kbd>s</kbd> syncs with your phone; the slash turns green while it runs.</li>
-      <li>A notification tells you when new chapters land.</li>
-      <li>A line warns you when the phone falls behind on restores, or sends no backup for 3 days.</li>
+      <li>Counts unread updates in the Omarchy bar and checks once a minute.</li>
+      <li><kbd>Left click</kbd> opens the popup: your first 3 <strong>Up next</strong> manga, then recent updates. Click a row or press <kbd>Enter</kbd> to read.</li>
+      <li><kbd>Middle click</kbd> or <kbd>w</kbd> opens the full window.</li>
+      <li><kbd>s</kbd> runs a phone sync; the mark slash turns green while it runs.</li>
+      <li>Desktop notifications fire for new chapters, extension updates, and failed updates or backups (each toggleable, with a Hide content option).</li>
+      <li>Warns you when your phone falls behind on restores or sends no backup for 3 days.</li>
     </ul>
   </div>
 </section>
 
 <section id="peek" aria-labelledby="peek-h">
-  <p class="label">Bonus track · the peek</p>
+  <p class="eyebrow">The peek</p>
   <h2 id="peek-h">One key, over anything</h2>
-  <p class="lede">Press <kbd>Super + M</kbd> while you work. Miharchy slides in over the workspace you are on, on the next chapter of the first manga in Up next. Press it again and it slides away. Only a tiling desktop can do this: Mihon is on your phone, Suwayomi is in a browser tab.</p>
-  <div class="sync" role="img" aria-label="Diagram: from any workspace, Super + M shows Miharchy on its own Hyprland special workspace, open on the next chapter to read; the same key hides it.">
-    <div class="node"><span class="dev">Any workspace</span><h3>You, working</h3><p>A terminal, an editor, a browser. Nothing moves.</p></div>
+  <p class="lede">Press <kbd>Super + M</kbd> from any Hyprland workspace. Miharchy slides over your work on the next chapter of your first <strong>Up next</strong> manga. Press it again to tuck it away.</p>
+  <div class="diagram" role="img" aria-label="Diagram: from any workspace, Super + M shows Miharchy on its own Hyprland special workspace, open on the next chapter to read; the same key hides it.">
+    <div class="node"><span class="dev">Any workspace</span><h3>You, working</h3><p>A terminal, an editor, a browser. Nothing shifts or resizes.</p></div>
     <div class="arrow" aria-hidden="true">→</div>
-    <div class="node"><span class="dev">One key</span><h3>Super + M</h3><p>Setup adds the binds to your Hyprland bindings, once.</p></div>
+    <div class="node"><span class="dev">One key</span><h3>Super + M</h3><p>Setup writes the keybind to your Hyprland config once.</p></div>
     <div class="arrow" aria-hidden="true">→</div>
-    <div class="node"><span class="dev">Special workspace</span><h3>The peek</h3><p>The reader, on the next chapter of the first manga in Up next.</p></div>
+    <div class="node"><span class="dev">Special workspace</span><h3>The peek</h3><p>The reader, right on your next unread chapter in Up next.</p></div>
   </div>
   <ul class="keys">
-    <li>Up next puts the manga you are reading first, then the manga close to caught up, then fresh updates.</li>
-    <li><kbd>Super + Ctrl + M</kbd> moves on to the next manga in Up next.</li>
-    <li>Catch-up stops a peek after 3 chapters of one manga and names the next one. <kbd>c</kbd> goes on anyway.</li>
-    <li>The same key, or a workspace switch, hides the peek. It comes back on the page you left.</li>
-    <li>The next chapter comes from your read state, so a chapter you finished on the phone counts after a sync.</li>
-    <li>A window you already placed on a workspace stays there: the key brings it up and resumes.</li>
-    <li>Nothing left to read? The peek opens your Library with its search.</li>
+    <li><strong>Up next</strong> orders half-read chapters first, then started series close to caught up, then fresh updates — also shown as a card row at the top of the Library.</li>
+    <li><kbd>Super + Ctrl + M</kbd> steps to the next manga in Up next.</li>
+    <li><strong>Catch-up</strong> pauses a peek after 3 chapters of one manga with clickable <strong>Continue</strong> (<kbd>c</kbd>) and <strong>Next manga</strong> (<kbd>n</kbd>) buttons.</li>
+    <li>The same key or a workspace switch hides the peek; it returns to the exact page you left.</li>
+    <li>A window already placed on a normal workspace stays put: the key focuses it and resumes.</li>
   </ul>
 </section>
 
 <section id="sync" aria-labelledby="sync-h">
-  <p class="label">Dubbing · phone ⇄ desktop</p>
-  <h2 id="sync-h">Syncs with Mihon</h2>
-  <p class="lede">Stock Mihon on the phone, no fork, no account. The two meet in a folder you already sync, through Mihon's own backup files.</p>
-  <div class="sync" role="img" aria-label="Diagram: Mihon on the phone writes backups to a shared sync folder; Miharchy on the desktop merges them and writes a backup back for Mihon to restore.">
-    <div class="node"><span class="dev">Phone</span><h3>Mihon</h3><p>Automatic backups, and Restore backup for the file Miharchy writes.</p></div>
+  <p class="eyebrow">Phone ⇄ Desktop</p>
+  <h2 id="sync-h">Syncs with stock Mihon</h2>
+  <p class="lede">Works with stock Mihon, TachiyomiSY, or Komikku — no fork, no cloud, no account. Both sides meet in a shared folder through Mihon's own <code>.tachibk</code> backup files.</p>
+  <div class="diagram" role="img" aria-label="Diagram: Mihon on the phone writes backups to a shared sync folder; Miharchy on the desktop merges them and writes a backup back for Mihon to restore.">
+    <div class="node"><span class="dev">Phone</span><h3>Mihon</h3><p>Automatic backups out; Restore backup for the file Miharchy writes.</p></div>
     <div class="arrow" aria-hidden="true">⇄</div>
-    <div class="node"><span class="dev">Sync folder</span><h3>.tachibk files</h3><p>Shared by Syncthing or any folder sync. Miharchy keeps its newest three.</p></div>
+    <div class="node"><span class="dev">Sync folder</span><h3>.tachibk files</h3><p>Shared via Syncthing or any folder sync. Keeps the newest three desktop backups.</p></div>
     <div class="arrow" aria-hidden="true">⇄</div>
-    <div class="node"><span class="dev">Desktop</span><h3>Miharchy</h3><p>A three-way merge of library, categories, read state and tracks.</p></div>
+    <div class="node"><span class="dev">Desktop</span><h3>Miharchy</h3><p>Three-way merge of library, categories, read state, and tracks.</p></div>
   </div>
   <ol class="steps">
-    <li><span>Turn on automatic backups in Mihon, and share that folder with the desktop.</span></li>
-    <li><span>Press <kbd>s</kbd> in the window or the bar popup. Miharchy merges the newest phone backup and writes <code>miharchy-&lt;time&gt;.tachibk</code>.</span></li>
-    <li><span>Restore that file in Mihon. Anything a restore cannot apply, such as a manga you removed, is listed after the sync.</span></li>
+    <li><span>Turn on automatic backups in Mihon and share its <code>autobackup</code> folder with your desktop.</span></li>
+    <li><span>Click <strong>Sync</strong> in the left nav rail (or press <kbd>s</kbd> in the window or bar popup). Miharchy merges the newest phone backup and writes <code>miharchy-&lt;time&gt;.tachibk</code>.</span></li>
+    <li><span>Restore that file in Mihon. Anything a one-way restore cannot apply (such as a removed manga) is listed right after the sync.</span></li>
   </ol>
-  <p class="note">Setup pairs the phone over Syncthing: it shows this desktop's ID as a QR code to scan in Syncthing-Fork. Settings → Phone sync then tells you if the phone restored the newest desktop backup, and lists what is left to repeat by hand.</p>
+  <p class="note">Setup pairs Syncthing over a QR code for Syncthing-Fork. Settings → Phone sync shows sync health, whether your phone restored the latest desktop backup, and clickable Apply / Restore panels.</p>
 </section>
 
 <section id="features" aria-labelledby="features-h">
-  <p class="label">Specs</p>
-  <h2 id="features-h">What's on the tape</h2>
+  <p class="eyebrow">Capabilities</p>
+  <h2 id="features-h">Everything built in</h2>
+  <p class="lede">One local <code>miharchy-core</code> server, zero Suwayomi, built for mouse or keyboard across almost every action.</p>
   <div class="grid">
-    <div class="feat"><span class="ico">KEYS</span><h3>Keyboard first</h3><p>vim keys everywhere, and <kbd>:</kbd> opens a palette of every command.</p></div>
-    <div class="feat"><span class="ico">MOUSE</span><h3>Mouse too</h3><p>Click, double-click, scroll and tap zones in the reader. Hints are buttons.</p></div>
-    <div class="feat"><span class="ico">READ</span><h3>Five reading modes</h3><p>Paged both ways, vertical, webtoon and continuous. Two-page spreads, page fit, split wide pages.</p></div>
-    <div class="feat"><span class="ico">SRC</span><h3>Keiyoushi extensions</h3><p>Install from extension repos, search one source or all of them, set source filters and settings.</p></div>
-    <div class="feat"><span class="ico">TRACK</span><h3>Trackers</h3><p>MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi and MangaBaka. Progress goes out when you finish a chapter.</p></div>
-    <div class="feat"><span class="ico">LOCAL</span><h3>Local manga</h3><p>Point it at a folder of chapters or CBZ files and read them like any source.</p></div>
-    <div class="feat"><span class="ico">DL</span><h3>Downloads</h3><p>A queue you can reorder, CBZ, auto-download of new chapters, delete after reading.</p></div>
-    <div class="feat"><span class="ico">TRIP</span><h3>Offline before a trip</h3><p>Download the next chapters of many manga at once. Failed chapters say why, and <kbd>r</kbd> retries them.</p></div>
-    <div class="feat"><span class="ico">SCAN</span><h3>Scan cleanup</h3><p>Crops white or black borders and stretches washed-out pages, on screen only. <kbd>O</kbd> shows the original.</p></div>
-    <div class="feat"><span class="ico">BAK</span><h3>Backups and restore</h3><p>Write and restore Mihon-format backups, by hand or on a schedule.</p></div>
-    <div class="feat"><span class="ico">INC</span><h3>Incognito mode</h3><p>Read without saving progress or history, and nothing goes to trackers. Downloaded-only mode for offline days.</p></div>
-    <div class="feat"><span class="ico">MIG</span><h3>Migrate</h3><p>Move a manga to another source with its read state, categories and tracks.</p></div>
-    <div class="feat"><span class="ico">LIB</span><h3>Library tools</h3><p>Categories, sorts, filters, selection and bulk actions, history with search.</p></div>
-    <div class="feat"><span class="ico">CHECK</span><h3>Library check</h3><p>Lists missing sources, failed updates, duplicates and stalled manga, and leads to Migrate.</p></div>
-    <div class="feat"><span class="ico">CARD</span><h3>Reading card</h3><p>Your week of reading as an image in your theme's colors, to save and share.</p></div>
-    <div class="feat"><span class="ico">THEME</span><h3>Your Omarchy theme</h3><p>Colors and fonts follow the active theme, live.</p></div>
-  </div>
-</section>
-
-<section id="next" aria-labelledby="next-h">
-  <p class="label">B-side · v1.3.0</p>
-  <h2 id="next-h">New in v1.3.0</h2>
-  <p class="lede">In v1.3.0, the latest release, which <code>omarchy plugin add</code> installs. No capture on this page shows them: the captures above predate this release.</p>
-  <div class="grid">
-    <div class="feat"><span class="ico">GRID</span><h3>Library your way</h3><p>Comfortable, compact or cover-only grids in three cover sizes. A sort per category tab.</p></div>
-    <div class="feat"><span class="ico">SORT</span><h3>More sorts</h3><p>Latest chapter, fetch date, tracker mean score, random. A filter per logged-in tracker, and "Open a random manga".</p></div>
-    <div class="feat"><span class="ico">SOON</span><h3>Upcoming</h3><p><kbd>c</kbd> on Updates lists the manga whose next chapter is due, by day.</p></div>
-    <div class="feat"><span class="ico">SMART</span><h3>Smart updates</h3><p>Updates skip a manga outside its release period. <kbd>i</kbd> sets a manga's own interval. Failed manga list first, with the reason.</p></div>
-    <div class="feat"><span class="ico">VIEW</span><h3>Reader looks</h3><p>Split tall images, dim, color tint, grayscale, invert, five tap zone layouts. Per manga: chapter numbers or source titles.</p></div>
-    <div class="feat"><span class="ico">FAST</span><h3>Native page view</h3><p>An optional Setup step builds it, for page turns with fewer dropped frames.</p></div>
-    <div class="feat"><span class="ico">STATS</span><h3>Statistics</h3><p><kbd>s</kbd> on History: library, completed, chapters read and downloaded, tracked, mean score, read time.</p></div>
-    <div class="feat"><span class="ico">REMAP</span><h3>Rebindable keys</h3><p>Map any command to your keys in <code>~/.config/miharchy/keys.json</code>. Hints and the palette follow.</p></div>
-    <div class="feat"><span class="ico">TRACK</span><h3>Trackers, refreshed</h3><p>Tracks refresh from the tracker. Komga and Kavita work as enhanced trackers once their extension is in, no account.</p></div>
-    <div class="feat"><span class="ico">SRC</span><h3>Sources and covers</h3><p>Log in to a source in a WebView with <kbd>W</kbd>. FlareSolverr passes Cloudflare. Local CBR/RAR, 7z and EPUB. Your own covers.</p></div>
-    <div class="feat"><span class="ico">DATA</span><h3>Data maintenance</h3><p>Clear unused manga from the database, reset per-manga reader settings, refresh library covers.</p></div>
-    <div class="feat"><span class="ico">SET</span><h3>Settings in sections</h3><p>The Settings tab groups its rows: General, Sources, Reader, Library &amp; updates, Notifications, Sync &amp; backups and more.</p></div>
-    <div class="feat"><span class="ico">NOTE</span><h3>More notifications</h3><p>Extension updates, a failed backup, a failed update, each with its own switch. Hide titles for privacy.</p></div>
+    <div class="feat"><span class="tag">Parity</span><h3>Mouse or keyboard</h3><p>Click everything across the nav rail, toolbar, Resume banner, menus, and 1-click panels, or use vim keys and the <kbd>:</kbd> palette. You can rebind any key.</p></div>
+    <div class="feat"><span class="tag">Layout</span><h3>Side pane &amp; Up next</h3><p>Resizable docked detail pane across Library, Updates, and History (<kbd>i</kbd> / <kbd>Ctrl+Right</kbd>), plus an Up next card row above your Library grid.</p></div>
+    <div class="feat"><span class="tag">Theme</span><h3>Brand look + Omarchy theme</h3><p>Ships its own dark palette and Inter font by default; toggle one switch in Settings to follow your active Omarchy theme colors live.</p></div>
+    <div class="feat"><span class="tag">Reader</span><h3>Five reading modes &amp; HUD</h3><p>Paged RTL, LTR, vertical, webtoon, and continuous vertical. Auto-hiding HUD and scrubber, double-click &amp; Ctrl+wheel zoom, spreads, wide-page split/rotate, and split tall images.</p></div>
+    <div class="feat"><span class="tag">Cleanup</span><h3>Clean pages</h3><p>Border crop, auto levels, sharpening, vibrance, smart background, and Mihon's color filters (brightness, color tint with 6 blend modes, grayscale, invert) — all non-destructive (<kbd>O</kbd> for original pages).</p></div>
+    <div class="feat"><span class="tag">Speed</span><h3>Native page view</h3><p>Optional Setup step compiles a native Qt/C++ page renderer for smooth page turns and webtoon scrolling with fewer dropped frames.</p></div>
+    <div class="feat"><span class="tag">Sources</span><h3>Keiyoushi extensions &amp; WebView</h3><p>Two-pane Browse with source filters, saved searches, Feed, Hide in library, WebView login (<kbd>W</kbd>), and optional FlareSolverr.</p></div>
+    <div class="feat"><span class="tag">Local</span><h3>Local manga</h3><p>Read folders of images, <code>.cbz</code>, <code>.zip</code>, <code>.cbr</code>, <code>.rar</code>, <code>.cb7</code>, <code>.7z</code>, and <code>.epub</code> with <code>details.json</code> or <code>ComicInfo.xml</code> metadata.</p></div>
+    <div class="feat"><span class="tag">Offline</span><h3>Offline reading</h3><p>Download several sources and pages at once, source-grouped queue, auto-download, download ahead, and <kbd>d</kbd> to grab next chapters of many manga before a trip.</p></div>
+    <div class="feat"><span class="tag">Updates</span><h3>Upcoming &amp; smart updates</h3><p>Release calendar (<kbd>c</kbd> on Updates), smart skip filters, per-manga update intervals, and failed updates listed first with the exact reason.</p></div>
+    <div class="feat"><span class="tag">Trackers</span><h3>Nine trackers</h3><p>MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi, and MangaBaka, plus enhanced Komga and Kavita trackers with no account needed.</p></div>
+    <div class="feat"><span class="tag">Sync</span><h3>Backups, restore &amp; sync</h3><p>Three-way <code>.tachibk</code> merge with Mihon (then restore one file in Mihon), scheduled automatic backups, held-sync protection, and clickable Sync &amp; Restore panels.</p></div>
+    <div class="feat"><span class="tag">Health</span><h3>Migrate &amp; Library check</h3><p>Single and batch migration between sources, duplicate merging, and a Library check for missing sources, failed updates, and stalled series.</p></div>
+    <div class="feat"><span class="tag">Stats</span><h3>Statistics &amp; Reading card</h3><p>Full reading statistics with chapter read time, completed count, and mean score, plus a shareable 2400×1350 Reading card.</p></div>
+    <div class="feat"><span class="tag">Library</span><h3>Library your way</h3><p>Comfortable, compact, cover-only, and list displays, per-category sorts, hidden categories, custom covers, Markdown notes, and full Mihon search grammar.</p></div>
+    <div class="feat"><span class="tag">Control</span><h3>Rebindable keys &amp; privacy</h3><p>Rebind any command in <code>~/.config/miharchy/keys.json</code>, toggle Incognito or Downloaded-only from the rail, and hide titles in desktop notifications.</p></div>
   </div>
 </section>
 
 <section id="install" aria-labelledby="install-h">
-  <p class="label">Install</p>
+  <p class="eyebrow">Install</p>
   <h2 id="install-h">One command, then Setup</h2>
+  <p class="lede">Currently built and packaged for <strong>Omarchy</strong> (Arch Linux + Hyprland + Omarchy shell). Setup walks through 12 steps, some optional, with clickable <strong>Run</strong> / <strong>Cancel</strong> buttons (or <kbd>j</kbd>/<kbd>k</kbd>, <kbd>Enter</kbd>, <kbd>y</kbd>) and never runs <code>sudo</code> out of sight. The first build of <code>miharchy-core</code> takes a few minutes.</p>
   <pre><code>omarchy plugin add https://github.com/Aweiward/miharchy --enable</code></pre>
-  <p class="note">This adds the mark to the bar. Middle click it to open the window. The first time, the window opens on Setup. Move with <kbd>j</kbd> and <kbd>k</kbd>, press <kbd>Enter</kbd> on a step, and <kbd>y</kbd> to run it. Setup never runs <code>sudo</code> out of sight: the step that installs packages opens Omarchy's terminal on the exact command, and you type your password there.</p>
+  <p class="note">Middle-click the new bar mark to open Miharchy on Setup (or reopen Setup anytime from Settings or <kbd>:</kbd>). The package step opens Omarchy's terminal on the exact command so you enter your password yourself.</p>
   <ol class="setup">
-    <li><b>Packages</b>A JDK and Qt WebSockets, through Omarchy's installer.</li>
-    <li><b>miharchy-core</b>Builds Miharchy's own server, a few minutes.</li>
-    <li><b>Server</b>A local user service on 127.0.0.1, with a random secret.</li>
-    <li><b>FlareSolverr</b>Optional, for Cloudflare sources (Docker).</li>
-    <li><b>Sync folder</b>The folder Mihon and Miharchy share.</li>
-    <li><b>Phone backups</b>Installs Syncthing and pairs the phone with a QR code.</li>
-    <li><b>App launcher entry</b>Miharchy in Super + Space.</li>
-    <li><b>Peek key</b>Super + M for the peek, Super + Ctrl + M for the next manga.</li>
+    <li><b>Packages</b>Installs JDK 21+ and Qt WebSockets via Omarchy's installer.</li>
+    <li><b>miharchy-core</b>Builds Miharchy's own local server into <code>~/.local/share/miharchy</code>.</li>
+    <li><b>miharchy-core service</b>Enables the localhost-only user service on <code>127.0.0.1:4591</code> with a random secret.</li>
+    <li><b>Native page view</b>Optional. Smooth native page rendering for fewer dropped frames.</li>
+    <li><b>WebView login</b>Optional. Log in to sources or pass Cloudflare checks by hand (<kbd>W</kbd>).</li>
+    <li><b>Move from Suwayomi</b>Optional. Imports a Miharchy 1.1 library into <code>miharchy-core</code>.</li>
+    <li><b>Stop Suwayomi</b>Optional. Disables the legacy Suwayomi user service.</li>
+    <li><b>FlareSolverr</b>Optional. Starts a local Docker container for Cloudflare sources.</li>
+    <li><b>Sync folder</b>Picks the folder shared with Mihon on your phone.</li>
+    <li><b>Phone backups</b>Installs Syncthing and pairs your phone via QR code.</li>
+    <li><b>App launcher entry</b>Adds Miharchy to your app launcher (<kbd>Super + Space</kbd>).</li>
+    <li><b>Peek key</b>Binds <kbd>Super + M</kbd> and <kbd>Super + Ctrl + M</kbd> in Hyprland.</li>
   </ol>
-  <p class="note">Coming from Miharchy 1.1 with Suwayomi? An optional step moves your library into miharchy-core. Update with <code>omarchy plugin update miharchy</code>, then <code>omarchy-restart-shell</code> so the bar runs the new code. The <a href="https://github.com/Aweiward/miharchy#readme">README</a> has the details and how to uninstall.</p>
+  <p class="note">Update with <code>omarchy plugin update miharchy</code> followed by <code>omarchy-restart-shell</code>. An open window shows a clickable <strong>New version</strong> chip in the left rail (or press <kbd>Q</kbd> to restart). See the <a href="https://github.com/Aweiward/miharchy#readme">README</a> for details and uninstall instructions.</p>
 </section>
 
 </main>
 
-<footer class="wrap">
+<footer class="wrap" id="credits">
   <div class="row">
-    <span><img src="miharchy.svg" alt="" width="32" height="32"><b>Miharchy</b> · MIT · <a href="https://github.com/Aweiward/miharchy">github.com/Aweiward/miharchy</a></span>
-    <span>Built on <a href="https://github.com/mihonapp/mihon">Mihon</a>, <a href="https://github.com/SELECT-stupidity-FROM-discord/NanoYomi">NanoYomi</a> and <a href="https://omarchy.org">Omarchy</a>.</span>
+    <span class="brand"><img src="miharchy.svg" alt="" width="28" height="28"><strong>Miharchy</strong><span class="meta-links"><span>MIT</span><span aria-hidden="true">·</span><a href="https://github.com/Aweiward/miharchy">github.com/Aweiward/miharchy</a></span></span>
+    <span>Built on <a href="https://github.com/mihonapp/mihon">Mihon</a>, <a href="https://github.com/SELECT-stupidity-FROM-discord/NanoYomi">NanoYomi</a>, and <a href="https://omarchy.org">Omarchy</a>.</span>
   </div>
-  <p class="note">Miharchy is not affiliated with Mihon, Suwayomi or Omarchy. It provides no extensions or extension repos and hosts no content: extension repos are third-party, so add only ones you trust. Manga covers and pages in the captures belong to their authors and publishers, and are shown only to illustrate the reader.</p>
+  <p class="note">Miharchy is not affiliated with Mihon, Suwayomi, or Omarchy. It provides no extensions or extension repos and hosts no content: extension repos are third-party, so add only ones you trust.</p>
+  <div class="credits">
+    <h3>Showcase comic credits</h3>
+    <p class="policy">Only Public Domain, CC0 1.0, CC BY 4.0, and CC BY-SA 3.0/4.0 works verified directly against their license pages. Pepper&amp;Carrot and MiniFantasyTheater are pinned strictly to items published before 2026-10-08.</p>
+    <ul>
+      <li><a href="https://www.peppercarrot.com/">Pepper&amp;Carrot</a> by David Revoy — <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>. <span class="credit-note">Non-retroactive pre-2026-10-08 CC BY 4.0 editions per davidrevoy.com/article1178.</span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/Category:Wuffle_episodes">Wuffle</a> by Piti Yindee — <a href="https://creativecommons.org/publicdomain/zero/1.0/">CC0 1.0</a>. <span class="credit-note">Chapter 5 (The Carrot Hunt) re-paneled from the CC0 2×2 pages into a single-column 800 px vertical webtoon strip for reader-webtoon.webp.</span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:First_Woman_issue_1_Dream_to_Reality.pdf">First Woman</a> by NASA — <a href="https://www.nasa.gov/nasa-brand-center/images-and-media/">Public Domain (PD-USGov-NASA)</a>. <span class="credit-note">Courtesy of NASA (US public domain, 17 U.S.C. § 105; no NASA endorsement implied).</span></li>
+      <li><a href="https://www.peppercarrot.com/en/webcomics/miniFantasyTheater.html">MiniFantasyTheater</a> by David Revoy — <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. <span class="credit-note">Pre-2026-10-08 CC BY-SA 4.0 strips per davidrevoy.com/article1178.</span></li>
+      <li><a href="https://astrobiology.nasa.gov/resources/graphic-histories/">Astrobiology: Search for Life</a> by NASA Astrobiology Program (Aaron Gronstal) — <a href="https://www.nasa.gov/nasa-brand-center/images-and-media/">Public Domain (PD-USGov-NASA)</a>. <span class="credit-note">Courtesy of NASA Astrobiology Program (US public domain; no NASA endorsement implied).</span></li>
+      <li><a href="https://archive.org/details/AdventuresIntoTheUnknown1-112">Adventures Into the Unknown</a> by Edvard Moritz / American Comics Group — <a href="https://creativecommons.org/publicdomain/mark/1.0/">US Public Domain (PD-US-no-renewal / PDM 1.0)</a>. <span class="credit-note">US public domain (non-renewed copyright).</span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:NRO_Story_Comic_Book_2024.pdf">NRO Story</a> by National Reconnaissance Office — <a href="https://commons.wikimedia.org/wiki/File:NRO_Story_Comic_Book_2024.pdf">Public Domain (PD-USGov-NRO)</a>. <span class="credit-note">US federal government work (17 U.S.C. § 105).</span></li>
+      <li><a href="https://archive.org/details/MaxAndMoritzMaxAndMaurice">Max and Moritz</a> by Wilhelm Busch — <a href="https://commons.wikimedia.org/wiki/File:Max_und_Moritz_tinted_1.png">Public Domain (Worldwide)</a>.</li>
+      <li><a href="https://archive.org/details/DreamsOfTheRarebitFiend_201804">Dreams of the Rarebit Fiend</a> by Winsor McCay — <a href="https://commons.wikimedia.org/wiki/File:Dreams_of_the_Rarebit_Fiend_(Stokes_1905)_cover.jpg">Public Domain (Worldwide)</a>.</li>
+      <li><a href="https://mimiandeunice.com/">Mimi &amp; Eunice</a> by Nina Paley — <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a>.</li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:BuckRogersDailyNewspaperStrips-1929.pdf">Buck Rogers (1929)</a> by Philip Francis Nowlan and Dick Calkins — <a href="https://commons.wikimedia.org/wiki/File:BuckRogersDailyNewspaperStrips-1929.pdf">US Public Domain (PD-US-expired)</a>. <span class="credit-note">US public domain (published 1929).</span></li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:Joe_Palooka_1930.pdf">Joe Palooka (1930)</a> by Ham Fisher — <a href="https://commons.wikimedia.org/wiki/File:Joe_Palooka_1930.pdf">US Public Domain (PD-US-expired / PD-old-70)</a>. <span class="credit-note">US public domain (published 1930).</span></li>
+      <li><a href="https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/">The Magic of Christmas</a> by David Revoy — <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+      <li><a href="https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/">Pepper and SuperFlu</a> by Gee &amp; David Revoy — <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. <span class="credit-note">Pre-2026-10-08 CC BY-SA 4.0 edition per davidrevoy.com/article1178.</span></li>
+      <li><a href="https://www.peppercarrot.com/0_sources/misc/2011-08-01_Trophy-Hunting/">Trophy Hunting</a> by David Revoy — <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>.</li>
+      <li><a href="https://commons.wikimedia.org/wiki/File:The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf">The Junior Disease Detectives</a> by CDC / USDA / 4-H — <a href="https://commons.wikimedia.org/wiki/File:The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf">Public Domain (PD-USGov)</a>. <span class="credit-note">US federal government work (17 U.S.C. § 105).</span></li>
+      <li><a href="https://archive.org/details/jumbo-comics-105-november-1947">Jumbo Comics</a> by Fiction House Magazines — <a href="https://creativecommons.org/publicdomain/mark/1.0/">US Public Domain (PD-US-no-renewal / PDM 1.0)</a>. <span class="credit-note">US public domain (non-renewed copyright).</span></li>
+      <li><a href="https://archive.org/details/daredevil-by-lev-gleason-silver-streak-comics">Silver Streak Comics</a> by Don Rico / Lev Gleason — <a href="https://creativecommons.org/publicdomain/mark/1.0/">US Public Domain (PD-US-no-renewal / PDM 1.0)</a>. <span class="credit-note">US public domain (non-renewed copyright).</span></li>
+      <li><a href="https://homemgrilo.com/quadrinhos/">Homem-Grilo</a> by Cadu Simões, Fred Hildebrand et al. — <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</li>
+      <li><a href="https://archive.org/details/hokusaimangathes01kats">Hokusai Manga (北斎漫画)</a> by Katsushika Hokusai — <a href="https://commons.wikimedia.org/wiki/File:Abe_Seimei_and_Ashiya_Doman_Hokusaimanga.jpg">Public Domain (Worldwide)</a>.</li>
+      <li><a href="https://archive.org/details/LittleNemo1905-14FromWinsorMccayAsCbz">Little Nemo in Slumberland</a> by Winsor McCay — <a href="https://creativecommons.org/publicdomain/zero/1.0/">Public Domain (Worldwide) / CC0 1.0</a>.</li>
+    </ul>
+  </div>
 </footer>
 
 <script>

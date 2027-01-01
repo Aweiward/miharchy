@@ -57,6 +57,40 @@ class ThumbnailTest {
     }
 
     @Test
+    fun aLargeWebpCoverShrinksWithinCoresHeap() {
+        // ImageIO's WebP reader builds the whole frame on the heap, whatever it skips: 3024x4300 ran core out of memory.
+        val webp = javaClass.getResourceAsStream("/cover-large.webp")!!.readBytes()
+        val out = ImageIO.read(ByteArrayInputStream(thumbnail(webp, THUMB_GRID)!!))
+        assertEquals(512 to 728, out.width to out.height)
+        val top = Color(out.getRGB(256, 80)); val bottom = Color(out.getRGB(256, 650))
+        assertTrue(top.red > 150 && top.green < 90 && bottom.red < 40, "$top, $bottom")
+    }
+
+    @Test
+    fun aTransparentWebpCoverKeepsItsAlpha() {
+        val webp = javaClass.getResourceAsStream("/cover-alpha.webp")!!.readBytes()
+        val out = ImageIO.read(ByteArrayInputStream(thumbnail(webp, THUMB_GRID)!!))
+        val color = Color(out.getRGB(256, 300), true)
+        assertTrue(color.alpha in 110..145 && color.red > 180 && color.blue < 60, "$color ${color.alpha}")
+    }
+
+    @Test
+    fun aCoverTooTallForTheHeapKeepsItsOriginal() {
+        assertNull(thumbnail(image(520, 16000, "png"), THUMB_GRID), "the thumbnail itself would be too big")
+        assertNull(thumbnail(javaClass.getResourceAsStream("/cover-tall.webp")!!.readBytes(), THUMB_GRID), "the decoded copy would be too big")
+    }
+
+    @Test
+    fun aWebpWhoseHeaderLiesAboutItsSizeKeepsItsOriginal() {
+        // A 600x800 VP8X canvas around the 3024x4300 frame: libwebp refuses it, and ImageIO would trust the canvas.
+        val frame = javaClass.getResourceAsStream("/cover-large.webp")!!.readBytes().drop(12)
+        fun le(value: Int, bytes: Int) = List(bytes) { (value ushr (8 * it)).toByte() }
+        fun ascii(s: String) = s.toByteArray().toList()
+        val body = ascii("WEBPVP8X") + le(10, 4) + le(0, 4) + le(599, 3) + le(799, 3) + frame
+        assertNull(thumbnail((ascii("RIFF") + le(body.size, 4) + body).toByteArray(), THUMB_GRID))
+    }
+
+    @Test
     fun aPngAndAJpegCoverComeOutAtTheGridWidth() {
         for (format in listOf("png", "jpeg")) {
             val out = ImageIO.read(ByteArrayInputStream(thumbnail(image(1400, 1900, format), THUMB_GRID)!!))

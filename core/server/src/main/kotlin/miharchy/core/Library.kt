@@ -13,6 +13,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import java.sql.Connection
+import miharchy.sync.NOTES_KEY
 
 private val INCLUDE = setOf("UNSET", "INCLUDE", "EXCLUDE")
 private val SCOPES = setOf("global", "manga", "category")
@@ -32,6 +33,7 @@ class Library(
 ) {
     val routes: Map<String, Route> = mapOf(
         "library.list" to { _ -> list() },
+        "library.texts" to { _ -> db.read(::texts) },
         "manga.update" to { input -> updateMangas(input) },
         "chapter.update" to { input -> updateChapters(input) },
         "category.list" to { _ -> buildJsonObject { put("categories", JsonArray(db.run(::categories))) } },
@@ -101,6 +103,24 @@ class Library(
         }
         val total = c.query("SELECT count(*) FROM manga WHERE user_favorite_at IS NOT NULL") { it.getInt(1) }.single()
         return buildJsonObject { put("mangas", JsonArray(rows)); put("leftOutCount", total - rows.size) }
+    }
+
+    /**
+     * What only the window's library search reads, fetched when a search opens so that start-up never carries it:
+     * `{ mangas: [{ id, description, notes, nextUpdate, fetchInterval }] }` over library manga. `nextUpdate` is in ms,
+     * null when unknown.
+     */
+    private fun texts(c: Connection): JsonObject = buildJsonObject {
+        put("mangas", JsonArray(c.query(
+            """SELECT m.id, m.remote_description, n.value, m.state_chapter_next_update, m.state_chapter_fetch_interval
+               FROM manga m LEFT JOIN metas n ON n.scope = 'manga' AND n.owner = m.id AND n.key = ?
+               WHERE m.user_favorite_at IS NOT NULL""", NOTES_KEY,
+        ) { r ->
+            buildJsonObject {
+                put("id", r.getLong(1)); put("description", r.getString(2)); put("notes", r.getString(3))
+                put("nextUpdate", r.getLong(4).takeIf { it > 0 }); put("fetchInterval", r.getInt(5))
+            }
+        }))
     }
 
     // The last list, the change count it was built at, and its sources: SQLite counts every row a statement changes on
@@ -220,12 +240,17 @@ class Library(
         }.also { if (fresh.isNotEmpty()) added(fresh.toList()) }
     }
 
-    /** `isRead`, `isBookmarked` and `lastPageRead` for many chapters. Saving a page stamps History, as on Suwayomi. */
+    /**
+     * `isRead`, `isBookmarked` and `lastPageRead` for many chapters. Saving a page stamps History, as on Suwayomi.
+     * `readDurationDelta` (ms, #457) adds to each chapter's reading time; `read_at` stays, unless the chapter had no History yet.
+     */
     private suspend fun updateChapters(input: JsonObject): JsonObject {
         val ids = input.longs("ids")
         val read = input["isRead"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "isRead is true or false.") }
         val bookmark = input["isBookmarked"]?.let { (it as? JsonPrimitive)?.booleanOrNull ?: throw ApiError(Kind.invalid, "isBookmarked is true or false.") }
         val page = input["lastPageRead"]?.let { (it as? JsonPrimitive)?.intOrNull?.takeIf { n -> n >= 0 } ?: throw ApiError(Kind.invalid, "lastPageRead is a page index.") }
+        val duration = input["readDurationDelta"]?.let { (it as? JsonPrimitive)?.takeIf { p -> !p.isString }?.longOrNull?.takeIf { ms -> ms >= 0 }
+            ?: throw ApiError(Kind.invalid, "readDurationDelta is whole milliseconds, 0 or more.") }
         return db.run { c ->
             c.transaction {
                 val found = c.query("SELECT id FROM chapter WHERE ${among("id")}", idList(ids)) { it.getLong(1) }.toSet()
@@ -238,6 +263,12 @@ class Library(
                     """INSERT INTO history (manga_id, chapter_id, read_at) SELECT manga_id, id, ? FROM chapter WHERE id = ?
                        ON CONFLICT (chapter_id) DO UPDATE SET read_at = excluded.read_at""",
                     ids.map { listOf(now, it) },
+                )
+                // Mihon's history.sq `upsert`: a chapter with no row gets one read now, and a row adds the time up.
+                if (duration != null && duration > 0) c.batch(
+                    """INSERT INTO history (manga_id, chapter_id, read_at, read_duration) SELECT manga_id, id, ?, ? FROM chapter WHERE id = ?
+                       ON CONFLICT (chapter_id) DO UPDATE SET read_duration = read_duration + excluded.read_duration""",
+                    found.map { listOf(now, duration, it) },
                 )
                 buildJsonObject { put("chapters", JsonArray(chapterRows(c, among("ch.id"), idList(ids)))) }
             }

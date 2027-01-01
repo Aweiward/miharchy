@@ -189,6 +189,9 @@ function fromResponse(r, config) {
         coverFile: n.source && n.coverFile ? String(n.coverFile) : "",
         categories: n.categories || [],
         source: sourceLabel(n, names),
+        // What a batch migration searches by (Migrate.librarySources()).
+        sourceId: String(n.sourceId),
+        sourceName: n.source ? sourceLabel(n, names) : String(names[n.sourceId] || ""),
         lang: n.source ? String(n.source.lang || "") : "",
         unread: unread,
         author: String(n.author || ""),
@@ -334,29 +337,74 @@ function viewIndex(id) {
 // brings no other manga in, so a search that narrows stays in place.
 function listChanges(shown, items, key) {
   key = key || function(x) { return x.id }
+  // Rows are most often the same objects: only others are worth writing out.
+  var same = function(a, b) { return a === b || JSON.stringify(a) === JSON.stringify(b) }
   // The first fill: nothing to compare.
   if (!shown.length) return { reset: true }
   // A list that grew at its end, as a first screen of rows does when the rest comes: the new rows are one insert.
   // The check is linear; the general plan below is not.
-  if (items.length > shown.length && shown.every(function(x, i) { return key(x) === key(items[i]) && JSON.stringify(x) === JSON.stringify(items[i]) })
-      && new Set(items.map(key)).size === items.length) return { reset: false, ops: [["insert", shown.length, items.slice(shown.length)]] }
-  var at = new Map()
-  items.forEach(function(x, i) { at.set(key(x), i) })
-  var keys = shown.map(key)
+  if (items.length > shown.length && shown.every(function(x, i) { return key(x) === key(items[i]) && same(x, items[i]) })
+      && placesByKey(items, key)) return { reset: false, ops: [["insert", shown.length, items.slice(shown.length)]] }
+  var at = placesByKey(items, key)
+  var was = placesByKey(shown, key)
   // A key twice (a source can send a manga on two pages) has no one place.
-  if (!shown.length || at.size !== items.length || new Set(keys).size !== keys.length) return { reset: true }
+  if (!at || !was) return { reset: true }
+  var keys = shown.map(key)
   var ops = []
   // From the end, so each index still holds.
   for (var i = keys.length - 1; i >= 0; i--) {
-    if (at.has(keys[i])) continue
+    if (keys[i] in at) continue
     var end = i
-    while (i > 0 && !at.has(keys[i - 1])) i--
+    while (i > 0 && !(keys[i - 1] in at)) i--
     ops.push(["remove", i, end - i + 1])
   }
-  keys = keys.filter(function(k) { return at.has(k) })
-  var stay = rising(keys.map(function(k) { return at.get(k) }))
-  // From the end too: each row goes just before the row after it, already
-  // in place. Rows in `stay` keep their order, so they never move.
+  keys = keys.filter(function(k) { return k in at })
+  var order = keys.map(function(k) { return at[k] })
+  if (order.every(function(x, i) { return !i || x > order[i - 1] })) inserts(ops, order, items)
+  else {
+    var run = rising(order)
+    // So many rows out of order is a reset, found before the work below.
+    if ((order.length - run.length) * 2 > items.length) return { reset: true }
+    var stay = Object.create(null)
+    run.forEach(function(place) { stay[place] = true })
+    moves(ops, keys, stay, items, key)
+  }
+  var changed = ops.filter(function(op) { return op[0] !== "remove" }).length
+  items.forEach(function(x, n) {
+    var i = was[key(x)]
+    if (i !== undefined && !same(shown[i], x)) ops.push(["set", n, x])
+  })
+  return changed * 2 > items.length ? { reset: true } : { reset: false, ops: ops }
+}
+
+// Each item's place by its key, or null when a key repeats. A plain object:
+// Qt's Map and Set look through every entry, so a big list takes seconds.
+function placesByKey(items, key) {
+  var at = Object.create(null)
+  for (var i = 0; i < items.length; i++) {
+    var k = key(items[i])
+    if (k in at) return null
+    at[k] = i
+  }
+  return at
+}
+
+// The ops for rows that keep their order, as under a search: each run of new
+// rows goes in, in one pass. order: where the rows shown now belong.
+function inserts(ops, order, items) {
+  var next = 0
+  var run = null
+  for (var i = 0; i < items.length; i++) {
+    if (order[next] === i) { next++; run = null }
+    else if (run) run.push(items[i])
+    else ops.push(["insert", i, run = [items[i]]])
+  }
+}
+
+// The ops for rows out of order. From the end: each row goes just before the
+// row after it, already in place. Rows in `stay` keep their order, so they
+// never move.
+function moves(ops, keys, stay, items, key) {
   for (var j = items.length - 1; j >= 0; j--) {
     var k = key(items[j])
     var to = j + 1 < items.length ? keys.indexOf(key(items[j + 1])) : keys.length
@@ -366,37 +414,33 @@ function listChanges(shown, items, key) {
       if (last && last[0] === "insert" && last[1] === to) last[2].unshift(items[j])
       else ops.push(["insert", to, [items[j]]])
       keys.splice(to, 0, k)
-    } else if (!stay.has(j)) {
+    } else if (!stay[j]) {
       keys.splice(from, 1)
       if (from < to) to--
       keys.splice(to, 0, k)
       if (from !== to) ops.push(["move", from, to])
     }
   }
-  var changed = ops.filter(function(op) { return op[0] !== "remove" }).length
-  var old = new Map()
-  shown.forEach(function(x) { old.set(key(x), x) })
-  items.forEach(function(x, n) {
-    if (old.has(key(x)) && JSON.stringify(old.get(key(x))) !== JSON.stringify(x)) ops.push(["set", n, x])
-  })
-  return changed * 2 > items.length ? { reset: true } : { reset: false, ops: ops }
 }
 
-// The values of seq in its longest rising run (an LIS), as a Set.
-// ponytail: O(n²), fine for a library of hundreds; patience sorting if it
-// ever holds thousands.
+// The values of seq in its longest rising run (an LIS), last first.
 function rising(seq) {
-  var len = []
+  // tails[n]: where the lowest end of a rising run of n + 1 values is.
+  var tails = []
   var prev = []
-  var best = -1
   for (var i = 0; i < seq.length; i++) {
-    len[i] = 1
-    prev[i] = -1
-    for (var j = 0; j < i; j++) if (seq[j] < seq[i] && len[j] + 1 > len[i]) { len[i] = len[j] + 1; prev[i] = j }
-    if (best === -1 || len[i] > len[best]) best = i
+    var low = 0
+    var high = tails.length
+    while (low < high) {
+      var mid = (low + high) >> 1
+      if (seq[tails[mid]] < seq[i]) low = mid + 1
+      else high = mid
+    }
+    prev[i] = low ? tails[low - 1] : -1
+    tails[low] = i
   }
-  var out = new Set()
-  for (i = best; i !== -1; i = prev[i]) out.add(seq[i])
+  var out = []
+  for (i = tails.length ? tails[tails.length - 1] : -1; i !== -1; i = prev[i]) out.push(seq[i])
   return out
 }
 

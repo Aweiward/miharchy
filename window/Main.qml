@@ -1,12 +1,14 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import Quickshell
 import Quickshell.Io
 import Quickshell.Wayland
 import "Model.js" as Model
 import "Session.js" as Session
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Settings.js" as Settings
 import "Setup.js" as Setup
 import "Chapters.js" as Chapters
@@ -20,6 +22,7 @@ import "Images.js" as Images
 import "Runtime.js" as Runtime
 import "UpNext.js" as UpNext
 import "Overlays.js" as Overlays
+import "Pane.js" as Pane
 
 // The Miharchy window, run as its own Quickshell process (ADR 0003):
 // `quickshell -p shell`, which loads this file from outside its own root
@@ -47,9 +50,141 @@ Scope {
   property bool paletteOpen: false
   // A mark read's question to the trackers (Chapters.trackAsk), or null.
   property var trackAsk: null
+  property var trackAskPresses: Menus.presses()
+  onTrackAskChanged: if (trackAsk !== null) trackAskSettle.restart()
+
+  Timer {
+    id: trackAskSettle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  property real menuGuardX: 0
+  property real menuGuardY: 0
+
+  Timer {
+    id: paletteGuard
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  Timer {
+    id: menuGuard
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  function armMenuGuard(x, y) {
+    menuGuardX = x
+    menuGuardY = y
+    menuGuard.restart()
+  }
+
+  function answerTrackAsk(id) {
+    if (!trackAsk || paletteOpen || contextMenu.open) return
+    if (!Menus.takes(trackAskPresses, id, undefined, true)) return
+    libraryView.keyed(id)
+    updatesView.paneNote = ""
+    historyView.paneNote = ""
+    updatesView.armed = false
+    downloadsView.armed = false
+    historyView.armed = ""
+    categoriesView.armed = -1
+    settingsView.armedAction = -1
+    run(id)
+  }
   // The top overlay's scope, editing prefix and hint (Overlays.js).
-  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
+  // A view's commands are listed once, over the whole table (about 1 ms): as the view shows, not on its first key.
+  onOverlayChanged: Qt.callLater(Commands.commandsIn, overlay.scope)
+  readonly property var overlay: Overlays.top({ trackAsk: trackAsk, contextMenu: contextMenu, readingCard: readingCard, stats: stats, nextChapters: nextChapters, restoreView: restoreView, syncView: syncView, downloadsView: downloadsView, reader: reader, migrateView: migrateView, trackPanel: trackPanel, mangaDetail: mangaDetail, pane: paneDetail, view: view, browseView: browseView, extensionsView: extensionsView, checkView: checkView, upcomingView: upcomingView, updatesView: updatesView, settingsEditing: settingsEditing, libraryView: libraryView, historyView: historyView, settingsView: settingsView, setupView: setupView, categoriesView: categoriesView })
   readonly property bool downloadedOnly: settingsState.values.downloadedOnly === true
+
+  // The detail pane (Pane.js), shared across Library (grid), Updates, and History:
+  // its state, and its choices once core has sent them (paneReady), so a pane
+  // stored as off never flashes.
+  property var paneState: Pane.initial()
+  property bool paneReady: false
+  readonly property int windowWidth: window.width
+  // The window without the rail: the pane's rules read this width. The rail
+  // reads only the window's, so neither can move the other.
+  readonly property int contentWidth: windowWidth - navRail.width
+  readonly property bool paneSupported: Pane.supportsPane(view, libraryView.screen)
+  readonly property bool paneOpen: paneReady && Pane.visible(paneState)
+  readonly property bool paneShown: paneSupported && paneOpen
+  // View-independent right margin for Library, Updates, and History so switching
+  // views never resizes an incoming or outgoing view on the GUI thread.
+  readonly property int paneMargin: paneOpen ? paneWidth : 0
+  readonly property var paneDetail: paneLoader.item
+  readonly property bool paneFocused: paneShown && paneState.focus === "pane" && paneDetail !== null && paneDetail.open
+  // The manga view that takes the manga.* keys: the pane once Ctrl+Right gave it
+  // the keys and the full page is closed.
+  readonly property var keyedDetail: paneFocused && !mangaDetail.open ? paneDetail : mangaDetail
+  // The width while the splitter drags, else the stored one the window can give.
+  property int paneDrag: 0
+  readonly property int paneGridMin: Pane.gridMin(Library.cellWidth(libraryView.prefs, theme.fontSize), theme.fontSize)
+  readonly property int paneWidth: paneDrag || Pane.width(Pane.storedWidth(paneStore.values.paneWidth) || Pane.MIN_WIDTH, contentWidth, paneGridMin)
+  readonly property bool followsHover: paneStore.values.paneFollowsHover === "on"
+  // The manga the pane shows across Library, Updates, and History, or null.
+  readonly property var paneTarget: Pane.viewTarget(view, libraryView.upNextId !== -1 && libraryView.hoverId === -1 ? libraryView.upNextId : Pane.target(libraryView.manga, libraryView.cursor, libraryView.hoverId, followsHover), updatesView.rows, updatesView.cursor, historyView.entries, historyView.cursor)
+  readonly property bool paneOn: paneState.on
+  // The sort and filter panel sits in the pane's column, over the pane.
+  readonly property bool optionsDocked: view === "library" && libraryView.optionsOpen && Pane.panelMode(contentWidth, paneShown) === "docked"
+  onContentWidthChanged: paneState = Pane.reduce(paneState, { type: "width", width: contentWidth })
+  onPaneTargetChanged: paneDebounce.restart()
+  onPaneShownChanged: {
+    if (paneShown) paneSync()
+    else paneState = Pane.reduce(paneState, { type: "focusGrid" })
+  }
+  onPaneOnChanged: if (paneReady && (paneStore.values.paneOn !== "off") !== paneOn) paneStore.set([{ key: "paneOn", value: paneOn ? "on" : "off" }])
+  onConfigChanged: if (config) paneStore.load()
+
+  PrefStore {
+    id: paneStore
+    config: root.config
+    table: Pane.PREFS
+    onValuesChanged: {
+      root.paneReady = true
+      root.paneState = Pane.reduce(root.paneState, { type: "on", on: values.paneOn !== "off" })
+    }
+  }
+
+  // Holding j across ten covers loads one or two manga, not ten.
+  Timer {
+    id: paneDebounce
+    interval: 150
+    onTriggered: root.paneSync()
+  }
+
+  // The pane shows its target. Its view is made at the first sync, after the
+  // Library's first rows, so the start-up path never builds it.
+  function paneSync() {
+    if (!paneShown) return
+    if (!paneLoader.active) {
+      if (paneTarget !== null) paneLoader.active = true
+      return
+    }
+    var d = paneDetail
+    if (!d) return
+    if (paneTarget === null) d.close()
+    else if (!d.open || d.detail.mangaId !== paneTarget) d.openManga(paneTarget, false)
+  }
+
+  // A click in the pane gives it the keys; a click on a cover takes them back.
+  function paneFocusNow() {
+    paneState = Pane.reduce(paneState, { type: "focusPane" })
+  }
+
+  // Before a click on a control in the pane runs its command: a search field
+  // closes and keeps its query, and the pane takes the keys, so the command's
+  // key means what it means there.
+  function panePointed() {
+    if (libraryView.editing) libraryView.closeSearch()
+    if (historyView.editing) historyView.run("history.commit")
+    paneFocusNow()
+  }
+
+  function reloadDetails() {
+    mangaDetail.reload()
+    if (paneDetail) paneDetail.reload()
+  }
+
   property var settingsState: Settings.initial()
   // The folder core's local source reads (settings.get and settings.set), for Browse's empty-listing notice.
   property string localFolder: ""
@@ -72,7 +207,10 @@ Scope {
   // (UpNext.after); in memory only.
   property var upNextOrder: []
 
-  Theme { id: theme }
+  Theme {
+    id: theme
+    followOmarchy: root.settingsState.values.followOmarchyTheme === true
+  }
 
   // keys.json (#449): action ids to keys, read once at start. keyProblems
   // is null until then; the bars in view wait for it.
@@ -86,6 +224,7 @@ Scope {
   }
 
   Component.onCompleted: {
+    paneState = Pane.reduce(paneState, { type: "width", width: contentWidth })
     var problems = Commands.bind(keysFile.text())
     problems.forEach(function(p) { console.warn("miharchy: keys.json: " + p) })
     if (problems.length) libraryView.reduce({ type: "note", text: "keys.json: " + problems.join("; ") + " (ignored)" })
@@ -219,6 +358,8 @@ Scope {
     downloadsView.open = false
     readingCard.open = false
     stats.open = false
+    contextMenu.close()
+    paneState = Pane.reduce(paneState, { type: "focusGrid" })
   }
 
   // The mark's update rows land here, through the launcher's open-chapter.
@@ -472,6 +613,7 @@ Scope {
       else refresh()
       function refresh() {
         if (mangaDetail.open && mangaIds.indexOf(mangaDetail.detail.mangaId) !== -1) mangaDetail.markReply(reply)
+        if (paneDetail && paneDetail.open && mangaIds.indexOf(paneDetail.detail.mangaId) !== -1) paneDetail.markReply(reply)
         root.fetchLibrary()
         updatesView.load()
       }
@@ -513,10 +655,11 @@ Scope {
     var cats = root.connection.categories
     var to = Library.defaultCategory(settingsState.values.defaultCategory, cats)
     if (to === -1 && mangaDetail.open && mangaDetail.detail.mangaId === mangaId) mangaDetail.run("manga.categories")
+    else if (to === -1 && paneDetail && paneDetail.open && paneDetail.detail.mangaId === mangaId) paneDetail.run("manga.categories")
     if (to === -1 || !cats.length) return fetchLibrary()
     Session.send(root.config, Library.moveToPayload(mangaId, to, cats), function(reply) {
       libraryView.report(reply)
-      mangaDetail.reload()
+      root.reloadDetails()
       root.fetchLibrary()
     })
   }
@@ -540,14 +683,46 @@ Scope {
   // The one key path: the window and the palette field both land here.
   // Returns whether a command took the key.
   function handleKey(event) {
+    if (event.isAutoRepeat && !paletteOpen && !overlay.editing && Overlays.armed(overlay.scope, { libraryView: libraryView, updatesView: updatesView, historyView: historyView, downloadsView: downloadsView, categoriesView: categoriesView, extensionsView: extensionsView, settingsView: settingsView })) return true
     var id = Commands.dispatch({ palette: paletteOpen, view: overlay.scope, editing: overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers))
     // Every key, even one no command takes, clears the Library's note; all
     // but x and X also disarm and clear its error (Library.reduce "key").
     libraryView.keyed(id)
+    updatesView.paneNote = ""
+    historyView.paneNote = ""
     if (id !== "updates.deleteDownload") updatesView.armed = false
     if (id !== "downloads.clear") downloadsView.armed = false
+    if (id !== "history.remove" && id !== "history.clear") historyView.armed = ""
+    if (id !== "categories.remove") categoriesView.armed = -1
+    if (id !== "settings.activate") settingsView.armedAction = -1
     if (id !== null) run(id)
     return id !== null
+  }
+
+  // A click on a control whose command has no key in this scope (SPEC.md
+  // section 3): handleKey's clean-up, then the command. Nothing while a field
+  // edits, Setup asks y/n, the palette, the menu or the tracker question is open;
+  // an armed manga remove takes the click as its cancel.
+  function runFromPointer(id) {
+    if (overlay.editing || setupView.confirming || paletteOpen || trackAsk !== null || contextMenu.open) return
+    const command = overlay.scope === "manga-remove" ? "manga.disarm" : id
+    libraryView.keyed(command)
+    updatesView.paneNote = ""
+    historyView.paneNote = ""
+    if (command !== "updates.deleteDownload") updatesView.armed = false
+    if (command !== "downloads.clear") downloadsView.armed = false
+    if (command !== "history.remove" && command !== "history.clear") historyView.armed = ""
+    if (command !== "categories.remove") categoriesView.armed = -1
+    if (command !== "settings.activate") settingsView.armedAction = -1
+    run(command)
+  }
+
+  // Letting go of the pause key resumes auto-scroll. A repeat's release is
+  // not the real one.
+  function handleRelease(event) {
+    if (event.isAutoRepeat || !reader.open) return
+    var id = Commands.dispatch({ palette: paletteOpen, view: overlay.scope, editing: overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers))
+    if (id === "reader.pause") reader.paused = false
   }
 
   // A sync or a restore changed the library, and the source names in meta.
@@ -563,9 +738,30 @@ Scope {
     keyRoot.forceActiveFocus()
   }
 
+  // The context menu (Menus.js) on the Library's cursor manga ("cover"),
+  // an Updates row ("update"), a History row ("history"), the keyed manga
+  // view's cursor chapter ("chapter"), or the reader's shown page ("page"),
+  // at point (window coordinates), or at the cursor's item.
+  function showMenu(kind, point) {
+    var from = kind === "cover" ? libraryView : kind === "update" ? updatesView : kind === "history" ? historyView : kind === "page" ? reader : keyedDetail
+    var state = from.menuContext()
+    if (!state) return
+    var at = point || from.cursorCorner()
+    contextMenu.show(kind, state, at.x, at.y)
+  }
+
   function run(id) {
+    if (id.indexOf("menu.") === 0) {
+      contextMenu.run(id)
+      return
+    }
+    if (id === "library.menu" || id === "manga.menu" || id === "updates.menu" || id === "history.menu") {
+      showMenu(id === "library.menu" ? "cover" : id === "updates.menu" ? "update" : id === "history.menu" ? "history" : "chapter")
+      return
+    }
     if (id.indexOf("view.") === 0) {
       closeOverlays()
+      paneState = Pane.reduce(paneState, { type: "focusGrid" })
       view = id.slice(5)
       return
     }
@@ -573,8 +769,33 @@ Scope {
       extensionsView.run(id)
       return
     }
-    if (/^(browse|sources|source|global|panel)\./.test(id)) {
+    if (id === "feed.open") {
+      closeOverlays()
+      view = "browse"
+      browseView.openFeed()
+      return
+    }
+    if (/^(browse|sources|source|global|panel|feed)\./.test(id)) {
       browseView.run(id)
+      return
+    }
+    if (id === "library.paneFocus" || id === "updates.paneFocus" || id === "history.paneFocus") {
+      // On Library, refused moves right, as Ctrl+Right did before the pane.
+      const focused = Pane.reduce(paneState, { type: "focusPane" })
+      if (focused === paneState || !paneDetail || !paneDetail.open) {
+        if (id === "library.paneFocus") run("library.right")
+      } else paneState = focused
+      return
+    }
+    if (id === "library.paneToggle" || id === "library.paneDrawer" || id === "updates.paneToggle" || id === "updates.paneDrawer" || id === "history.paneToggle" || id === "history.paneDrawer") {
+      const kind = id.indexOf("Toggle") !== -1 ? "toggle" : "drawer"
+      const changed = Pane.reduce(paneState, { type: kind })
+      if (changed === paneState) {
+        const msg = Pane.refusal(paneState, kind)
+        if (id.indexOf("library.") === 0) libraryView.reduce({ type: "note", text: msg })
+        else if (id.indexOf("updates.") === 0) updatesView.paneNote = msg
+        else historyView.paneNote = msg
+      } else paneState = changed
       return
     }
     if ((id.indexOf("library.") === 0 || id === "categories.back") && libraryView.run(id)) return
@@ -587,8 +808,12 @@ Scope {
       trackAsk = null
       return
     }
+    if (id === "manga.paneBack" || (id === "manga.back" && keyedDetail !== mangaDetail)) {
+      paneState = Pane.reduce(paneState, { type: "focusGrid" })
+      return
+    }
     if (id === "manga.track") {
-      trackPanel.show(mangaDetail.manga)
+      trackPanel.show(keyedDetail.manga)
       return
     }
     if (id.indexOf("track.") === 0) {
@@ -600,20 +825,21 @@ Scope {
       return
     }
     if (id === "manga.searchTitle") {
-      var title = mangaDetail.manga ? mangaDetail.manga.title : ""
+      var title = keyedDetail.manga ? keyedDetail.manga.title : ""
       if (!title) return
       run("view.browse")
       browseView.searchEverywhere(title)
       return
     }
     if (id === "manga.migrate") {
-      migrateView.startSingle(mangaDetail.manga)
+      migrateView.startSingle(keyedDetail.manga)
       return
     }
     if (id === "manga.duplicateMigrate") {
-      var dupe = mangaDetail.dupes[mangaDetail.dupesCursor]
-      mangaDetail.dupes = []
-      migrateView.startWith(dupe, mangaDetail.manga)
+      const detail = keyedDetail
+      const dupe = detail.dupes[detail.dupesCursor]
+      detail.dupes = []
+      migrateView.startWith(dupe, detail.manga)
       return
     }
     if (id === "nextChapters.upNext") {
@@ -637,7 +863,7 @@ Scope {
       return
     }
     if (id.indexOf("manga.") === 0) {
-      mangaDetail.run(id)
+      keyedDetail.run(id)
       return
     }
     if (id.indexOf("downloads.") === 0) {
@@ -790,6 +1016,11 @@ Scope {
         window.fullscreen = !window.fullscreen
         break
       case "window.quit":
+        // In the reader, q never quits the window (even with the page menu open).
+        if (reader.open && contextMenu.open) {
+          contextMenu.close()
+          break
+        }
         reader.quit()
         break
       case "window.restart":
@@ -814,7 +1045,7 @@ Scope {
   FloatingWindow {
     id: window
     title: "Miharchy"
-    color: theme.background
+    color: theme.canvas
     implicitWidth: 1280
     implicitHeight: 800
     minimumSize: Qt.size(560, 360)
@@ -831,61 +1062,58 @@ Scope {
         event.accepted = true
       }
 
-      Row {
-        id: tabs
-        x: theme.fontSize * 2
-        height: theme.fontSize * 3.5
-        spacing: theme.fontSize * 2
+      Keys.onReleased: function(event) { root.handleRelease(event) }
 
-        Repeater {
-          model: Model.VIEWS
-
-          Item {
-            id: tab
-            required property var modelData
-            readonly property bool current: modelData.id === root.view
-            width: label.implicitWidth
-            height: tabs.height
-
-            Text {
-              id: label
-              anchors.verticalCenter: parent.verticalCenter
-              // Styled for the key's color; Model.VIEWS is constant text.
-              textFormat: Text.StyledText
-              text: "<font color='" + theme.muted + "'>" + tab.modelData.key + "</font> " + tab.modelData.title
-              color: tab.current ? theme.foreground : theme.muted
-              font.family: theme.fontFamily
-              font.pixelSize: theme.fontSize
-            }
-
-            Rectangle {
-              anchors.bottom: parent.bottom
-              anchors.bottomMargin: theme.fontSize * 0.6
-              width: parent.width
-              height: 2
-              color: theme.accent
-              visible: tab.current
-            }
-
-            MouseArea {
-              anchors.fill: parent
-              cursorShape: Qt.PointingHandCursor
-              onClicked: root.handleKey({ key: tab.modelData.key.charCodeAt(0), text: tab.modelData.key, modifiers: 0 })
-            }
-          }
-        }
+      NavRail {
+        id: navRail
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        windowWidth: root.windowWidth
+        view: root.view
+        queued: downloadsView.queue.items.length
+        syncState: syncView.sync.state
+        downloadedOnly: root.downloadedOnly
+        incognito: root.settingsState.values.incognito === true
+        newVersion: root.code.changed
+        connectionText: ({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.connection.state] || ""
+        connected: root.connection.state === "ok" || root.connection.state === "loading"
+        scope: root.overlay.scope
+        tipLayer: keyRoot
+        // A click while a field edits or a blocking overlay waits does nothing.
+        onKey: function(event) { if (!root.overlay.editing && !setupView.confirming && !root.paletteOpen && root.trackAsk === null && !contextMenu.open) root.handleKey(event) }
+        onRun: function(id) { root.runFromPointer(id) }
       }
 
       Item {
-        anchors.top: tabs.bottom
-        anchors.bottom: status.top
-        anchors.left: parent.left
+        anchors.top: parent.top
+        anchors.bottom: hintArea.top
+        anchors.left: navRail.right
         anchors.right: parent.right
 
         LibraryView {
           id: libraryView
-          anchors.fill: parent
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.rightMargin: root.paneMargin
           visible: root.view === "library" && screen === "grid"
+          paneMode: Pane.mode(root.contentWidth)
+          paneShown: root.paneShown
+          paneFocused: root.paneFocused
+          paneManga: root.paneDetail !== null && root.paneDetail.open && root.paneDetail.next ? root.paneDetail.detail.mangaId : -1
+          paneChapter: paneManga !== -1 ? root.paneDetail.next.number : -1
+          uncovered: !root.paletteOpen && !mangaDetail.open && !trackPanel.open && /^(library|manga|menu|track-ask)/.test(root.overlay.scope)
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" && root.overlay.editing !== "library"
+          tipLayer: keyRoot
+          onCommand: function(id) { root.runFromPointer(id) }
+          onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
+          optionsDocked: root.optionsDocked
+          hoverTracked: root.paneShown && root.followsHover
+          onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
           config: root.config
           configPath: root.configPath
@@ -897,30 +1125,47 @@ Scope {
           onEditEnded: keyRoot.forceActiveFocus()
           onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
           onDownloads: function(reply) { downloadsView.apply(reply) }
-          onEdited: root.fetchLibrary()
+          onEdited: {
+            root.fetchLibrary()
+            if (root.paneDetail) root.paneDetail.reload()
+          }
           onRead: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloadMenu: function(set) { nextChapters.openFor(set) }
+          onSearchSources: function(query) {
+            root.run("view.browse")
+            browseView.searchEverywhere(query)
+          }
+          onMigrate: function(list) { migrateView.startList(list) }
           onCheck: function(categories, done) { done(updatesView.check(categories)) }
           onQuit: root.run("window.quit")
+          menuOpen: contextMenu.open
+          onMenuRequested: function(x, y) { root.showMenu("cover", Qt.point(x, y)) }
         }
 
         CategoriesView {
           id: categoriesView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           anchors.fill: parent
           visible: root.view === "library" && libraryView.screen === "categories"
           theme: theme
           config: root.config
           categories: root.connection.categories
           manga: root.connection.manga
+          hiddenIds: libraryView.hiddenIds
           loading: root.connection.state === "loading"
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
           onEdited: if (config) root.fetchLibrary()
+          onHide: function(id) { libraryView.toggleHidden(id) }
         }
 
         SettingsView {
           id: settingsView
+          keyScope: root.overlay.scope
+          blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "settings" && root.overlay.editing !== "login")
+          tipLayer: keyRoot
           anchors.fill: parent
           visible: root.view === "settings"
           theme: theme
@@ -941,6 +1186,7 @@ Scope {
           checkCount: checkView.countText
           onCheckWanted: checkView.load()
           onKey: function(event) { event.accepted = root.handleKey(event) }
+          onCommand: function(id) { root.runFromPointer(id) }
           onPicked: function(index) { root.settingsCursor = index }
           onEditEnded: keyRoot.forceActiveFocus()
         }
@@ -949,6 +1195,8 @@ Scope {
           id: extensionsView
           anchors.fill: parent
           visible: root.view === "browse" && browseView.screen === "extensions"
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           theme: theme
           config: root.config
           configPath: root.configPath
@@ -964,6 +1212,8 @@ Scope {
           id: browseView
           anchors.fill: parent
           visible: root.view === "browse" && (screen !== "extensions" || panel !== null)
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           theme: theme
           config: root.config
           configPath: root.configPath
@@ -977,22 +1227,40 @@ Scope {
 
         HistoryView {
           id: historyView
-          anchors.fill: parent
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.rightMargin: root.paneMargin
           visible: root.view === "history"
+          paneMode: Pane.mode(root.contentWidth)
+          onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           theme: theme
           config: root.config
           configPath: root.configPath
           // Off while the reader shows, so closing it reloads what it read.
           active: root.view === "history" && !reader.open
           onResume: function(manga, chapters, chapterId) { reader.start(manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+          onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
+          onMenuRequested: function(x, y) { root.showMenu("history", Qt.point(x, y)) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
         }
 
         UpdatesView {
           id: updatesView
-          anchors.fill: parent
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.left: parent.left
+          anchors.right: parent.right
+          anchors.rightMargin: root.paneMargin
           visible: root.view === "updates"
+          paneMode: Pane.mode(root.contentWidth)
+          onPoked: root.paneState = Pane.reduce(root.paneState, { type: "focusGrid" })
           downloadedOnly: root.downloadedOnly
           theme: theme
           config: root.config
@@ -1004,11 +1272,15 @@ Scope {
           onMark: function(chapters, action, mangaIds) { root.markChapters(chapters, action, mangaIds) }
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, false) }
           onDownloads: function(reply) { downloadsView.apply(reply) }
+          onMenuRequested: function(x, y) { root.showMenu("update", Qt.point(x, y)) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
         }
 
         SetupView {
           id: setupView
+          keyScope: root.overlay.scope
+          blocked: root.paletteOpen || (root.overlay.editing !== "" && root.overlay.editing !== "setup")
+          tipLayer: keyRoot
           anchors.fill: parent
           visible: root.view === "setup"
           theme: theme
@@ -1033,6 +1305,9 @@ Scope {
 
         LibraryCheckView {
           id: checkView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+          tipLayer: keyRoot
           anchors.fill: parent
           visible: root.view === "check"
           active: visible
@@ -1045,6 +1320,8 @@ Scope {
 
         UpcomingView {
           id: upcomingView
+          keyScope: root.overlay.scope
+          blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
           anchors.fill: parent
           visible: root.view === "upcoming"
           // Off under the manga detail, so closing it shows a changed interval.
@@ -1061,9 +1338,152 @@ Scope {
           anchors.centerIn: parent
           visible: Model.viewIndex(root.view) !== -1 && ["library", "updates", "history", "settings", "browse"].indexOf(root.view) === -1
           text: visible ? Model.VIEWS[Model.viewIndex(root.view)].title + " comes in a later version" : ""
-          color: theme.muted
+          color: theme.textMuted
           font.family: theme.fontFamily
           font.pixelSize: theme.fontSize
+        }
+
+        // The Library's pane, under every overlay that can open over it.
+        Item {
+          id: paneBox
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.right: parent.right
+          width: root.paneShown ? root.paneWidth : 0
+          visible: root.paneShown
+          clip: true
+
+          Loader {
+            id: paneLoader
+            anchors.fill: parent
+            anchors.leftMargin: 2
+            active: false
+            asynchronous: true
+            onLoaded: root.paneSync()
+
+            sourceComponent: MangaDetail {
+              id: paneItem
+              pane: true
+              paneBack: root.view === "updates" ? "updates" : root.view === "history" ? "history" : "grid"
+              focused: root.paneFocused
+              theme: theme
+              config: root.config
+              downloadedOnly: root.downloadedOnly
+              configPath: root.configPath
+              coverAccent: root.settingsState.values.coverAccent === true
+              categories: root.connection.categories
+              onCategorized: if (config) root.fetchLibrary()
+              onCoverSet: if (config) root.fetchLibrary()
+              onTextsEdited: libraryView.staleTexts()
+              pageFolder: root.settingsState.values.pageFolder || ""
+              onLibraryChanged: function(mangaId, inLibrary) {
+                browseView.markInLibrary(mangaId, inLibrary)
+                if (inLibrary) root.addedToLibrary(mangaId)
+                else root.fetchLibrary()
+              }
+              queue: downloadsView.queue.items
+              onDownloads: function(reply) { downloadsView.apply(reply) }
+              libraryManga: root.connection.manga
+              onRead: function(chapters, chapterId) { reader.start(paneItem.manga, chapters, chapterId, root.settingsState.values.defaultReadingMode, false) }
+              onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
+              // As the overlay's, once the click has given the pane the keys.
+              keyScope: root.trackAsk ? root.overlay.scope : ownScope
+              tipLayer: keyRoot
+              onPoked: root.panePointed()
+              onToolMenuRequested: function(kind, context, x, y) {
+                root.panePointed()
+                contextMenu.show(kind, context, x, y)
+              }
+              // "Open full page" is the list's own command, on its cursor.
+              onCommand: function(id) {
+                if (id.indexOf("manga.") === 0) root.panePointed()
+                root.runFromPointer(id)
+              }
+              onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
+              onKey: function(event) {
+                root.panePointed()
+                event.accepted = root.handleKey(event)
+              }
+              onEditEnded: keyRoot.forceActiveFocus()
+              skipFiltered: root.settingsState.values.skipFiltered
+            }
+          }
+
+          Text {
+            textFormat: Text.PlainText
+            anchors.centerIn: parent
+            visible: root.paneDetail === null || !root.paneDetail.open
+            text: root.paneTarget === null ? "No manga" : "Loading"
+            color: theme.textMuted
+            font.family: theme.fontFamily
+            font.pixelSize: theme.fontSmall
+          }
+
+          // Its left edge: the accent while the pane holds the keys.
+          Rectangle {
+            width: root.paneFocused ? 2 : 1
+            height: parent.height
+            color: root.paneFocused ? theme.accent : theme.borderStrong
+          }
+
+          // Drag to resize; a release saves the width.
+          MouseArea {
+            width: 6
+            height: parent.height
+            cursorShape: Qt.SplitHCursor
+            property real startX: 0
+            property real startWidth: 0
+            onPressed: function(mouse) {
+              startX = mapToItem(null, mouse.x, 0).x
+              startWidth = paneBox.width
+            }
+            onPositionChanged: function(mouse) {
+              if (pressed) root.paneDrag = Pane.width(startWidth - (mapToItem(null, mouse.x, 0).x - startX), root.contentWidth, root.paneGridMin)
+            }
+            onReleased: {
+              if (root.paneDrag) paneStore.set([{ key: "paneWidth", value: String(root.paneDrag) }])
+              root.paneDrag = 0
+            }
+          }
+        }
+
+        // The sort and filter panel, docked: the pane's column and edge, over
+        // the pane, which keeps its state under it. The grid keeps its width.
+        // Loaded only while open so cold start builds none of its rows.
+        Loader {
+          anchors.top: parent.top
+          anchors.bottom: parent.bottom
+          anchors.right: parent.right
+          width: paneBox.width
+          active: root.optionsDocked
+          sourceComponent: Rectangle {
+            color: theme.canvas
+
+            // Under the panel: a click never reaches the pane beneath it.
+            MouseArea {
+              anchors.fill: parent
+            }
+
+            LibraryOptions {
+              anchors.fill: parent
+              anchors.margins: libraryView.theme.px(8)
+              theme: libraryView.theme
+              tipLayer: keyRoot
+              onKey: function(event) { root.handleKey(event) }
+              onRun: function(id) { root.runFromPointer(id) }
+              rows: libraryView.optionRows
+              cursor: libraryView.optionsCursor
+              scope: root.overlay.scope
+              onPointed: function(index) { libraryView.pointOption(index) }
+              onClosed: libraryView.ready()
+            }
+
+            Rectangle {
+              width: 1
+              height: parent.height
+              color: theme.borderStrong
+            }
+          }
         }
 
         MangaDetail {
@@ -1073,9 +1493,11 @@ Scope {
           config: root.config
           downloadedOnly: root.downloadedOnly
           configPath: root.configPath
+          coverAccent: root.settingsState.values.coverAccent === true
           categories: root.connection.categories
           onCategorized: if (config) root.fetchLibrary()
           onCoverSet: if (config) root.fetchLibrary()
+          onTextsEdited: libraryView.staleTexts()
           pageFolder: root.settingsState.values.pageFolder || ""
           onLibraryChanged: function(mangaId, inLibrary) {
             browseView.markInLibrary(mangaId, inLibrary)
@@ -1089,6 +1511,12 @@ Scope {
           onMark: function(chapters, action, mangaId) { root.markChapters(chapters, action, [mangaId]) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
+          backLabel: Model.viewIndex(root.view) === -1 ? "Back" : Model.VIEWS[Model.viewIndex(root.view)].title
+          keyScope: root.overlay.scope
+          tipLayer: keyRoot
+          onCommand: function(id) { root.runFromPointer(id) }
+          onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
+          onMenuRequested: function(x, y) { root.showMenu("chapter", Qt.point(x, y)) }
           skipFiltered: root.settingsState.values.skipFiltered
         }
 
@@ -1096,25 +1524,33 @@ Scope {
         MouseArea {
           anchors.fill: parent
           visible: trackPanel.open
+          hoverEnabled: true
+          onWheel: function(wheel) { wheel.accepted = true }
         }
 
         TrackPanel {
           id: trackPanel
           anchors.top: parent.top
           anchors.right: parent.right
-          anchors.margins: theme.fontSize * 2
-          width: Math.min(parent.width - theme.fontSize * 4, theme.fontSize * 52)
+          anchors.margins: libraryView.theme.px(24)
+          width: Math.min(parent.width - libraryView.theme.px(48), libraryView.theme.px(520))
+          keyScope: root.overlay.scope
+          tipLayer: keyRoot
+          onCommand: function(id) { root.runFromPointer(id) }
           theme: theme
           config: root.config
           configPath: root.configPath
-          active: mangaDetail.open
+          active: mangaDetail.open || root.paneFocused
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
-          onChaptersChanged: mangaDetail.reload()
+          onChaptersChanged: root.reloadDetails()
         }
 
         MigrateView {
           id: migrateView
+          keyScope: root.overlay.scope
+          blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "migrate")
+          tipLayer: keyRoot
           anchors.fill: parent
           theme: theme
           config: root.config
@@ -1132,53 +1568,27 @@ Scope {
         }
       }
 
-      Item {
-        id: status
+      Rectangle {
+        id: hintArea
         anchors.bottom: parent.bottom
-        anchors.left: parent.left
+        anchors.left: navRail.right
         anchors.right: parent.right
-        anchors.leftMargin: theme.fontSize * 2
-        anchors.rightMargin: theme.fontSize * 2
-        // A hint wider than the space beside the connection state wraps,
-        // and the bar grows up to hold it.
-        height: Math.max(theme.fontSize * 2.5, hintBar.height + theme.fontSize)
-
-        Text {
-          id: connectionText
-          anchors.left: parent.left
-          anchors.verticalCenter: parent.verticalCenter
-          // The modes on follow, in the accent color, as Mihon's banners.
-          // Styled for that color; the states and Settings.modes are constant text.
-          textFormat: Text.StyledText
-          text: [({ loading: "connecting", ok: "connected", "no-config": "no server config", down: "server down", unauthorized: "unauthorized", error: "server error" })[root.connection.state]].concat(Settings.modes(root.settingsState.values).map(function(m) { return "<font color='" + theme.accent + "'>" + m + "</font>" })).join("&nbsp;&nbsp;&nbsp;")
-          readonly property string barState: root.connection.state
-          color: barState === "ok" || barState === "loading" ? theme.muted : theme.urgent
-          font.family: theme.fontFamily
-          font.pixelSize: theme.fontSmall
-        }
+        // A hint that wraps grows the bar up to hold it.
+        height: Math.max(theme.px(32), hintBar.height + theme.px(12))
+        color: theme.rail
 
         HintBar {
           id: hintBar
-          anchors.right: parent.right
+          anchors.left: parent.left
+          anchors.leftMargin: theme.fontSize * 2
           anchors.verticalCenter: parent.verticalCenter
           text: root.overlay.hint
           // An edit field's or a consent's hint names fixed keys.
           scope: root.keyProblems === null || root.overlay.editing || setupView.confirming ? "" : root.overlay.scope
-          maxWidth: parent.width - connectionText.width - theme.fontSize * 2 - (codeHint.visible ? codeHint.width + theme.fontSize * 2 : 0)
+          maxWidth: parent.width - theme.fontSize * 4
           theme: theme
-          onKey: function(event) { root.handleKey(event) }
-        }
-
-        HintBar {
-          id: codeHint
-          anchors.left: connectionText.right
-          anchors.leftMargin: theme.fontSize * 2
-          anchors.verticalCenter: parent.verticalCenter
-          visible: root.code.changed
-          text: root.code.changed ? "new version   Q restart" : ""
-          scope: root.overlay.scope
-          color: theme.accent
-          theme: theme
+          commandOf: function(event) { return Commands.dispatch({ palette: root.paletteOpen, view: root.overlay.scope, editing: root.overlay.editing, confirming: setupView.confirming }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
+          confirming: Overlays.armed(root.overlay.scope, { libraryView: libraryView, updatesView: updatesView, historyView: historyView, downloadsView: downloadsView, categoriesView: categoriesView, extensionsView: extensionsView, settingsView: settingsView })
           onKey: function(event) { root.handleKey(event) }
         }
       }
@@ -1186,26 +1596,45 @@ Scope {
       ReaderView {
         id: reader
         anchors.fill: parent
+        keyScope: root.overlay.scope
+        blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "reader")
+        tipLayer: keyRoot
         theme: theme
         config: root.config
         configPath: root.configPath
         downloadsOff: false
         values: root.settingsState.values
+        menuOpen: contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")
+        readerMenuOpen: contextMenu.open && contextMenu.kind === "reader"
+        onMenuRequested: function(x, y) { root.showMenu("page", Qt.point(x, y)) }
+        onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
+        onCommand: function(id) { root.runFromPointer(id) }
+        onChapterChanged: if (contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
+        onOpenChanged: if (!open && contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
+        onCoverSet: {
+          root.fetchLibrary()
+          root.reloadDetails()
+        }
         onKey: function(event) { event.accepted = root.handleKey(event) }
         onEditEnded: keyRoot.forceActiveFocus()
         onSetting: function(row, value) { root.saveSetting(row, value) }
         onClosed: function(chapterId) {
+          if (contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
           mangaDetail.reread(chapterId)
+          if (root.paneDetail) root.paneDetail.reread(chapterId)
           updatesView.load()
           root.fetchLibrary()
         }
-        onDeleted: mangaDetail.reload()
+        onDeleted: root.reloadDetails()
         onCaughtUpOn: function(mangaId) { root.lookUpNext(mangaId) }
         onNextManga: root.peek(true)
+        covered: syncView.open || restoreView.open || downloadsView.open || readingCard.open || stats.open
       }
 
       DownloadsView {
         id: downloadsView
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
         anchors.fill: parent
         theme: theme
         config: root.config
@@ -1214,9 +1643,13 @@ Scope {
         lastRun: nextChapters.lastRun
         onLeftQueue: function(items) {
           mangaDetail.downloadsLeft(items)
+          if (root.paneDetail) root.paneDetail.downloadsLeft(items)
           updatesView.load()
         }
         onKey: function(event) { root.handleKey(event) }
+        onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
+        // The menu acts on the cursor's download: it closes when that is another one.
+        onCursorChapterChanged: if (contextMenu.open && contextMenu.kind === "download") contextMenu.close()
       }
 
       NextChaptersMenu {
@@ -1231,11 +1664,16 @@ Scope {
           downloadsView.run("downloads.open")
         }
         onKey: function(event) { event.accepted = root.handleKey(event) }
+        scope: root.overlay.scope
+        onCommand: function(id) { root.runFromPointer(id) }
         onEditEnded: keyRoot.forceActiveFocus()
       }
 
       SyncView {
         id: syncView
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         config: root.config
@@ -1245,6 +1683,9 @@ Scope {
 
       RestoreView {
         id: restoreView
+        keyScope: root.overlay.scope
+        blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "restore")
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         folder: root.settingsState.values.syncFolder
@@ -1256,15 +1697,22 @@ Scope {
 
       StatsView {
         id: stats
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         config: root.config
         configPath: root.configPath
         onKey: function(event) { root.handleKey(event) }
+        settle: reader.settled
       }
 
       ReadingCard {
         id: readingCard
+        keyScope: root.overlay.scope
+        blocked: root.overlay.editing !== "" || root.paletteOpen || setupView.confirming
+        tipLayer: keyRoot
         anchors.fill: parent
         theme: theme
         config: root.config
@@ -1273,26 +1721,163 @@ Scope {
         onKey: function(event) { root.handleKey(event) }
       }
 
-      // Mihon's snackbar after a mark read, kept until answered.
-      Rectangle {
-        anchors.bottom: status.top
-        anchors.horizontalCenter: parent.horizontalCenter
-        width: askText.implicitWidth + theme.fontSize * 3
-        height: askText.implicitHeight + theme.fontSize * 1.5
+      // While the tracker question shows, everything beneath waits for its answer.
+      MouseArea {
+        anchors.top: parent.top
+        anchors.bottom: reader.open ? parent.bottom : hintArea.top
+        anchors.left: parent.left
+        anchors.right: parent.right
         visible: root.trackAsk !== null
-        color: theme.panel
-        border.width: 1
-        border.color: theme.panelBorder
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(wheel) { wheel.accepted = true }
+      }
 
-        Text {
-          id: askText
-          textFormat: Text.PlainText
-          anchors.centerIn: parent
-          text: root.trackAsk ? Chapters.trackAskText(root.trackAsk) : ""
-          color: theme.foreground
-          font.family: theme.fontFamily
-          font.pixelSize: theme.fontSize
+      // Mihon's snackbar after a mark read, kept until answered (Yes, No, Esc).
+      Loader {
+        id: trackAskBar
+        active: root.trackAsk !== null
+        anchors.bottom: reader.open ? parent.bottom : hintArea.top
+        anchors.bottomMargin: reader.open ? Math.max(reader.bottomBarHeight, theme.px(12)) + theme.px(12) : theme.px(12)
+        anchors.horizontalCenter: reader.open ? parent.horizontalCenter : hintArea.horizontalCenter
+        sourceComponent: Item {
+          id: snackbar
+          readonly property real maxW: Math.max(theme.px(280), hintArea.width - theme.px(32))
+          width: Math.min(maxW, snackRow.implicitWidth + theme.px(32))
+          height: snackRow.implicitHeight + theme.px(20)
+
+          MouseArea {
+            anchors.fill: parent
+            z: 100
+            acceptedButtons: Qt.AllButtons
+            onPressed: function(mouse) {
+              const at = mapToItem(null, mouse.x, mouse.y)
+              Menus.pressed(root.trackAskPresses, at.x, at.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+              mouse.accepted = false
+            }
+          }
+
+          RectangularShadow {
+            anchors.fill: snackFrame
+            offset.y: 16
+            blur: 40
+            radius: snackFrame.radius
+            color: Qt.rgba(0, 0, 0, 0.62)
+          }
+
+          Rectangle {
+            id: snackFrame
+            anchors.fill: parent
+            radius: theme.px(12)
+            color: theme.elevated
+            border.width: 1
+            border.color: theme.borderStrong
+          }
+
+          MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            hoverEnabled: true
+            onWheel: function(wheel) { wheel.accepted = true }
+          }
+
+          Row {
+            id: snackRow
+            anchors.centerIn: parent
+            spacing: theme.px(12)
+
+            Icon {
+              anchors.verticalCenter: parent.verticalCenter
+              name: "tracking"
+              color: theme.accent
+              size: theme.px(16)
+            }
+
+            Text {
+              id: askText
+              textFormat: Text.PlainText
+              anchors.verticalCenter: parent.verticalCenter
+              width: Math.min(implicitWidth, snackbar.maxW - yesBtn.width - noBtn.width - theme.px(88))
+              elide: Text.ElideRight
+              text: root.trackAsk ? Chapters.trackAskText(root.trackAsk) : ""
+              color: theme.textPrimary
+              font.family: theme.fontFamily
+              font.pixelSize: theme.px(13)
+              font.weight: Font.Medium
+            }
+
+            Button {
+              id: yesBtn
+              anchors.verticalCenter: parent.verticalCenter
+              theme: libraryView.theme
+              height: libraryView.theme.px(32)
+              variant: "primary"
+              holdOff: trackAskSettle.running
+              text: "Yes"
+              showKey: true
+              command: "trackAsk.yes"
+              scope: root.overlay.scope
+              tipLayer: keyRoot
+              onKey: root.answerTrackAsk("trackAsk.yes")
+              onRun: root.answerTrackAsk("trackAsk.yes")
+            }
+
+            Button {
+              id: noBtn
+              anchors.verticalCenter: parent.verticalCenter
+              theme: libraryView.theme
+              height: libraryView.theme.px(32)
+              holdOff: trackAskSettle.running
+              text: "No"
+              showKey: true
+              command: "trackAsk.no"
+              scope: root.overlay.scope
+              tipLayer: keyRoot
+              onKey: root.answerTrackAsk("trackAsk.no")
+              onRun: root.answerTrackAsk("trackAsk.no")
+            }
+          }
         }
+      }
+
+      // Over the views, the hint bar, the overlays and the reader (for page
+      // right-click); only the palette is over it.
+      ContextMenu {
+        id: contextMenu
+        anchors.fill: parent
+        // Not "theme: theme": the id shadows the property, and qmllint says so.
+        theme: libraryView.theme
+        blocked: root.paletteOpen
+        onPointerClosed: function(x, y) {
+          if (contextMenu.kind === "reader" || contextMenu.kind === "page") root.armMenuGuard(x, y)
+        }
+        onChosen: function(ids) {
+          ids.forEach(function(id) {
+            libraryView.keyed(id)
+            updatesView.paneNote = ""
+            historyView.paneNote = ""
+            if (id !== "updates.deleteDownload") updatesView.armed = false
+            if (id !== "downloads.clear") downloadsView.armed = false
+            if (id !== "history.remove" && id !== "history.clear") historyView.armed = ""
+            if (id !== "categories.remove") categoriesView.armed = -1
+            if (id !== "settings.activate") settingsView.armedAction = -1
+            root.run(id)
+          })
+        }
+      }
+
+      // Keeps only the second press of a double click (within ~10 px and one
+      // double-click interval of the menu click) from landing on the page beneath.
+      // Clicks elsewhere and wheel events pass straight through.
+      MouseArea {
+        readonly property real radius: 10
+        x: root.menuGuardX - radius
+        y: root.menuGuardY - radius
+        width: radius * 2 + 1
+        height: radius * 2 + 1
+        visible: menuGuard.running && !contextMenu.open
+        acceptedButtons: Qt.AllButtons
+        onWheel: function(wheel) { wheel.accepted = false }
       }
 
       CommandPalette {
@@ -1300,7 +1885,19 @@ Scope {
         anchors.fill: parent
         visible: root.paletteOpen
         theme: theme
+        tipLayer: keyRoot
         onKey: function(event) { event.accepted = root.handleKey(event) }
+        onPointerClosed: paletteGuard.restart()
+      }
+
+      // Keeps the second press of a double click that closed the palette from
+      // landing on the view beneath it.
+      MouseArea {
+        anchors.fill: parent
+        visible: paletteGuard.running && !root.paletteOpen
+        acceptedButtons: Qt.AllButtons
+        hoverEnabled: true
+        onWheel: function(wheel) { wheel.accepted = true }
       }
     }
   }

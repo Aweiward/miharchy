@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 import "History.js" as History
@@ -35,20 +36,119 @@ Item {
   // as in Mihon.
   property string query: ""
   property bool editing: false
-  readonly property alias searchField: field
+  readonly property alias searchField: search.field
+
+  // Pane.mode of the window: the pane's key shows in the hint.
+  property string paneMode: "none"
+  property string paneNote: ""
 
   readonly property var entries: History.search(history.entries, query)
   readonly property var notice: History.notice(history, configPath, query)
-  readonly property string hint: "j k move   enter resume   x remove   X clear all   c reading card   s statistics   " + (query ? "esc clear search   " : "/ search   ")
+  readonly property string paneHint: paneMode === "docked" ? "i pane   " : paneMode === "drawer" ? "p pane   " : ""
+  readonly property string hint: "j k move   enter open manga   space resume   x remove   X clear all   " + paneHint + "c reading card   s statistics   " + (query ? "esc clear search   " : "/ search   ")
 
   // chapters: newest first, as the manga detail holds them.
   signal resume(var manga, var chapters, int chapterId)
+  // Enter opens the manga's full page, matching Library.
+  signal openManga(int mangaId)
+  // A click on a history row returns focus from the pane.
+  signal poked()
+  // Right-click on a history row opens the context menu at x, y (window coords).
+  signal menuRequested(real x, real y)
   // A double click sends Enter, as typed.
   signal key(var event)
   signal editEnded()
 
-  onActiveChanged: if (active) reload()
-  onQueryChanged: cursor = 0
+  // The window's command scope, and whether a field, the palette or Setup's
+  // confirm has the keys. A click acts only while the keys are here, so it
+  // never skips one of those, the tracker question or an overlay.
+  property string keyScope: "history"
+  property bool blocked: editing
+  readonly property bool live: !blocked && keyScope === "history"
+  // The pane or an overlay has the keys: the cursor's ring goes quiet.
+  readonly property color ring: !blocked && keyScope === "history" ? theme.accent : theme.cursorIdle
+
+  readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
+  readonly property bool compact: width < theme.px(820)
+  readonly property string order: entries.map(function(e) { return e.mangaId }).join()
+
+  // A confirm does not wait behind an overlay or the focused pane.
+  onLiveChanged: if (!live) armed = ""
+  // Rows moved under the pointer on their own.
+  onOrderChanged: settle.restart()
+
+  Timer {
+    id: settle
+    interval: Application.styleHints.mouseDoubleClickInterval
+  }
+
+  property var presses: Menus.presses()
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
+
+  // A click on a control: its command's key. index: the row it is on, where
+  // the cursor goes first.
+  function press(id, index) {
+    if (blocked) return
+    // A click while the pane asks to remove its manga is that question's cancel.
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live || (index !== undefined && settle.running)) return
+    if (!Menus.takes(presses, id, index === undefined ? undefined : entries[index] && entries[index].mangaId)) return
+    // Esc with no search quits the window.
+    if (id === "history.clearSearch" && !query) return
+    if (index !== undefined) cursor = index
+    const event = Commands.press(id, "history")
+    if (event) key(event)
+    else run(id)
+  }
+
+  // Keep: not the key Esc, which quits from here.
+  function keep() {
+    if (live && Menus.takes(presses, "keep")) armed = ""
+  }
+
+  // A click moves the cursor as j and k do; a double click then sends Enter.
+  function point(index, twice) {
+    if (blocked) return
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live) return
+    // A double click opens only if its first press was on this row too.
+    const same = Menus.takes(presses, "row", entries[index] && entries[index].mangaId)
+    armed = ""
+    cursor = index
+    if (twice && same) key(Commands.enter())
+  }
+
+  // The menu at x, y (window coordinates) for the clicked row.
+  function context(index, x, y) {
+    if (blocked) return
+    const asking = keyScope === "manga-remove"
+    if (Menus.paneHas(keyScope)) poked()
+    if (asking || !live || !Menus.takes(presses, "menu", entries[index] && entries[index].mangaId)) return
+    armed = ""
+    cursor = index
+    menuRequested(x, y)
+  }
+
+  onActiveChanged: {
+    armed = ""
+    if (active) reload()
+  }
+  onQueryChanged: {
+    armed = ""
+    cursor = 0
+  }
   // A missing core.json leaves config null from the start, so onConfigChanged never fires.
   Component.onCompleted: if (!config) history = History.reduce(history, { type: "config-missing" })
   onConfigChanged: {
@@ -110,6 +210,18 @@ Item {
     step()
   }
 
+  function menuContext() {
+    const entry = entries[cursor]
+    if (!entry) return null
+    return { config: !!config }
+  }
+
+  function cursorCorner() {
+    const item = list.itemAtIndex(cursor)
+    const fs = theme.fontSize
+    return item ? item.mapToItem(null, fs, fs) : view.mapToItem(null, fs * 2, fs * 4)
+  }
+
   function run(id) {
     var entry = entries[cursor] || null
     var wasArmed = armed
@@ -123,6 +235,9 @@ Item {
         reload()
         break
       case "history.open":
+        if (entry) openManga(entry.mangaId)
+        break
+      case "history.resume":
         if (entry && !opening) open(entry)
         break
       case "history.remove":
@@ -138,8 +253,8 @@ Item {
         break
       case "history.search":
         editing = true
-        field.text = query
-        field.forceActiveFocus()
+        search.field.text = query
+        search.field.forceActiveFocus()
         break
       case "history.commit":
         editing = false
@@ -156,60 +271,138 @@ Item {
     }
   }
 
-  Row {
-    id: searchRow
-    x: view.theme.fontSize * 2.5
-    y: view.theme.fontSize
-    height: visible ? view.theme.fontSize * 1.5 : 0
-    spacing: view.theme.fontSize * 0.5
-    visible: view.editing || view.query !== ""
-
-    Text {
-      textFormat: Text.PlainText
-      text: "/"
-      color: view.theme.accent
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-    }
-
-    TextInput {
-      id: field
-      width: view.theme.fontSize * 30
-      enabled: view.editing
-      clip: true
-      color: view.theme.foreground
-      selectionColor: view.theme.selected
-      font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
-      onTextChanged: if (view.editing) view.query = text
-      Keys.onPressed: function(event) { view.key(event) }
-    }
+  component Act: Button {
+    property var row
+    theme: view.theme
+    height: view.theme.px(34)
+    width: text === "" ? height : implicitWidth
+    onRun: function(id) { view.press(id, row) }
+    onKey: view.press(command, row)
   }
 
-  Text {
+  component Tool: IconButton {
+    property var row
+    theme: view.theme
+    onRun: function(id) { view.press(id, row) }
+    onKey: view.press(command, row)
+  }
+
+  Item {
     id: head
-    textFormat: Text.PlainText
-    anchors.top: searchRow.visible ? searchRow.bottom : parent.top
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.margins: view.theme.fontSize * 2
-    wrapMode: Text.Wrap
-    visible: text !== ""
-    text: view.armed === "clear" ? "X again to clear all history. Read state stays." : view.error ? view.error : view.opening ? "Opening " + view.entries[view.cursor].title : ""
-    color: view.armed === "clear" || view.error ? view.theme.urgent : view.theme.muted
-    font.family: view.theme.fontFamily
-    font.pixelSize: view.theme.fontSmall
+    x: view.pad
+    y: view.theme.px(16)
+    width: parent.width - x * 2
+    height: view.theme.px(56)
+
+    WidgetPanel.Entry {
+      id: search
+      theme: view.theme
+      width: Math.max(view.theme.px(160), Math.min(view.theme.px(280), parent.width - tools.width - view.theme.px(12)))
+      placeholder: "Search history"
+      doneTip: "Keep the search"
+      command: "history.search"
+      typing: view.editing
+      shown: view.query
+      onOpened: view.press("history.search")
+      onSent: function(event) { view.key(event) }
+      // The clear button on a kept search, as Esc.
+      onEmptied: view.press("history.clearSearch")
+    }
+
+    Connections {
+      target: search.field
+      function onTextChanged() { if (view.editing) view.query = search.field.text }
+    }
+
+    // A press between the toolbar's buttons does nothing.
+    MouseArea {
+      anchors.fill: tools
+    }
+
+    Loader {
+      id: tools
+      active: view.visible
+      anchors.right: parent.right
+      sourceComponent: Row {
+        spacing: view.theme.px(6)
+
+        Act {
+          visible: view.armed !== "clear"
+          variant: "danger"
+          icon: "trash"
+          text: "Clear history"
+          disabled: !view.history.entries.length
+          reason: "No history"
+          command: "history.clear"
+        }
+
+        Act {
+          visible: view.armed === "clear"
+          variant: "danger"
+          icon: "trash"
+          text: "Clear all history"
+          command: "history.clear"
+        }
+
+        Act {
+          visible: view.armed === "clear"
+          text: "Keep"
+          onClicked: view.keep()
+        }
+
+        Act {
+          icon: "heart"
+          text: view.compact ? "" : "Reading card"
+          tip: "Reading card"
+          command: "readingCard.open"
+        }
+
+        Act {
+          icon: "list"
+          text: view.compact ? "" : "Statistics"
+          tip: "Statistics"
+          command: "stats.open"
+        }
+
+        Tool {
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          icon: "reload"
+          tip: "Reload history"
+          command: "history.reload"
+        }
+
+        Tool {
+          visible: view.paneMode !== "none"
+          restFill: theme.surface
+          restBorder: theme.borderSubtle
+          icon: "pane"
+          tip: "Show the pane"
+          command: view.paneMode === "drawer" ? "history.paneDrawer" : "history.paneToggle"
+        }
+      }
+    }
+
+    // Its room is always there, so a confirm never moves the list.
+    Text {
+      textFormat: Text.PlainText
+      anchors.bottom: parent.bottom
+      width: parent.width
+      elide: Text.ElideRight
+      text: view.armed === "clear" ? "X again to clear all history. Read state stays." : view.error ? view.error : view.opening && view.entries[view.cursor] ? "Opening " + view.entries[view.cursor].title : view.paneNote
+      color: view.armed === "clear" || view.error ? view.theme.urgent : view.theme.textMuted
+      font.family: view.theme.fontFamily
+      font.pixelSize: view.theme.px(12)
+    }
   }
 
   ListView {
     id: list
-    anchors.top: head.visible ? head.bottom : searchRow.visible ? searchRow.bottom : parent.top
+    anchors.top: head.bottom
+    anchors.topMargin: view.theme.px(4)
     anchors.bottom: parent.bottom
-    anchors.left: parent.left
-    anchors.right: parent.right
-    anchors.leftMargin: view.theme.fontSize * 2
-    anchors.rightMargin: view.theme.fontSize * 2
-    anchors.topMargin: head.visible ? view.theme.fontSize : view.theme.fontSize * 2
+    x: view.pad - view.theme.px(8)
+    width: parent.width - x * 2
     visible: view.notice === null
     clip: true
     model: RowModel {
@@ -222,45 +415,55 @@ Item {
       required property var modelData
       required property int index
       readonly property bool current: index === view.cursor
+      readonly property bool asked: view.armed === String(modelData.mangaId)
       readonly property string day: History.day(modelData.at, view.now)
       // While the rows catch up with entries, index - 1 may be past its end.
       readonly property bool firstOfDay: index === 0 || !view.entries[index - 1] || History.day(view.entries[index - 1].at, view.now) !== day
       width: list.width
+      spacing: view.theme.px(2)
 
       Text {
         textFormat: Text.PlainText
         visible: entry.firstOfDay
-        topPadding: entry.index === 0 ? 0 : view.theme.fontSize
-        bottomPadding: view.theme.fontSize * 0.5
+        x: view.theme.px(8)
+        height: view.theme.px(entry.index ? 38 : 26)
+        verticalAlignment: Text.AlignBottom
+        bottomPadding: view.theme.px(6)
         text: entry.day
-        color: view.theme.accent
+        color: view.theme.textPrimary
         font.family: view.theme.fontFamily
-        font.pixelSize: view.theme.fontSmall
+        font.pixelSize: view.theme.px(15)
+        font.weight: Font.DemiBold
       }
 
       Rectangle {
         width: parent.width
-        height: view.theme.fontSize * 5
-        color: entry.current ? view.theme.selected : "transparent"
+        height: view.theme.px(62)
+        radius: view.theme.px(8)
+        color: over.hovered ? view.theme.surface : "transparent"
+        border.width: entry.current ? 2 : 0
+        border.color: view.ring
+
+        HoverHandler { id: over }
 
         MouseArea {
           anchors.fill: parent
-          // Not while the search field types, as the keys do.
-          enabled: !view.editing
-          onClicked: view.cursor = entry.index
-          onDoubleClicked: {
-            view.cursor = entry.index
-            view.key(Commands.enter())
+          acceptedButtons: Qt.LeftButton | Qt.RightButton
+          onPressed: function(mouse) {
+            if (mouse.button !== Qt.RightButton) return
+            const pt = mapToItem(null, mouse.x, mouse.y)
+            view.context(entry.index, pt.x, pt.y)
           }
+          onClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(entry.index, false) }
+          onDoubleClicked: function(mouse) { if (mouse.button === Qt.LeftButton) view.point(entry.index, true) }
         }
 
         Cover {
           id: coverBox
-          anchors.left: parent.left
-          anchors.leftMargin: view.theme.fontSize * 0.5
+          x: view.theme.px(8)
           anchors.verticalCenter: parent.verticalCenter
-          height: parent.height - view.theme.fontSize * 0.5
-          width: height / 1.5
+          height: view.theme.px(52)
+          width: view.theme.px(35)
           theme: view.theme
           config: view.config
           source: entry.modelData.cover
@@ -269,20 +472,21 @@ Item {
 
         Column {
           anchors.left: coverBox.right
-          anchors.leftMargin: view.theme.fontSize
-          anchors.right: status.left
-          anchors.rightMargin: view.theme.fontSize
+          anchors.leftMargin: view.theme.px(12)
+          anchors.right: entry.asked ? confirm.left : when.left
+          anchors.rightMargin: view.theme.px(12)
           anchors.verticalCenter: parent.verticalCenter
-          spacing: view.theme.fontSize * 0.25
+          spacing: view.theme.px(4)
 
           Text {
             textFormat: Text.PlainText
             width: parent.width
             elide: Text.ElideRight
             text: entry.modelData.title
-            color: entry.current ? view.theme.selectedText : view.theme.foreground
+            color: view.theme.textPrimary
             font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSize
+            font.pixelSize: view.theme.px(13)
+            font.weight: Font.Medium
           }
 
           Text {
@@ -290,22 +494,107 @@ Item {
             width: parent.width
             elide: Text.ElideRight
             text: entry.modelData.chapter + "   " + History.progress(entry.modelData)
-            color: view.theme.muted
+            color: view.theme.textSecondary
             font.family: view.theme.fontFamily
-            font.pixelSize: view.theme.fontSmall
+            font.pixelSize: view.theme.px(12)
           }
         }
 
         Text {
-          id: status
+          id: when
           textFormat: Text.PlainText
-          anchors.right: parent.right
-          anchors.rightMargin: view.theme.fontSize * 0.75
+          visible: !entry.asked
+          anchors.right: acts.left
+          anchors.rightMargin: view.theme.px(12)
           anchors.verticalCenter: parent.verticalCenter
-          text: view.armed === String(entry.modelData.mangaId) ? "x again to remove" : History.time(entry.modelData.at)
-          color: view.armed === String(entry.modelData.mangaId) ? view.theme.urgent : view.theme.muted
+          text: History.time(entry.modelData.at)
+          color: view.theme.textMuted
           font.family: view.theme.fontFamily
-          font.pixelSize: view.theme.fontSmall
+          font.pixelSize: view.theme.px(12)
+        }
+
+        // A press between the buttons does nothing; a double click on one is
+        // no double click on the row.
+        MouseArea {
+          anchors.fill: entry.asked ? confirm : acts
+          // Only over buttons that are there: a click with no hover first is the row's.
+          enabled: entry.asked || over.hovered || entry.current
+          onDoubleClicked: function() {}
+        }
+
+        Item {
+          id: acts
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(8)
+          anchors.verticalCenter: parent.verticalCenter
+          width: view.theme.px(102)
+          height: view.theme.px(30)
+          visible: !entry.asked
+
+          Loader {
+            active: !entry.asked && (over.hovered || entry.current)
+            sourceComponent: Row {
+              spacing: view.theme.px(6)
+
+              Tool {
+                width: view.theme.px(30)
+                height: width
+                icon: "play"
+                tip: "Resume"
+                command: "history.resume"
+                row: entry.index
+              }
+
+              Tool {
+                width: view.theme.px(30)
+                height: width
+                icon: "trash"
+                tip: "Remove from history"
+                command: "history.remove"
+                row: entry.index
+              }
+
+              IconButton {
+                id: more
+                theme: view.theme
+                width: view.theme.px(30)
+                height: width
+                icon: "more"
+                tip: "Menu"
+                onClicked: {
+                  const pt = more.mapToItem(null, 0, more.height + 4)
+                  view.context(entry.index, pt.x, pt.y)
+                }
+              }
+            }
+          }
+        }
+
+        Loader {
+          id: confirm
+          active: entry.asked
+          visible: entry.asked
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(8)
+          anchors.verticalCenter: parent.verticalCenter
+          sourceComponent: Row {
+            spacing: view.theme.px(6)
+
+            Act {
+              variant: "danger"
+              height: view.theme.px(32)
+              icon: "trash"
+              text: "Remove"
+              command: "history.remove"
+              row: entry.index
+            }
+
+            Act {
+              height: view.theme.px(32)
+              text: "Keep"
+              onClicked: view.keep()
+            }
+          }
         }
       }
     }
@@ -313,8 +602,8 @@ Item {
 
   Column {
     anchors.centerIn: parent
-    width: Math.min(parent.width - view.theme.fontSize * 4, view.theme.fontSize * 50)
-    spacing: view.theme.fontSize
+    width: Math.min(parent.width - view.pad * 2, view.theme.px(600))
+    spacing: view.theme.px(12)
     visible: view.notice !== null
 
     Text {
@@ -322,9 +611,10 @@ Item {
       width: parent.width
       horizontalAlignment: Text.AlignHCenter
       text: view.notice ? view.notice.title : ""
-      color: view.theme.foreground
+      color: view.theme.textPrimary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontHeading
+      font.pixelSize: view.theme.px(20)
+      font.weight: Font.DemiBold
     }
 
     Text {
@@ -333,9 +623,9 @@ Item {
       horizontalAlignment: Text.AlignHCenter
       wrapMode: Text.Wrap
       text: view.notice ? view.notice.detail : ""
-      color: view.theme.muted
+      color: view.theme.textMuted
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSize
+      font.pixelSize: view.theme.px(13)
     }
   }
 }

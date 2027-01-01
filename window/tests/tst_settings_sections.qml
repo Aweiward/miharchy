@@ -17,6 +17,16 @@ Item {
     config: ({ url: "http://127.0.0.1:9" })
   }
 
+  Component {
+    id: hidden
+    SettingsView {
+      anchors.fill: parent
+      visible: false
+      theme: Theme {}
+      config: ({ url: "http://127.0.0.1:9" })
+    }
+  }
+
   TestCase {
     name: "SettingsSections"
     when: windowShown
@@ -52,6 +62,14 @@ Item {
       tryVerify(function() { return flick().contentY > 0 })
       view.cursor = 0
       tryCompare(flick(), "contentY", 0)
+    }
+
+    // Create a backup is the first thing to open Settings: its row is far down.
+    function test_a_first_show_scrolls_to_the_cursor() {
+      var late = createTemporaryObject(hidden, root)
+      late.visible = true
+      late.cursor = late.trackerStart - 1
+      tryVerify(function() { return findChild(late, "settingsFlick").contentY > 0 })
     }
 
     function test_every_section_has_one_header() {

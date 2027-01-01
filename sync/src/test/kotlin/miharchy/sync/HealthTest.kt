@@ -41,6 +41,14 @@ class HealthTest {
         assertEquals(fileTime, phoneBackupTime("library.tachibk", fileTime, BERLIN))
     }
 
+    @Test fun `Mihon with seconds, TachiyomiSY and Komikku names are dated by their name`() {
+        val fileTime = at("2030-01-01T00:00:00Z")
+        assertEquals(at("2026-12-10T20:18:22Z"), phoneBackupTime("app.mihon.debug_2026-12-10_21-18-22.tachibk", fileTime, BERLIN))
+        assertEquals(at("2026-12-14T11:39:00Z"), phoneBackupTime("eu.kanade.tachiyomi.sy_2026-12-14_12-39.tachibk", fileTime, BERLIN))
+        assertEquals(at("2026-12-14T12:26:00Z"), phoneBackupTime("app.komikku_2026-12-14_13-26.tachibk", fileTime, BERLIN))
+        assertEquals(fileTime, phoneBackupTime("app.komikku_2026-12-14.tachibk", fileTime, BERLIN))
+    }
+
     @Test fun `pending since starts when a restore first has something to bring, and clears when it has nothing`() {
         val first = at("2026-10-06T10:00:00Z")
         val later = at("2026-10-07T10:00:00Z")

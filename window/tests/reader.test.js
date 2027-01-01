@@ -41,6 +41,7 @@ test("opening a chapter asks for its pages, which load from the server", () => {
   assert.equal(R.chapterName(r), "Ch. 2");
   assert.equal(r.chapters[r.index].url, "https://example.org/c/2", "o and y in the reader act on this link");
   assert.deepEqual(R.pagesPayload(r).body, { id: 12 });
+  assert.equal(R.savePayload(r, R.timer(R.TIMER, { type: "run", now: 0 }), 5000), null, "nor the time of a chapter that never showed");
   assert.equal(R.savePayload(r), null, "nothing saves before the pages are fetched: the server clamps to pageCount");
   const l = loaded(12, 3);
   assert.equal(l.state, "ok");
@@ -88,6 +89,75 @@ test("a failed save goes out again; a stale failure from another chapter does no
   const r = R.reduce(loaded(12, 3), { type: "saving" });
   assert.notEqual(R.savePayload(R.reduce(r, { type: "save-failed", chapterId: 12 })), null);
   assert.equal(R.savePayload(R.reduce(r, { type: "save-failed", chapterId: 11 })), null);
+});
+
+// ReaderView's save(): the payload goes out, and the timer marks it sent.
+function send(t, r, now) {
+  const payload = R.savePayload(r, t, now);
+  return { ms: payload ? payload.body.readDurationDelta : 0, body: payload && payload.body, t: payload ? R.timer(t, { type: "sent", chapterId: R.chapterId(r), now }) : t };
+}
+
+test("the reading time goes out with the save, each slice once", () => {
+  let t = R.timer(R.TIMER, { type: "run", now: 1000 });
+  let r = loaded(12, 5);
+  let s = send(t, r, 4000);
+  assert.deepEqual(s.body, { ids: [12], lastPageRead: 0, readDurationDelta: 3000 });
+  r = R.reduce(r, { type: "saving" });
+  assert.equal(send(s.t, r, 4000).body, null, "nothing new to send");
+  s = send(s.t, r, 6500);
+  assert.deepEqual(s.body, { ids: [12], readDurationDelta: 2500 }, "the page did not change, so read_at stays");
+  s = send(s.t, turn(r, 1), 7000);
+  assert.deepEqual(s.body, { ids: [12], lastPageRead: 1, readDurationDelta: 500 });
+});
+
+test("a stopped timer adds nothing, and running again counts from then on", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  let t = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 2000).t;
+  t = R.timer(t, { type: "stop" });
+  assert.equal(send(t, r, 90000).body, null);
+  t = R.timer(t, { type: "run", now: 90000 });
+  assert.equal(send(t, r, 91000).ms, 1000);
+  assert.equal(R.readMs(t, 12, 80000), 0, "never negative");
+});
+
+test("a chapter change flushes the chapter left, and the next one starts at 0", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  let s = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 5000);
+  assert.deepEqual(s.body, { ids: [12], readDurationDelta: 5000 });
+  const next = R.reduce(R.reduce(r, { type: "chapter", delta: 1 }), { type: "pages", reply: pages(13, 3), config });
+  const t = R.timer(s.t, { type: "run", now: 5000 });
+  assert.deepEqual(send(t, next, 5200).body, { ids: [13], lastPageRead: 0, readDurationDelta: 200 });
+});
+
+test("a refused save that held no time owes none", () => {
+  // A page-only save: sent, then refused.
+  const sent = R.timer(R.TIMER, { type: "sent", chapterId: 12, now: 0 });
+  assert.deepEqual(sent.owed, {});
+  assert.deepEqual(R.timer(sent, { type: "refused", chapterId: 12, ms: 0 }).owed, {});
+});
+
+test("a time-only save that fails does not save the page again, which would move read_at", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  const s = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 5000);
+  const after = R.reduce(r, { type: "save-failed", chapterId: 12, body: s.body });
+  assert.equal(R.savePayload(after), null);
+  assert.notEqual(R.savePayload(R.reduce(r, { type: "save-failed", chapterId: 12, body: { ids: [12], lastPageRead: 0 } })), null);
+});
+
+test("a reader whose chapter list is empty saves nothing and does not throw", () => {
+  const r = R.open(5, [], 12, "paged-rtl");
+  assert.equal(R.savePayload(r, R.timer(R.TIMER, { type: "run", now: 0 }), 5000), null);
+});
+
+test("a refused save keeps its time for that chapter's next save only", () => {
+  const r = R.reduce(loaded(12, 5), { type: "saving" });
+  const s = send(R.timer(R.TIMER, { type: "run", now: 0 }), r, 5000);
+  let t = R.timer(s.t, { type: "refused", chapterId: 12, ms: s.ms });
+  assert.equal(R.readMs(t, 13, 5000), 0);
+  assert.equal(R.readMs(R.timer(t, { type: "stop" }), 12, 9000), 5000, "it outlives the reader");
+  const again = send(t, r, 6000);
+  assert.equal(again.body.readDurationDelta, 6000);
+  assert.equal(R.readMs(again.t, 12, 6000), 0, "and goes out once");
 });
 
 test("past the last page the next chapter opens where it was left", () => {
@@ -510,11 +580,13 @@ test("the settings panel shows the manga's reading mode first, then the reader's
   const S = require("./load")("Settings.js");
   const values = Object.assign({}, S.initial().values, { pageFit: "width", skipRead: true });
   const rows = R.panelRows(loaded(12, 4, {}, "paged-ltr"), values);
-  assert.deepEqual(rows[0], { key: "readingMode", label: "Reading mode", text: "left to right", manga: true });
-  assert.deepEqual(rows.slice(1).map((r) => r.key), R.PANEL_KEYS);
-  assert.ok(rows.slice(1).every((r) => !r.manga), "every other row applies to every manga");
-  assert.equal(rows.find((r) => r.key === "pageFit").text, "Fit width");
-  assert.equal(rows.find((r) => r.key === "skipRead").text, "on");
+  assert.deepEqual([rows[0].key, rows[0].text, rows[0].manga, rows[0].value], ["readingMode", "left to right", true, "paged-ltr"]);
+  assert.deepEqual(rows[0].options.map((o) => o.value), [""].concat(R.MODES), "Default first, then every mode");
+  const all = R.PANEL_TABS.flatMap((t, i) => R.panelRows(loaded(12, 4, {}, "paged-ltr"), values, i));
+  assert.deepEqual(all.slice(1).map((r) => r.key), R.PANEL_KEYS);
+  assert.ok(all.slice(1).every((r) => !r.manga), "every other row applies to every manga");
+  assert.equal(all.find((r) => r.key === "pageFit").text, "Fit width");
+  assert.equal(all.find((r) => r.key === "skipRead").text, "on");
   assert.ok(R.PANEL_KEYS.every((k) => S.ROWS.some((r) => r.key === k)), "each key is a Settings row");
 });
 
@@ -526,12 +598,26 @@ test("the reader background is black, Mihon's gray, white, or the theme's backgr
   assert.ok(R.PANEL_KEYS.includes("readerTheme"), "the reader's settings panel offers it");
 });
 
+test("in incognito every page request says so, and nothing downloads ahead", () => {
+  const config = { url: "http://127.0.0.1:1" };
+  const reply = { state: "ok", data: { chapter: {}, pages: ["/api/page/12/0", "/api/page/12/1"] } };
+  const at = (incognito) => R.reduce(R.open(5, chapters, 12, "paged-ltr", incognito), { type: "pages", reply, config });
+  assert.deepEqual(at(true).pages, ["http://127.0.0.1:1/api/page/12/0/private", "http://127.0.0.1:1/api/page/12/1/private"]);
+  assert.deepEqual(R.nativeChapter(at(true), config), { chapter: 12, count: 2, incognito: true });
+  const list = (incognito) => R.pagesPayload(R.open(5, chapters, 12, "paged-ltr", incognito)).body;
+  assert.deepEqual(list(true), { id: 12, private: true });
+  assert.deepEqual(list(false), { id: 12 });
+  assert.deepEqual(R.nativeChapter(at(false), config), { chapter: 12, count: 2 });
+  assert.deepEqual(R.ahead(at(true), "10"), []);
+});
+
 test("in incognito the reader saves no read state, pushes no track and deletes nothing", () => {
   const open = R.open(5, chapters, 13, "paged-rtl", true);
   assert.equal(open.incognito, true);
   const read = turn(turn(R.reduce(open, { type: "pages", reply: pages(13, 3), config }), 1), 1);
   assert.equal(read.read, true, "the chapter still reads to its end");
   assert.equal(R.savePayload(read), null, "no lastPageRead or isRead, so no history entry");
+  assert.equal(R.savePayload(read, R.timer(R.TIMER, { type: "run", now: 0 }), 5000), null, "and no reading time");
   assert.equal(R.trackPayload(read), null);
   assert.equal(R.deleteTarget(read, 0), null);
   assert.equal(R.reduce(read, { type: "chapter", delta: -1 }).incognito, true, "the mode holds for the reader's whole session");
@@ -684,10 +770,15 @@ const tenth = { x: 0.1, y: 0.1, width: 0.8, height: 0.8 };
 
 test("crop borders shows a page's box: fitted by the box's own shape, decoded so the box fills the page shown", () => {
   const r = loaded(12, 4, {}, "paged-ltr");
-  const it = R.spread(r, { sizes: sized(r, []), crops: scanned(r, tenth) }, "screen", square, 1).items[0];
-  assert.deepEqual([Math.round(it.width), Math.round(it.height)], [667, 1000], "640 x 960 of the page fits by its height");
+  const large = Object.fromEntries(r.pages.map((u) => [u, { width: 1600, height: 2400 }]));
+  const it = R.spread(r, { sizes: large, crops: scanned(r, tenth) }, "screen", square, 1).items[0];
+  assert.deepEqual([Math.round(it.width), Math.round(it.height)], [667, 1000], "1280 x 1920 of the page fits by its height");
   assert.deepEqual([it.sourceWidth, it.sourceHeight], [0, 1250], "the whole page decodes 1250 high, so its box is 1000");
   assert.deepEqual(it.clip, { x: 83, y: 125, width: 667, height: 1000 }, "in the decoded page's pixels, as sourceClipRect takes them");
+  const small = R.spread(r, { sizes: sized(r, []), crops: scanned(r, tenth) }, "screen", square, 1).items[0];
+  assert.deepEqual([Math.round(small.width), Math.round(small.height)], [667, 1000], "640 x 960 of the 800 x 1200 page fits by its height");
+  assert.deepEqual([small.sourceWidth, small.sourceHeight], [0, 0], "Qt never upscales past 1200 high: decode at natural size");
+  assert.deepEqual(small.clip, { x: 80, y: 120, width: 640, height: 960 }, "clip stays in natural pixels");
   const off = R.spread(r, { sizes: sized(r, []), crops: null }, "screen", square, 1).items[0];
   assert.deepEqual([off.clip, off.sourceHeight, off.height], [null, 1000, 1000], "the setting off: the page whole");
   const none = R.spread(r, { sizes: sized(r, []), crops: scanned(r, null) }, "screen", square, 1).items[0];
@@ -713,14 +804,44 @@ test("a page not shown decodes as it would show alone, box and all, so it shows 
   const r = loaded(12, 4, {}, "paged-ltr");
   const layout = { sizes: sized(r, []), crops: scanned(r, tenth) };
   const shown = R.spread(Object.assign({}, r, { page: 3 }), layout, "screen", square, 1).items[0];
-  const { width, height, sourceWidth, sourceHeight, clip } = shown;
-  assert.deepEqual(R.alone(r, 3, layout, "screen", square, 1), { width, height, sourceWidth, sourceHeight, clip });
+  const { width, height, sourceWidth, sourceHeight, clip, turn } = shown;
+  assert.deepEqual(R.alone(r, 3, layout, "screen", square, 1), { width, height, sourceWidth, sourceHeight, clip, turn });
 });
 
 test("the webtoon strip crops the left and right of each page at the strip's width", () => {
   const p = R.place({ width: 800, height: 1200 }, { x: 0.1, y: 0, width: 0.8, height: 1 }, "width", { width: 640, height: 1000 }, 1);
   assert.deepEqual([p.width, p.height, p.sourceWidth, p.clip], [640, 1200, 800, { x: 80, y: 0, width: 640, height: 1200 }]);
   assert.equal(R.place({ width: 0, height: 0 }, null, "width", { width: 640, height: 1000 }, 1).clip, null, "a page not read yet: whole");
+});
+
+test("crop borders on a small page caps decode to natural pixels so the clip stays inside the image", () => {
+  const small = { width: 400, height: 600 };
+  const view = { width: 1280, height: 800 };
+  const screen = R.place(small, tenth, "screen", view, 1);
+  assert.deepEqual([Math.round(screen.width), Math.round(screen.height)], [533, 800], "fitted display size scales up to fill the screen");
+  assert.deepEqual([screen.sourceWidth, screen.sourceHeight], [0, 0], "Qt never upscales on decode: decode at natural size");
+  assert.deepEqual(screen.clip, { x: 40, y: 60, width: 320, height: 480 }, "clip stays in natural pixels");
+
+  const width = R.place(small, tenth, "width", view, 1);
+  assert.deepEqual([Math.round(width.width), Math.round(width.height)], [1280, 1920], "fitted display size fills the width");
+  assert.deepEqual([width.sourceWidth, width.sourceHeight], [0, 0], "width fit on a small page decodes at natural size");
+  assert.deepEqual(width.clip, { x: 40, y: 60, width: 320, height: 480 }, "width fit clip stays in natural pixels");
+
+  const height = R.place(small, tenth, "height", view, 1);
+  assert.deepEqual([height.sourceWidth, height.sourceHeight], [0, 0]);
+  assert.deepEqual(height.clip, { x: 40, y: 60, width: 320, height: 480 });
+
+  const big = { width: 2000, height: 3000 };
+  const bigScreen = R.place(big, tenth, "screen", view, 1);
+  assert.deepEqual([bigScreen.sourceWidth, bigScreen.sourceHeight], [0, 1000], "a large page still downscales");
+  assert.deepEqual(bigScreen.clip, { x: 67, y: 100, width: 533, height: 800 });
+
+  const bigZoom = R.place(big, tenth, "width", view, 2);
+  assert.deepEqual([bigZoom.sourceWidth, bigZoom.sourceHeight], [0, 0], "zooming past natural size caps decode to natural pixels");
+  assert.deepEqual(bigZoom.clip, { x: 200, y: 300, width: 1600, height: 2400 });
+
+  const unknown = R.place({ width: 0, height: 0 }, tenth, "screen", view, 1);
+  assert.deepEqual([unknown.sourceWidth, unknown.sourceHeight, unknown.clip], [0, 0, null], "unknown natural size decodes whole so the real size is measured");
 });
 
 test("a page is analyzed until it has a result: a failure, as a file emptied by a fast turn, is tried again as the page shows again", () => {
@@ -904,18 +1025,30 @@ test("the cover saves beside the pages, to Save pages to, and copies as an image
 test("the look draws nothing by default, and each row turns on its part (#441)", () => {
   const S = require("./load")("Settings.js");
   const values = S.initial().values;
-  assert.deepEqual(R.look(values), { dim: 0, tint: "", grayscale: false, invert: false }, "all off: no overlay, no layer");
+  const off = { dim: 0, tint: "", grayscale: false, invert: false, vibrance: 0, sharpen: 0, gain: 1, rgba: [0, 0, 0, 0], mode: 0, sat: 1, shader: false };
+  assert.deepEqual(R.look(values), off, "all off: no overlay, no layer");
   const on = Object.assign({}, values, { readerDim: "40", tintColor: "#FF9800", tintAlpha: "30", grayscale: true, invertColors: true });
-  assert.deepEqual(R.look(on), { dim: 0.4, tint: "#4dff9800", grayscale: true, invert: true }, "Qt's #AARRGGBB, 30% is 0x4d");
+  assert.deepEqual(R.look(on), { dim: 0.4, tint: "#4dff9800", grayscale: true, invert: true, vibrance: 0, sharpen: 0, gain: 0.6, rgba: [1, 152 / 255, 0, 77 / 255], mode: 1, sat: 0, shader: true }, "Qt's #AARRGGBB, 30% is 0x4d");
   assert.equal(R.look(Object.assign({}, values, { tintColor: "#2962ff", tintAlpha: "80" })).tint, "#cc2962ff");
   for (const key of ["readerDim", "tintColor", "tintAlpha", "grayscale", "invertColors"]) {
     assert.ok(R.PANEL_KEYS.includes(key), key + " is in the reader's settings panel");
   }
 });
 
+test("vibrance, sharpen and the smart background are off by default and clamp (reader visuals)", () => {
+  assert.deepEqual([R.look({ vibrance: "40", sharpen: "100" }).vibrance, R.look({ vibrance: "40", sharpen: "100" }).sharpen], [0.4, 1]);
+  assert.equal(R.look({ vibrance: "250" }).vibrance, 1, "strength stops at 100%");
+  assert.equal(R.look({ sharpen: "-5" }).sharpen, 0);
+  assert.equal(R.look({ sharpen: "off" }).sharpen, 0);
+  for (const key of ["vibrance", "sharpen", "smartBackground"]) assert.ok(R.PANEL_KEYS.includes(key), key);
+  assert.equal(R.background("black", "#1a1b26", "#fafafa"), "#fafafa", "a picked color wins");
+  assert.equal(R.background("white", "#1a1b26", ""), "#ffffff", "none picked: the theme's choice");
+  assert.equal(R.background("theme", "#1a1b26", undefined), "#1a1b26");
+});
+
 test("the look clamps what it cannot draw: no full black, no tint without a color or a strength", () => {
-  assert.equal(R.look({ readerDim: "100" }).dim, 0.9, "the page never goes fully black");
-  assert.equal(R.look({ readerDim: "-20" }).dim, 0);
+  assert.equal(R.look({ readerDim: "100" }).dim, 0.75, "Mihon's brightness stops at -75%");
+  assert.deepEqual([R.look({ readerDim: "-20" }).dim, R.look({ readerDim: "-20" }).gain, R.look({ readerDim: "-500" }).gain], [0, 1.2, 2], "below 0 brightens, to +100%");
   assert.equal(R.look({ readerDim: "dark" }).dim, 0);
   assert.equal(R.look({ tintColor: "off", tintAlpha: "50" }).tint, "");
   assert.equal(R.look({ tintColor: "#ff0000", tintAlpha: "0" }).tint, "");
@@ -1066,4 +1199,332 @@ test("a tall last page reads the chapter only on its last part", () => {
   for (let i = 0; i < 5; i++) { r = turnIn(r, 1, layout); read.push([r.page, r.half, r.read]); }
   assert.deepEqual(read, [[3, 0, false], [3, 1, false], [3, 2, false], [3, 3, false], [3, 4, true]]);
   assert.deepEqual(R.savePayload(r).body, { ids: [12], lastPageRead: 3, isRead: true });
+});
+
+// The pages each spread opens on, paging forward from the first and back from the last.
+const starts = (n, wideAt, shift) => {
+  const r0 = loaded(12, n);
+  const layout = { dual: true, split: false, shift, sizes: sized(r0, wideAt) };
+  const fwd = [r0.page];
+  let r = r0;
+  for (;;) { const t = R.turnTo(r, 1, layout); if (!t) break; r = R.reduce(r, { type: "turn", delta: 1, layout }); fwd.push(r.page); }
+  const back = [r.page];
+  for (;;) { const t = R.turnTo(r, -1, layout); if (!t) break; r = R.reduce(r, { type: "turn", delta: -1, layout }); back.push(r.page); }
+  return { fwd, back: back.reverse() };
+};
+
+test("paging back gives the pairs paging forward gave, around wide pages, for odd and even counts, shifted or not", () => {
+  const cases = [[], [1], [2], [4], [5], [6], [1, 2], [3, 4], [7, 8], [3], [9], [10], [1, 6, 11]];
+  for (const n of [1, 2, 3, 6, 7, 8, 11, 12]) {
+    for (const wideAt of cases) {
+      for (const shift of [false, true]) {
+        const w = wideAt.filter((i) => i < n);
+        const { fwd, back } = starts(n, w, shift);
+        assert.deepEqual(back, fwd, `${n} pages, wide ${JSON.stringify(w)}, shift ${shift}`);
+      }
+    }
+  }
+});
+
+test("a wide page in the middle shows alone, and the page before it too: 0 | 1 2 | 3 | 4 | 5 6", () => {
+  assert.deepEqual(starts(7, [4], false).fwd, [0, 1, 3, 4, 5]);
+  assert.deepEqual(starts(7, [4], false).back, [0, 1, 3, 4, 5], "back did not pair 2 with 3");
+  assert.deepEqual(starts(7, [1], false).fwd, [0, 1, 2, 4, 6], "a wide first page after the cover");
+  assert.deepEqual(starts(7, [6], false).fwd, [0, 1, 3, 5, 6], "a wide last page");
+});
+
+test("spreadStart is the first page of the spread holding a page", () => {
+  const never = () => false;
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((p) => R.spreadStart(p, 6, never, false)), [0, 1, 1, 3, 3, 5]);
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map((p) => R.spreadStart(p, 6, never, true)), [0, 1, 2, 2, 4, 4]);
+  assert.equal(R.pairsAt(1, 6, never, true), false, "shifted: the page after the cover shows alone");
+});
+
+const shiftIn = (r, dual) => R.reduce(r, { type: "shift", layout: { dual, split: false, sizes: sized(r, []) } });
+
+test("the shift key moves the pairs by one page, again undoes it, and the page shown snaps to its spread", () => {
+  let r = loaded(12, 8);
+  const layout = (shift) => ({ dual: true, split: false, shift, sizes: sized(r, []) });
+  assert.deepEqual([1, 3, 5].map((p) => R.spreadAt(r, p, layout(false))), [2, 2, 2]);
+  r = turnIn(turnIn(turnIn(r, 1, layout(false)), 1, layout(false)), 1, layout(false));
+  assert.equal(r.page, 5, "0 | 1 2 | 3 4 | 5 6");
+  r = shiftIn(r, true);
+  assert.equal(r.shifted, true);
+  assert.equal(r.page, 4, "shifted: 0 | 1 | 2 3 | 4 5 | 6 7, and 5 is the second of 4 5");
+  assert.deepEqual([1, 2, 4].map((p) => R.spreadAt(r, p, layout(true))), [1, 2, 2]);
+  r = shiftIn(r, true);
+  assert.equal(r.shifted, false, "again undoes it");
+  assert.equal(r.page, 3, "4 is the second of 3 4");
+});
+
+test("the shift key does nothing outside two-page view, and not before the pages load", () => {
+  const r = loaded(12, 8);
+  assert.equal(shiftIn(r, false), r);
+  assert.equal(R.reduce(r, { type: "shift" }), r, "no layout");
+  const loading = R.open(5, chapters, 12, "paged-rtl");
+  assert.equal(shiftIn(loading, true), loading);
+});
+
+test("the shift lasts for the chapter and resets when the chapter changes", () => {
+  let r = shiftIn(loaded(12, 8), true);
+  assert.equal(r.shifted, true);
+  assert.equal(R.reduce(r, { type: "retry" }).shifted, true, "same chapter");
+  r = R.reduce(r, { type: "chapter", delta: 1 });
+  assert.equal(r.shifted, false, "the chapter after");
+  r = R.reduce(shiftIn(loaded(12, 8), true), { type: "chapter", delta: -1 });
+  assert.equal(r.shifted, false, "the chapter before");
+  assert.equal(R.indicator(shiftIn(loaded(12, 8), true), "screen", "60"), "1 / 8   right to left   fit screen   pairs shifted");
+});
+
+test("the indicator names a paused auto-scroll, and only while it runs", () => {
+  const r = loaded(12, 8);
+  assert.equal(R.indicator(r, "screen", "60", 1, 1.5, true), "1 / 8   right to left   fit screen   auto 1.5x paused");
+  assert.equal(R.indicator(r, "screen", "60", 1, 1.5, false), "1 / 8   right to left   fit screen   auto 1.5x");
+  assert.equal(R.indicator(r, "screen", "60", 1, 0, true), "1 / 8   right to left   fit screen");
+});
+
+test("back from a page that is the second of its pair (a chapter opened on its last page) steps to the spread before the pair", () => {
+  const r0 = loaded(12, 7);
+  const layout = { dual: true, split: false, shift: false, sizes: sized(r0, []) };
+  const last = R.reduce(r0, { type: "goto", page: 6 });
+  assert.deepEqual(R.turnTo(last, -1, layout), { page: 3, half: 0 }, "0 | 1 2 | 3 4 | 5 6: not 5 6 again");
+});
+
+test("A: the edge probe queues each page as its file arrives, even while an earlier page's scan is pending", () => {
+  const file = (n) => "file:///img/" + n;
+  let queue = [];
+  // Page A's file arrives, then page B's, before A's scan has stored anything.
+  queue = R.edgeQueued(queue, {}, "u/a", file("a"));
+  queue = R.edgeQueued(queue, {}, "u/b", file("b"));
+  assert.deepEqual(queue.map((q) => [q.url, q.file]), [["u/a", file("a")], ["u/b", file("b")]], "each page keeps its own file");
+  assert.equal(R.edgeQueued(queue, {}, "u/b", file("b")).length, 2, "one page is queued once");
+  assert.equal(R.edgeQueued(queue, {}, "u/c", "").length, 2, "no file yet: nothing queued, so no color can land under the wrong page");
+  assert.equal(R.edgeQueued(queue, { "u/c": { background: "" } }, "u/c", file("c")).length, 2, "a page with a color is not queued again");
+});
+
+test("B: the edge probe loads no page that already has a color", () => {
+  assert.equal(R.edgeLoad({ "u/a": { background: "#fff" } }, "u/a"), "", "known page: no load");
+  assert.equal(R.edgeLoad({ "u/a": { background: "" } }, "u/a"), "", "a theme pick is known too");
+  assert.equal(R.edgeLoad({ "u/a": {} }, "u/b"), "u/b");
+  assert.equal(R.edgeLoad({}, ""), "");
+});
+
+test("C: the held pick bridges pending pages and chapters, and a failed page or an opening reader clears it", () => {
+  assert.equal(R.holdPick("#ffffff", undefined, false), "#ffffff", "pending: the last color stays");
+  assert.equal(R.holdPick("#ffffff", "#0c0c10", false), "#0c0c10", "a new pick replaces it");
+  assert.equal(R.holdPick("#ffffff", "", false), "", "a known theme pick replaces it");
+  assert.equal(R.holdPick("#ffffff", undefined, true), "", "the reader opened or closed: nothing is held");
+  assert.equal(R.holdPick("#ffffff", "#0c0c10", true), "#0c0c10", "opening on a page whose color is known: it shows at once, not the theme");
+  assert.equal(R.holdPick("#0c0c10", "#0c0c10", true), "#0c0c10", "reopening with an unchanged pick keeps it");
+  assert.equal(R.pickOf(undefined, undefined, "background", true), "", "a page that failed to load shows the theme");
+  assert.equal(R.pickOf(undefined, undefined, "background", false), undefined, "an unread page is pending");
+});
+
+test("every Mihon tap-zone layout and inversion matches Mihon geometry for paged and webtoon, including top/bottom 48px edges", () => {
+  const W = 1440, H = 900;
+  const grid = (mode, layout, invert = "none") =>
+    R.tapZoneGrid(mode, { tapZonesPaged: layout, tapInvertPaged: invert, tapZonesWebtoon: layout, tapInvertWebtoon: invert })
+      .cells.map((c) => c.code).join("");
+
+  // Default: Right & Left for RTL/LTR, L for vertical pager and webtoon/continuous-vertical
+  assert.equal(grid("paged-rtl", "default"), "N·PN·PN·P");
+  assert.equal(grid("paged-ltr", "default"), "P·NP·NP·N");
+  assert.equal(grid("paged-vertical", "default"), "PPPP·NNNN");
+  assert.equal(grid("webtoon", "default"), "PPPP·NNNN");
+  assert.equal(grid("continuous-vertical", "default"), "PPPP·NNNN");
+
+  // L layout and all 4 inversions
+  assert.equal(grid("paged-rtl", "l", "none"), "PPPP·NNNN");
+  assert.equal(grid("paged-rtl", "l", "horizontal"), "PPPN·PNNN");
+  assert.equal(grid("paged-rtl", "l", "vertical"), "NNNP·NPPP");
+  assert.equal(grid("paged-rtl", "l", "both"), "NNNN·PPPP");
+  assert.equal(grid("webtoon", "l", "both"), "NNNN·PPPP");
+
+  // Kindle layout and inversions
+  assert.equal(grid("paged-rtl", "kindle", "none"), "···PNNPNN");
+  assert.equal(grid("paged-rtl", "kindle", "horizontal"), "···NNPNNP");
+  assert.equal(grid("paged-rtl", "kindle", "vertical"), "PNNPNN···");
+  assert.equal(grid("paged-rtl", "kindle", "both"), "NNPNNP···");
+
+  // Edge layout and inversions
+  assert.equal(grid("paged-rtl", "edge", "none"), "N·NN·NNPN");
+  assert.equal(grid("paged-rtl", "edge", "vertical"), "NPNN·NN·N");
+  assert.equal(grid("webtoon", "edge", "none"), "N·NN·NNPN");
+
+  // Right & left layout (RTL vs LTR vs vertical vs webtoon + horizontal invert)
+  assert.equal(grid("paged-rtl", "rightLeft", "none"), "N·PN·PN·P");
+  assert.equal(grid("paged-rtl", "rightLeft", "horizontal"), "P·NP·NP·N");
+  assert.equal(grid("paged-ltr", "rightLeft", "none"), "P·NP·NP·N");
+  assert.equal(grid("paged-ltr", "rightLeft", "horizontal"), "N·PN·PN·P");
+  assert.equal(grid("webtoon", "rightLeft", "none"), "P·NP·NP·N");
+  assert.equal(grid("webtoon", "rightLeft", "horizontal"), "N·PN·PN·P");
+
+  // Disabled: never turns a page anywhere, including edges and every inversion
+  for (const mode of ["paged-rtl", "paged-ltr", "paged-vertical", "webtoon", "continuous-vertical"]) {
+    for (const inv of ["none", "horizontal", "vertical", "both"]) {
+      assert.equal(grid(mode, "disabled", inv), "·········", `${mode} disabled ${inv}`);
+      for (const y of [0, 14, 48, 450, 852, 886, 899]) {
+        for (const x of [10, 230, 720, 1210, 1430]) {
+          assert.equal(R.tapZone(mode, x, y, W, H, { tapZonesPaged: "disabled", tapInvertPaged: inv, tapZonesWebtoon: "disabled", tapInvertWebtoon: inv }), null);
+        }
+      }
+    }
+  }
+
+  // Top and bottom 48px edges act according to layout
+  assert.equal(R.tapZone("paged-rtl", 230, 14, W, H, { tapZonesPaged: "default" }), "reader.left");
+  assert.equal(R.tapZone("paged-rtl", 1210, 14, W, H, { tapZonesPaged: "default" }), "reader.right");
+  assert.equal(R.tapZone("paged-rtl", 720, 886, W, H, { tapZonesPaged: "l" }), "reader.halfDown");
+  assert.equal(R.tapZone("paged-rtl", 720, 14, W, H, { tapZonesPaged: "l" }), "reader.halfUp");
+  assert.equal(R.tapZone("webtoon", 720, 886, W, H, { tapZonesWebtoon: "default" }), "reader.halfDown");
+  assert.equal(R.tapZone("webtoon", 720, 14, W, H, { tapZonesWebtoon: "default" }), "reader.halfUp");
+});
+
+test("reader settings panelRows carries direct 1-click options for all four tap-zone rows", () => {
+  const r = loaded(12, 5);
+  const rows = R.panelRows(r, { tapZonesPaged: "l", tapInvertPaged: "horizontal", tapZonesWebtoon: "edge", tapInvertWebtoon: "vertical" });
+  const byKey = Object.fromEntries(rows.map((x) => [x.key, x]));
+  assert.deepEqual(byKey.tapZonesPaged.options.map((o) => o.value), ["default", "l", "kindle", "edge", "rightLeft", "disabled"]);
+  assert.equal(byKey.tapZonesPaged.value, "l");
+  assert.deepEqual(byKey.tapInvertPaged.options.map((o) => o.value), ["none", "horizontal", "vertical", "both"]);
+  assert.equal(byKey.tapInvertPaged.value, "horizontal");
+  assert.deepEqual(byKey.tapZonesWebtoon.options.map((o) => o.value), ["default", "l", "kindle", "edge", "rightLeft", "disabled"]);
+  assert.equal(byKey.tapZonesWebtoon.value, "edge");
+  assert.deepEqual(byKey.tapInvertWebtoon.options.map((o) => o.value), ["none", "horizontal", "vertical", "both"]);
+  assert.equal(byKey.tapInvertWebtoon.value, "vertical");
+  assert.equal(byKey.autoScrollSpeed.options, undefined, "non-tap-zone rows keep plain display");
+});
+
+
+test("D: a failed scan gives no pick, so the theme shows", () => {
+  assert.equal(R.pickOf({ failed: true, ms: 5 }, undefined, "background", false), "");
+  assert.equal(R.pickOf({ failed: true }, { background: "#fff" }, "sideBackground", false), "", "failed wins over a stale edge");
+  assert.equal(R.pickOf({ background: "#fff", sideBackground: "" }, undefined, "sideBackground", false), "", "a scan's own answer");
+  assert.equal(R.pickOf({ width: 5 }, { background: "#abc", sideBackground: "#def" }, "sideBackground", false), "#def", "a native scan has no color: the edge reads");
+});
+
+// Mihon's color filter, written from Skia's premultiplied blend formulas (what Android draws), not from the shader:
+// s: the filter premultiplied, d: an opaque page pixel. The result is what an opaque window then shows.
+const skia = {
+  default: (s, sa, d) => s + d * (1 - sa),
+  multiply: (s, sa, d) => s * d,
+  screen: (s, sa, d) => s + d - s * d,
+  overlay: (s, sa, d) => (2 * d <= 1 ? 2 * s * d : sa - 2 * (1 - d) * (sa - s)) + d * (1 - sa),
+  lighten: (s, sa, d) => s + d - Math.min(s, d * sa),
+  darken: (s, sa, d) => s + d - Math.max(s, d * sa),
+};
+
+test("every blend mode is Skia's, at every page value, color and strength", () => {
+  assert.deepEqual(Object.keys(skia), R.BLEND_MODES, "Mihon's order");
+  let checked = 0;
+  for (const mode of R.BLEND_MODES) for (const color of ["#000000", "#ff9800", "#2962ff", "#ffffff"]) for (const alpha of ["10", "60", "100"]) {
+    const look = R.look({ tintColor: color, tintAlpha: alpha, tintMode: mode });
+    const a = Math.round(Number(alpha) * 2.55) / 255;
+    for (let v = 0; v <= 255; v += 5) {
+      const got = R.lookColor([v / 255, v / 255, v / 255], look);
+      got.forEach((g, i) => {
+        const c = parseInt(color.substr(1 + 2 * i, 2), 16) / 255;
+        assert.ok(Math.abs(g - skia[mode](c * a, a, v / 255)) < 1.5 / 255, [mode, color, alpha, v, i, g].join(" "));
+        checked++;
+      });
+    }
+  }
+  assert.equal(checked, 6 * 4 * 3 * 52 * 3);
+});
+
+test("brightness below 0 is Mihon's black overlay, above 0 a gain that keeps black black", () => {
+  assert.deepEqual(R.lookColor([0, 0.5, 1], R.look({ readerDim: "50" })), [0, 0.25, 0.5]);
+  assert.deepEqual(R.lookColor([0, 0.25, 0.8], R.look({ readerDim: "-100" })), [0, 0.5, 1]);
+});
+
+test("only a pass that two Rectangles cannot draw asks for the shader", () => {
+  const needs = (v) => R.look(v).shader;
+  assert.equal(needs({ readerDim: "50", tintColor: "#ff0000", tintAlpha: "30", tintMode: "default" }), false);
+  for (const v of [{ grayscale: true }, { invertColors: true }, { vibrance: "10" }, { readerDim: "-10" }, { tintColor: "#ff0000", tintAlpha: "30", tintMode: "screen" }]) assert.equal(needs(v), true, JSON.stringify(v));
+  assert.equal(needs({ tintColor: "off", tintMode: "multiply" }), false, "a blend mode with no filter draws nothing");
+  assert.deepEqual(R.look({ tintColor: "custom", tintRed: "255", tintGreen: "128", tintBlue: "0", tintAlpha: "100" }).rgba, [1, 128 / 255, 0, 1]);
+});
+
+test("invert split order swaps which half reads first, in both directions", () => {
+  for (const [mode, plain] of [["paged-rtl", 0.5], ["paged-ltr", 0]]) {
+    let r = loaded(12, 4, { lastPageRead: 2 }, mode);
+    const layout = { split: true, sizes: sized(r, [2]) };
+    const x = (l, half) => R.spread(Object.assign({}, r, { half }), l, "screen", square, 1).items[0].part.x;
+    assert.deepEqual([x(layout, 0), x(layout, 1)], [plain, 0.5 - plain], mode);
+    const inverted = Object.assign({ splitInvert: true }, layout);
+    assert.deepEqual([x(inverted, 0), x(inverted, 1)], [0.5 - plain, plain], mode + " inverted");
+  }
+});
+
+test("rotate wide pages to fit turns a wide page alone, whole, and fits it sideways", () => {
+  const r = loaded(12, 4, { lastPageRead: 2 }, "paged-ltr");
+  const layout = { split: true, rotate: 90, sizes: sized(r, [2]) };
+  assert.equal(R.partsAt(r, 2, layout), 1, "rotate wins over split");
+  const it = R.spread(r, layout, "screen", { width: 500, height: 1000 }, 1).items[0];
+  const s = layout.sizes[r.pages[2]];
+  assert.equal(it.turn, 90);
+  assert.ok(Math.abs(it.width / it.height - s.height / s.width) < 1e-9, "shown tall: " + it.width + "x" + it.height);
+  assert.ok(it.width <= 500 && it.height <= 1000);
+  assert.ok(it.sourceHeight === 0 ? it.sourceWidth >= it.height - 1 : it.sourceHeight >= it.width - 1, "decoded for the size it shows");
+  assert.equal(R.spread(Object.assign({}, r, { page: 1 }), layout, "screen", square, 1).items[0].turn, 0, "a tall page stays");
+  assert.equal(R.turnAt(r, 2, Object.assign({ dual: true }, layout)), 0, "spreads show pages as they are");
+  assert.deepEqual([R.turnOf({}), R.turnOf({ rotateWide: true }), R.turnOf({ rotateWide: true, rotateWideInvert: true })], [0, 90, -90]);
+});
+
+test("the strip's wide pages: rotate wins, invert flips, and the shape follows", () => {
+  assert.equal(R.stripWide({}), "");
+  assert.equal(R.stripWide({ dualPageSplitWebtoon: true }), "splitRight");
+  assert.equal(R.stripWide({ dualPageSplitWebtoon: true, dualPageInvertWebtoon: true }), "splitLeft");
+  assert.equal(R.stripWide({ dualPageSplitWebtoon: true, rotateWideWebtoon: true }), "rotate");
+  assert.equal(R.stripWide({ rotateWideWebtoon: true, rotateWideInvertWebtoon: true }), "rotateBack");
+  const wide = { width: 1001, height: 700 }, tall = { width: 700, height: 1001 };
+  assert.deepEqual(R.stripShape(wide, "rotate"), { width: 700, height: 1001 });
+  assert.deepEqual(R.stripShape(wide, "splitLeft"), { width: 500, height: 1400 });
+  assert.equal(R.stripShape(wide, ""), wide);
+  assert.equal(R.stripShape(tall, "splitRight"), tall);
+});
+
+test("Default clears the manga's own reading mode, and it reads as the fallback again (A77)", () => {
+  let r = R.open(5, chapters, 12, "paged-ltr", false, "", false, "paged-ltr", "webtoon");
+  r = R.reduce(r, { type: "mode", own: "" });
+  assert.deepEqual([r.own, r.mode], ["", "webtoon"]);
+  assert.equal(R.modePayload(r).body.metas[0].value, "");
+  assert.equal(R.panelRows(r, require("./load")("Settings.js").initial().values)[0].text, "Default (webtoon)");
+  r = R.reduce(r, { type: "mode" });
+  assert.deepEqual([r.own, r.mode], ["continuous-vertical", "continuous-vertical"], "m cycles from what shows and saves it");
+});
+
+test("a vertical drag shows the neighbor page stacked past the content's edge, the page shown first", () => {
+  const r = loaded(12, 4, { lastPageRead: 1 }, "paged-vertical");
+  const layout = { sizes: sized(r, []) };
+  const at = (peek) => R.spread(r, Object.assign({ peek }, layout), "screen", { width: 800, height: 1000 }, 1);
+  assert.equal(at(0).items.length, 1);
+  const below = at(1), above = at(-1);
+  assert.deepEqual(below.items.map((i) => i.page), [1, 2]);
+  assert.equal(below.items[1].y, below.height, "below the content");
+  assert.deepEqual(above.items.map((i) => i.page), [1, 0]);
+  assert.equal(above.items[1].y, -above.items[1].height, "above it");
+  assert.equal(below.height, at(0).height, "the content does not grow: the neighbor shows only mid-drag");
+  assert.equal(R.spread(Object.assign({}, r, { mode: "paged-ltr" }), Object.assign({ peek: 1 }, layout), "screen", square, 1).items.length, 1, "vertical only");
+});
+
+test("the preload toggle is on by default, and off asks for no chapter ahead", () => {
+  const S = require("./load")("Settings.js");
+  assert.equal(S.initial().values.preloadNextChapter, true);
+  const r = Object.assign(loaded(12, 10, {}, "paged-ltr"), { page: 9 });
+  assert.equal(R.preload(r, true), 13);
+  assert.equal(R.preload(r, false), null);
+});
+
+test("the settings panel's tabs: the manga's reading mode heads the first, every key sits in one, and h l stop at the ends", () => {
+  const S = require("./load")("Settings.js");
+  const r = loaded(12, 5, {}, "paged-rtl");
+  const values = S.initial().values;
+  assert.deepEqual(R.PANEL_TABS.map((t) => t.label), ["Reading", "Display", "Filters"]);
+  assert.equal(R.panelRows(r, values)[0].key, "readingMode");
+  R.PANEL_TABS.forEach((t, i) => assert.deepEqual(R.panelRows(r, values, i).map((x) => x.key), (i ? [] : ["readingMode"]).concat(t.keys)));
+  assert.equal(new Set(R.PANEL_KEYS).size, R.PANEL_KEYS.length);
+  assert.equal(R.panelTab(0, -1), 0);
+  assert.equal(R.panelTab(0, 1), 1);
+  assert.equal(R.panelTab(2, 1), 2);
 });

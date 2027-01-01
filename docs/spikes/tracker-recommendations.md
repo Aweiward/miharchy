@@ -1,3 +1,5 @@
+Historical (2026-10-10, Suwayomi era)
+
 # Tracker recommendations in pinned sources (2026-10-10)
 
 Question: can Browse offer "manga like this one" from AniList or MyAnimeList, and then find each title in the pinned sources? Miharchy keeps no catalog of its own and adds no extension repo.

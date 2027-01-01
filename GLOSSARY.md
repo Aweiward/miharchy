@@ -176,6 +176,26 @@ _Avoid_: tab, page, mode
 A screen that shows over a view and takes the keys until it closes: the manga detail, the reader, the download queue, the reading card and the rest. When several are open, only the top one takes the keys. A panel, such as the **reader settings panel**, is one kind of overlay.
 _Avoid_: modal, dialog, sheet
 
+**Pane**:
+The strip beside the Library's cover grid that shows the manga under the cursor: its cover, details, a Resume button and its chapter list. It is a second manga detail, laid out narrow, and it takes the keys only after Ctrl+Right. It is not an **overlay**: the grid stays in view.
+_Avoid_: sidebar, preview, split view
+
+**Context menu**:
+The small list that opens at the pointer on a right click, or from the keyboard with Shift+F10 or the Menu key, on a Library cover or a chapter row. It lists commands the window already has, each with its key, and runs one as that key would. It adds no action. It is an **overlay** while open.
+_Avoid_: popup, dropdown, long-press menu
+
+**Toolbar**:
+The Library's top row: the category chips on the left, and on the right the search, Filter, Sort, Random, Reload, display and pane controls and a "…" menu. Each control runs the command its tooltip names, as its key does. Chips that do not fit are under "More". While manga are selected the **selection bar** takes its place.
+_Avoid_: header, action bar
+
+**Selection bar**:
+The row that takes the **toolbar**'s place while manga are selected. It shows how many are selected and the bulk commands; a click runs the command's key. While a remove or a downloads delete waits for its confirm, it asks for that instead.
+_Avoid_: action bar
+
+**Docked panel**:
+The sort and filter panel (`F`) shown in the **pane**'s column, over the pane, when the pane shows beside the grid at 1000 px or more. The pane keeps its state under it and returns when the panel closes. Under 1000 px, or with the pane off, the panel is the popup over the grid.
+_Avoid_: sidebar, drawer
+
 **Setup**:
 The window screen that checks and prepares what Miharchy needs, one confirmed step at a time. It is not one of the views.
 _Avoid_: onboarding, wizard, installer
@@ -192,6 +212,14 @@ _Avoid_: layout, direction
 A reader setting that hides the plain margins around a page, on all four sides in paged mode and on the left and right in webtoon. The page file stays as it is.
 _Avoid_: trim, whitespace removal
 
+**Page cache**:
+The page images miharchy-core has read from sources and keeps on disk, so a page read again needs no network. The pages used longest ago go first. It is not a **Download**: nothing in it is promised to stay.
+_Avoid_: offline copy, preload
+
+**Color filter**:
+A color laid over the pages in one of Mihon's blend modes. Grayscale, inverted colors and brightness are separate reader settings. None of them change the page file.
+_Avoid_: tint mode, overlay
+
 **Auto levels**:
 A reader setting that stretches a washed-out page so its darkest part shows black and its lightest part white. The page file stays as it is.
 _Avoid_: contrast, enhance, filter
@@ -207,6 +235,18 @@ _Avoid_: raw mode, uncropped view
 **Transition page**:
 The page the reader shows between two chapters: the finished chapter and the next one, with a warning when chapters are missing or cannot load.
 _Avoid_: interstitial, chapter break
+
+**Brand look**:
+Miharchy's own colors and the Inter font. The **window** shows it by default, whatever the OS provides (ADR 0011).
+_Avoid_: dark theme, default theme
+
+**Omarchy theme**:
+The active color theme of Omarchy. The **window** takes its colors, never its font, only when "Follow the Omarchy theme" is on.
+_Avoid_: system theme, OS theme
+
+**Any-OS rule**:
+The **window** looks the same on any OS: it ships its colors and its font, and depends on the OS for neither (ADR 0011).
+_Avoid_: portable mode
 
 ## Relationships
 

@@ -4,6 +4,8 @@ import QtQuick
 import QtQuick.Shapes
 import Quickshell
 import Quickshell.Io
+import "Commands.js" as Commands
+import "Menus.js" as Menus
 import "Model.js" as Model
 import "Session.js" as Session
 import "Reader.js" as Reader
@@ -23,6 +25,11 @@ Rectangle {
   // The "Save pages to" setting; empty for ~/Pictures/Miharchy.
   property string folder: ""
   property bool open: false
+  property string keyScope: "reading-card"
+  property bool blocked: false
+  property Item tipLayer: null
+  readonly property bool live: open && !blocked && keyScope === "reading-card"
+  property var presses: Menus.presses()
 
   // "loading" | "ok" | a failed connection state.
   property string phase: "loading"
@@ -46,8 +53,31 @@ Rectangle {
   visible: open
   color: theme.scrim
 
+  function press(id) {
+    if (!live || !Menus.takes(presses, id)) return
+    const event = Commands.press(id, "reading-card")
+    if (event) key(event)
+    else run(id)
+  }
+
+  // Sees each press first and leaves it to what is under the pointer.
+  MouseArea {
+    anchors.fill: parent
+    z: 100
+    acceptedButtons: Qt.AllButtons
+    onPressed: function(mouse) {
+      Menus.pressed(view.presses, mouse.x, mouse.y, Date.now(), Application.styleHints.mouseDoubleClickInterval, Application.styleHints.startDragDistance)
+      mouse.accepted = false
+    }
+  }
+
   // The window's views stay out of reach while the card shows.
-  MouseArea { anchors.fill: parent }
+  MouseArea {
+    anchors.fill: parent
+    acceptedButtons: Qt.AllButtons
+    hoverEnabled: true
+    onWheel: function(wheel) { wheel.accepted = true }
+  }
 
   PrefStore {
     id: prefs
@@ -167,18 +197,103 @@ Rectangle {
     }
   }
 
+  // Header bar over the card: Save, Copy, Hide/Show covers, Close.
+  Loader {
+    active: view.open
+    anchors.bottom: face.verticalCenter
+    anchors.bottomMargin: face.height * face.scale / 2 + view.theme.px(10)
+    anchors.horizontalCenter: parent.horizontalCenter
+    width: Math.max(view.theme.px(420), face.width * face.scale)
+    height: view.theme.px(48)
+
+    sourceComponent: Rectangle {
+      radius: view.theme.px(12)
+      color: view.theme.elevated
+      border.width: 1
+      border.color: view.theme.borderStrong
+
+      Text {
+        textFormat: Text.PlainText
+        anchors.left: parent.left
+        anchors.leftMargin: view.theme.px(16)
+        anchors.verticalCenter: parent.verticalCenter
+        text: "Reading card"
+        color: view.theme.textPrimary
+        font.family: view.theme.fontFamily
+        font.pixelSize: view.theme.px(15)
+        font.weight: Font.DemiBold
+      }
+
+      Row {
+        anchors.right: parent.right
+        anchors.rightMargin: view.theme.px(8)
+        anchors.verticalCenter: parent.verticalCenter
+        spacing: view.theme.px(6)
+
+        Button {
+          theme: view.theme
+          height: view.theme.px(32)
+          text: view.coversShown ? "Hide covers" : "Show covers"
+          command: "readingCard.covers"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("readingCard.covers")
+          onRun: view.press("readingCard.covers")
+        }
+
+        Button {
+          theme: view.theme
+          height: view.theme.px(32)
+          icon: "link"
+          text: "Copy"
+          disabled: !view.card
+          reason: "The card has not loaded yet"
+          command: "readingCard.copy"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("readingCard.copy")
+          onRun: view.press("readingCard.copy")
+        }
+
+        Button {
+          theme: view.theme
+          height: view.theme.px(32)
+          variant: "primary"
+          icon: "downloads"
+          text: "Save"
+          disabled: !view.card
+          reason: "The card has not loaded yet"
+          command: "readingCard.save"
+          tipLayer: view.tipLayer || view
+          onKey: view.press("readingCard.save")
+          onRun: view.press("readingCard.save")
+        }
+
+        IconButton {
+          theme: view.theme
+          icon: "close"
+          tip: "Close"
+          tipLayer: view.tipLayer || view
+          hoverFill: view.theme.activeFill
+          command: "readingCard.close"
+          scope: "reading-card"
+          onKey: view.press("readingCard.close")
+          onRun: view.press("readingCard.close")
+        }
+      }
+    }
+  }
+
   // The card at its own size, 1200 x 675, scaled down to fit the window.
-  // The grab takes it unscaled.
+  // The grab takes it unscaled. Its layout is unchanged from stage 2.
   Rectangle {
     id: face
     width: 1200
     height: 675
     anchors.centerIn: parent
-    anchors.verticalCenterOffset: -view.theme.fontSize * 1.5
-    scale: Math.min(1, (view.width - view.theme.fontSize * 4) / width, (view.height - view.theme.fontSize * 8) / height)
-    color: view.theme.background
+    anchors.verticalCenterOffset: view.theme.px(4)
+    scale: Math.min(1, (view.width - view.theme.px(48)) / width, (view.height - view.theme.px(164)) / height)
+    color: view.theme.canvas
     border.width: 1
-    border.color: view.theme.panelBorder
+    border.color: view.theme.borderStrong
 
     Row {
       id: brand
@@ -201,7 +316,7 @@ Rectangle {
           PathSvg { path: "M47.00 14.58L24.52 39.00L9.41 43.50Z" }
         }
         ShapePath {
-          fillColor: view.theme.foreground
+          fillColor: view.theme.textPrimary
           strokeColor: "transparent"
           strokeWidth: 0
           PathSvg { path: "M1.00 1.69L22.75 18.42L44.50 1.69L44.50 12.85L22.75 29.58L10.51 20.16L10.51 39.00L1.00 46.31ZM44.50 21.58L44.50 39.00L34.99 46.31L34.99 31.90Z" }
@@ -212,7 +327,7 @@ Rectangle {
         textFormat: Text.PlainText
         anchors.verticalCenter: parent.verticalCenter
         text: "Miharchy"
-        color: view.theme.foreground
+        color: view.theme.textPrimary
         font.family: view.theme.fontFamily
         font.pixelSize: 28
       }
@@ -224,7 +339,7 @@ Rectangle {
       anchors.rightMargin: 64
       anchors.verticalCenter: brand.verticalCenter
       text: view.card ? view.card.range : ""
-      color: view.theme.muted
+      color: view.theme.textMuted
       font.family: view.theme.fontFamily
       font.pixelSize: 24
     }
@@ -266,7 +381,7 @@ Rectangle {
             Text {
               textFormat: Text.PlainText
               text: parent.modelData[1]
-              color: view.theme.muted
+              color: view.theme.textMuted
               font.family: view.theme.fontFamily
               font.pixelSize: view.coversShown ? 22 : 28
             }
@@ -307,7 +422,7 @@ Rectangle {
       anchors.bottomMargin: 48
       visible: text !== ""
       text: view.card ? view.card.line : view.problem ? view.problem.title : "Reading the history"
-      color: view.problem ? view.theme.urgent : view.theme.foreground
+      color: view.problem ? view.theme.urgent : view.theme.textPrimary
       font.family: view.theme.fontFamily
       font.pixelSize: 26
     }
@@ -316,26 +431,28 @@ Rectangle {
   // A panel under the hints: the scrim alone lets the Library's covers show through (#339).
   Rectangle {
     anchors.centerIn: hints
-    width: hints.width + view.theme.fontSize * 2
-    height: hints.height + view.theme.fontSize
-    color: view.theme.panel
+    width: hints.width + view.theme.px(24)
+    height: hints.height + view.theme.px(12)
+    radius: view.theme.px(8)
+    color: view.theme.elevated
     border.width: 1
-    border.color: view.theme.panelBorder
+    border.color: view.theme.borderStrong
   }
 
   Column {
     id: hints
     anchors.top: face.verticalCenter
-    anchors.topMargin: face.height * face.scale / 2 + view.theme.fontSize
+    anchors.topMargin: face.height * face.scale / 2 + view.theme.px(12)
     anchors.horizontalCenter: parent.horizontalCenter
-    spacing: view.theme.fontSize * 0.5
+    spacing: view.theme.px(4)
 
     HintBar {
       anchors.horizontalCenter: parent.horizontalCenter
       theme: view.theme
       text: view.hint
       scope: "reading-card"
-      onKey: function(event) { view.key(event) }
+      commandOf: function(event) { return Commands.dispatch({ view: "reading-card" }, Commands.keyEvent(event.key, event.text, event.modifiers)) }
+      onKey: function(event) { if (view.live) view.key(event) }
     }
 
     Text {
@@ -343,9 +460,9 @@ Rectangle {
       anchors.horizontalCenter: parent.horizontalCenter
       visible: text !== ""
       text: view.pending ? "Waiting for the covers" : view.note
-      color: view.theme.foreground
+      color: view.theme.textPrimary
       font.family: view.theme.fontFamily
-      font.pixelSize: view.theme.fontSmall
+      font.pixelSize: view.theme.px(12)
     }
   }
 }

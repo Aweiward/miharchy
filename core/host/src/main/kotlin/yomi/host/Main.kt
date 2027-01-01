@@ -23,6 +23,8 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -51,6 +53,7 @@ import java.io.FileOutputStream
 import java.io.PrintStream
 import java.net.URLClassLoader
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.jar.JarFile
 
@@ -123,7 +126,8 @@ fun startHost(dataDir: File): Host {
     downloadsDir().deleteRecursively() // leftovers from a run that crashed before the app read them
     val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     Injekt.addSingleton<Application>(app)
-    Injekt.addSingletonFactory { NetworkHelper(app) }
+    // Built now, not on the first source call: see the cache in [NetworkHelper].
+    Injekt.addSingleton(NetworkHelper(app))
     Injekt.addSingletonFactory { json }
     // Mihon provides these too, and extensions fetch them by type (MANGA Plus needs ProtoBuf).
     Injekt.addSingletonFactory<kotlinx.serialization.protobuf.ProtoBuf> { kotlinx.serialization.protobuf.ProtoBuf }
@@ -146,6 +150,13 @@ class Host {
         fun str(k: String) = req[k]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing '$k'")
         fun source() = sources[str("source")] ?: throw IllegalArgumentException("unknown source ${str("source")}")
         fun page() = req["page"]?.jsonPrimitive?.int ?: 1
+        // An incognito read's source calls: nothing they fetch reaches the disk.
+        val incognito = req["memory"]?.jsonPrimitive?.boolean == true
+        suspend fun <T> unkept(block: suspend () -> T): T {
+            if (!incognito) return block()
+            NetworkHelper.unkept.incrementAndGet()
+            try { return block() } finally { NetworkHelper.unkept.decrementAndGet() }
+        }
 
         return when (str("op")) {
             "load" -> JsonArray(load(File(str("jar")), str("signingKey")).map { it.toJson() })
@@ -185,20 +196,45 @@ class Host {
                     JsonPrimitive(runCatching { src?.getChapterUrl(chapterFrom(c.jsonObject)) }.getOrNull())
                 }))
             }
-            "pages" -> JsonArray(source().getPageList(chapterFrom(req["chapter"]!!.jsonObject)).map { it.toJson() })
+            // miharchy-core: the source's own suggestions for a manga, or supported false when it has none to give.
+            // An extension that leaves the call a TODO(), or was built against another API, has none either.
+            "related" -> {
+                val src = source() as? CatalogueSource
+                val manga = mangaFrom(req["manga"]!!.jsonObject)
+                val found = try {
+                    if (src == null || !src.supportsRelatedMangas || src.disableRelatedMangas) null else src.fetchRelatedMangaList(manga)
+                } catch (e: NotImplementedError) {
+                    null
+                } catch (e: LinkageError) {
+                    null
+                }
+                buildJsonObject {
+                    put("supported", found != null)
+                    found?.let { put("mangas", JsonArray(it.map { m -> m.toJson() })) }
+                }
+            }
+            "pages" -> JsonArray(unkept { source().getPageList(chapterFrom(req["chapter"]!!.jsonObject)) }.map { it.toJson() })
             // Downloads through the source's client so its interceptors (decryption, auth) run, then replies with the file path.
             "download" -> {
                 val src = source() as? HttpSource ?: throw IllegalArgumentException("not an HttpSource")
                 val request = (req["page"] as? JsonObject)?.let { p ->
                     val page = Page(p["index"]!!.jsonPrimitive.int, p.s("url") ?: "", p.s("imageUrl"))
-                    if (page.imageUrl == null) page.imageUrl = src.getImageUrl(page)
+                    if (page.imageUrl == null) page.imageUrl = unkept { src.getImageUrl(page) }
                     src.hostImageRequest(page)
                 } ?: GET(str("url"), src.headers)
+                // Incognito: nothing of the page may reach the disk, so no temp file and no OkHttp cache entry.
+                if (incognito) {
+                    val client = src.client.newBuilder().cache(null).build()
+                    // unkept too: an interceptor may fetch a key through the source's own client.
+                    return JsonPrimitive(unkept { client.newCall(request).awaitSuccess().use { Base64.getEncoder().encodeToString(it.body.bytes()) } })
+                }
                 val file = File.createTempFile("img", ".bin", downloadsDir())
                 try {
                     src.client.newCall(request).awaitSuccess().use { res ->
                         file.sink().buffer().use { it.writeAll(res.body.source()) }
                     }
+                    // Cancelled while it wrote: nobody gets the path, so nobody would delete the file.
+                    currentCoroutineContext().ensureActive()
                 } catch (e: Throwable) {
                     file.delete()
                     throw e
