@@ -967,6 +967,9 @@ test("the preloaded page is the one the turn into the next chapter opens on", ()
   const landed = R.reduce(turned, { type: "pages", reply: pages(13, 10, { lastPageRead: 7 }), config });
   assert.equal(landed.pages[landed.page], url({ lastPageRead: 7 }), "the turn opens that page");
   assert.equal(R.preloadedPage(r, ok({ pages: [], chapter: { id: 13 } }), config), "", "no pages, nothing to hold");
+  assert.deepEqual(R.listPayload(r, 13, true), { route: "chapter.pages", body: { id: 13, background: true } }, "next-chapter preload marks background");
+  assert.deepEqual(R.listPayload(Object.assign({}, r, { incognito: true }), 13, true), { route: "chapter.pages", body: { id: 13, private: true, background: true } }, "incognito preload keeps both flags");
+  assert.deepEqual(R.listPayload(r, 13), { route: "chapter.pages", body: { id: 13 } }, "interactive load has no background flag");
 });
 
 test("the native surface draws a chapter of core's page URLs in every mode, and no other page", () => {

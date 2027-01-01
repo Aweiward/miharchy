@@ -8,8 +8,10 @@ public final class Looper {
     private static volatile Looper main;
 
     static final class Task implements Comparable<Task> {
-        final long when; final long seq; final Runnable r; final Handler h;
-        Task(long when, long seq, Runnable r, Handler h) { this.when = when; this.seq = seq; this.r = r; this.h = h; }
+        final long when; final long seq; final Runnable r; final Handler h; final yomi.host.WebViewCallState callState;
+        Task(long when, long seq, Runnable r, Handler h, yomi.host.WebViewCallState callState) {
+            this.when = when; this.seq = seq; this.r = r; this.h = h; this.callState = callState;
+        }
         public int compareTo(Task o) { return when != o.when ? Long.compare(when, o.when) : Long.compare(seq, o.seq); }
     }
 
@@ -51,7 +53,7 @@ public final class Looper {
 
     synchronized boolean enqueue(Task t) {
         if (quitting) return false;
-        queue.add(new Task(t.when, seq++, t.r, t.h));
+        queue.add(new Task(t.when, seq++, t.r, t.h, t.callState));
         notifyAll();
         return true;
     }
@@ -80,8 +82,10 @@ public final class Looper {
                     catch (InterruptedException e) { return; }
                 }
             }
+            yomi.host.WebViewCallState prev = next.callState != null ? yomi.host.WebViewCallContext.swap(next.callState) : null;
             try { next.r.run(); }
             catch (Throwable e) { System.err.println("Uncaught on looper " + me.thread.getName() + ": " + e); e.printStackTrace(); System.err.println(android.util.Log.RULE); }
+            finally { if (next.callState != null) yomi.host.WebViewCallContext.swap(prev); }
         }
     }
 

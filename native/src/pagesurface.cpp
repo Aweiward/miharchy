@@ -368,10 +368,11 @@ void Fetcher::setCore(const QString &url, const QByteArray &secret) {
     m_nam->connectToHost(u.host(), quint16(u.port(80)));
 }
 
-void Fetcher::get(int chapter, int index, bool incognito, bool urgent, Done done) {
+void Fetcher::get(int chapter, int index, bool incognito, bool urgent, Done done, bool background) {
     if (!m_nam) { done(0, {}, {}); return; }
     QNetworkRequest rq(QUrl(QStringLiteral("%1/api/page/%2/%3%4").arg(m_url).arg(chapter).arg(index).arg(incognito ? QStringLiteral("/private") : QString())));
     rq.setRawHeader("Authorization", "Bearer " + m_secret);
+    if (background) rq.setRawHeader("X-Miharchy-Background", "1");
     rq.setPriority(urgent ? QNetworkRequest::HighPriority : QNetworkRequest::NormalPriority);
     QNetworkReply *r = m_nam->get(rq);
     connect(r, &QNetworkReply::finished, this, [r, done] {
@@ -579,7 +580,7 @@ void PageSurface::preload(int chapter, int page) {
                 if (!*live) return;
                 QMetaObject::invokeMethod(self.data(), [=] { if (self) self->aheadIn(ep, img, natural, jpeg, w.webtoon, sc, baked, shaped); }, Qt::QueuedConnection);
             });
-        });
+        }, true);
     }, Qt::QueuedConnection);
 }
 

@@ -109,6 +109,7 @@ var PROBE = [
   NATIVE_MISSING,
   WEBVIEW_FINGERPRINT,
   "pkg-config --exists Qt6WebEngineWidgets 2>/dev/null && echo webengine",
+  "pkg-config --exists Qt6WebChannel 2>/dev/null && echo webchannel",
   "[ -n \"$6\" ] && {",
   "  echo \"coreSource $(corefingerprint \"$6\")\"",
   "  echo \"coreInstalled $(test -x \"$HOME/" + CORE_DIR + "/bin/miharchy-core\" && cat \"$HOME/" + CORE_DIR + "/source.sha256\")\"",
@@ -214,6 +215,7 @@ var WEBVIEW_BUILD_SCRIPT = [
   "cmake --build \"$work/build\" --parallel || exit",
   "cp \"$work/build/miharchy-webview\" \"$app/miharchy-webview.new\" && mv \"$app/miharchy-webview.new\" \"$app/miharchy-webview\" || exit",
   "webviewfingerprint \"$work\" > \"$app/webview.sha256\" && rm -rf \"$work\" || exit",
+  "systemctl --user try-restart miharchy-core.service",
   "echo \"Installed the WebView login helper in $app. Press W on a source in Browse to open it.\""
 ].join("\n")
 
@@ -460,7 +462,7 @@ function javaMajor(line) {
 
 // The probe's output -> facts. docker is false when the command is absent.
 function parseProbe(text) {
-  var f = { nativeSource: "", nativeInstalled: "", nativeMissing: [], webviewSource: "", webviewInstalled: "", webengine: false, coreSource: "", coreInstalled: "", coreUnitEnabled: false, coreUnitActive: false, coreUnitCurrent: false, coreConfig: false, java: 0, websockets: false, config: false, unitEnabled: false, unitActive: false, docker: false, container: false, javac: false, launcher: false, peekKey: false, nextKey: false }
+  var f = { nativeSource: "", nativeInstalled: "", nativeMissing: [], webviewSource: "", webviewInstalled: "", webengine: false, webchannel: false, coreSource: "", coreInstalled: "", coreUnitEnabled: false, coreUnitActive: false, coreUnitCurrent: false, coreConfig: false, java: 0, websockets: false, config: false, unitEnabled: false, unitActive: false, docker: false, container: false, javac: false, launcher: false, peekKey: false, nextKey: false }
   String(text).split("\n").forEach(function(line) {
     var sp = line.indexOf(" ")
     var key = sp === -1 ? line : line.slice(0, sp)
@@ -495,6 +497,7 @@ function parseProbe(text) {
     if (key === "webviewSource") f.webviewSource = rest.trim()
     if (key === "webviewInstalled") f.webviewInstalled = rest.trim()
     if (key === "webengine") f.webengine = true
+    if (key === "webchannel") f.webchannel = true
   })
   return f
 }
@@ -623,16 +626,22 @@ function andList(xs) {
   return xs.length < 2 ? xs.join("") : xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1]
 }
 
+// The Qt packages the WebView helper needs that this machine lacks.
+function webviewMissing(p) {
+  var m = []
+  if (!p.webengine) m.push("qt6-webengine")
+  if (!p.webchannel) m.push("qt6-webchannel")
+  return m
+}
+
 // The terminal opened (its launcher returns at once) and packages are still
 // missing: Setup rechecks until they are in. The WebView step's terminal
-// installs qt6-webengine.
+// installs qt6-webengine and qt6-webchannel.
 function installing(s) {
   var r = s.results.packages
   var w = s.results.webview
-  return !!(s.probe && ((r && r.code === 0 && missingPackages(s.probe).length) || (w && w.code === 0 && !s.probe.webengine)))
+  return !!(s.probe && ((r && r.code === 0 && missingPackages(s.probe).length) || (w && w.code === 0 && webviewMissing(s.probe).length)))
 }
-
-var WEBENGINE_INSTALL = "omarchy-pkg-add qt6-webengine"
 
 // A step's status: { state, detail } with state
 // "checking" | "running" | "done" | "todo" | "outdated" | "waiting" | "unavailable".
@@ -676,10 +685,12 @@ function status(s, id) {
       if (!p.webviewSource) return is("waiting", "Setup has not checked the plugin's native/ folder.")
       var buildTools = p.nativeMissing.filter(function(t) { return ["cmake", "make", "gcc", "pkgconf"].indexOf(t) !== -1 })
       if (buildTools.length) return is("waiting", "Building the WebView login helper needs " + andList(buildTools) + ". Install them with: sudo pacman -S --needed " + buildTools.join(" ") + ". Then press Enter to check again.")
-      if (!p.webengine) {
-        return { state: "todo", command: WEBENGINE_INSTALL, prompt: "Install qt6-webengine in a terminal?",
+      var wvMissing = webviewMissing(p)
+      if (wvMissing.length) {
+        var wvNames = andList(wvMissing)
+        return { state: "todo", command: "omarchy-pkg-add " + wvMissing.join(" "), prompt: "Install " + wvNames + " in a terminal?",
           detail: s.results.webview && s.results.webview.code === 0 ? "Installing in the terminal. Setup checks again every 5 s; Enter opens the terminal again."
-            : "Open in WebView (W on a source in Browse) logs in to a source or passes its Cloudflare check by hand. It needs qt6-webengine: press Enter to install it through Omarchy in a terminal, then build the helper here." }
+            : "Open in WebView (W on a source in Browse) and sources that need a WebView use miharchy-webview. It needs " + wvNames + ": press Enter to install " + (wvMissing.length === 1 ? "it" : "them") + " through Omarchy in a terminal, then build the helper here." }
       }
       if (p.webviewInstalled && p.webviewInstalled === p.webviewSource) return is("done", "Open in WebView works: W on a source in Browse. The helper is in ~/" + WEBVIEW_HELPER + ".")
       if (p.webviewInstalled) return is("outdated", "The plugin's native/webview or Qt changed since the last build. Press Enter to build it again.")

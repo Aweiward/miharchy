@@ -20,7 +20,9 @@ public class Handler {
 
     public final boolean postDelayed(Runnable r, Object token, long delayMillis) { return postDelayed(r, delayMillis); }
 
-    public final boolean postAtTime(Runnable r, long uptimeMillis) { return looper.enqueue(new Looper.Task(uptimeMillis, 0, r, this)); }
+    public final boolean postAtTime(Runnable r, long uptimeMillis) {
+        return looper.enqueue(new Looper.Task(uptimeMillis, 0, r, this, yomi.host.WebViewCallContext.capture()));
+    }
 
     public final boolean postAtFrontOfQueue(Runnable r) { return postAtTime(r, 0); }
 

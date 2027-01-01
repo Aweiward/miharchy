@@ -242,8 +242,12 @@ function preloadedPage(r, reply, config) {
 }
 
 // A chapter.pages request for chapter id. Incognito says so: core's source then keeps the list out of its disk cache.
-function listPayload(r, id) {
-  return { route: "chapter.pages", body: r.incognito ? { id: id, private: true } : { id: id } }
+// background marks next-chapter preloads so core never opens a verification window mid-read.
+function listPayload(r, id, background) {
+  var body = { id: id }
+  if (r.incognito) body.private = true
+  if (background) body.background = true
+  return { route: "chapter.pages", body: body }
 }
 
 function pagesPayload(r) {

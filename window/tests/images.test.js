@@ -302,3 +302,26 @@ test("bytes that arrive with only destroyed holders are dropped, and the next ho
   w.hold("u", w.holder("a"));
   assert.equal(w.requests.length, 2);
 });
+
+test("a visible hold does not join an in-flight background preload and survives if the preload fails", () => {
+  const w = world(100);
+  const bg = w.holder("bg"), fg = w.holder("fg"), fg2 = w.holder("fg2");
+  Images.hold(w.cache, "u", bg, w.fetch, true);
+  Images.hold(w.cache, "u", fg, w.fetch, false);
+  assert.equal(w.requests.length, 2, "visible hold starts its own fetch instead of joining background");
+  w.answer(0, { status: 502, data: null, contentType: "" });
+  assert.equal(bg.failed, true);
+  assert.equal(fg.failed, false);
+  Images.hold(w.cache, "u", fg2, w.fetch, false);
+  assert.equal(w.requests.length, 2, "failed background entry did not evict the visible entry");
+  w.answer(1);
+  assert.equal(fg.shown.length, 1);
+  assert.equal(fg2.shown.length, 1);
+  assert.equal(fg.shown[0].file, fg2.shown[0].file);
+  const doneBg = w.holder("doneBg"), after = w.holder("after");
+  Images.hold(w.cache, "v", doneBg, w.fetch, true);
+  w.answer(2);
+  Images.hold(w.cache, "v", after, w.fetch, false);
+  assert.equal(w.requests.length, 3, "a completed background preload is still reused by a visible hold");
+  assert.equal(after.shown[0].file, doneBg.shown[0].file);
+});

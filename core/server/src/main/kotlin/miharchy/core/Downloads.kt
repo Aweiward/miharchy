@@ -379,7 +379,7 @@ class Downloads(private val db: Database, private val browse: Browse, private va
         val (source, rel) = target(id)
         val file = inside(writable(), rel)
         val part = file.resolveSibling(file.name + ".part")
-        val list = browse.pageList(id)
+        val list = browse.pageList(id, background = true)
         if (list.isEmpty()) throw ApiError(Kind.source, "Chapter does not have any pages to download")
         val limit = db.run { c -> setting(c, "parallelPageLimit").content.toInt() }
         // Pages fetched and not written yet.

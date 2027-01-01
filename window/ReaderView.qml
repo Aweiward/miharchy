@@ -97,6 +97,8 @@ Rectangle {
   property real transitionCardBottom: 0
   // Only the latest page fetch may update the reader.
   property int pagesSeq: 0
+  // True while core's WebView bridge has opened a verification window for the user.
+  property bool webviewPresenting: false
   property var exit: Reader.EXIT
   // What the last o or y did, until the next reader command.
   property string note: ""
@@ -901,7 +903,7 @@ Rectangle {
     if (id === null || id === preloaded.id) return
     var cfg = config
     preloaded = { id: id, reply: null, config: null, page: "" }
-    send(Reader.listPayload(reader, id), function(reply) {
+    send(Reader.listPayload(reader, id, true), function(reply) {
       if (view.preloaded.id !== id || reply.state !== "ok") return
       view.preloaded = { id: id, reply: reply, config: cfg, page: Reader.preloadedPage(view.reader, reply, cfg) }
     })
@@ -928,6 +930,7 @@ Rectangle {
     visible: false
     config: view.config
     url: view.nativeChapter ? "" : view.preloaded.page
+    background: true
     hold: true
     readonly property bool wants: view.scanning && fileUrl !== "" && Reader.scanDue(view.scans, loadedUrl)
     onWantsChanged: if (wants) view.scan(loadedUrl, fileUrl)
@@ -2753,6 +2756,14 @@ Rectangle {
     }
   }
 
+  LiveSocket {
+    config: view.config
+    topic: "webview"
+    running: view.open && view.reader !== null && view.reader.state === "loading" && view.config !== null
+    onRunningChanged: if (!running) view.webviewPresenting = false
+    onResult: function(data) { view.webviewPresenting = !!(data && data.presenting) }
+  }
+
   // Loading or error notice, with a "Try again" button (reader.retry) under failures.
   Loader {
     id: noticeLoader
@@ -2763,7 +2774,7 @@ Rectangle {
       anchors.fill: parent
 
       readonly property bool hasError: view.problem !== null || view.nativeProblem !== ""
-      readonly property string msg: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.nativeProblem ? view.nativeProblem : view.reader.state === "loading" ? "Loading " + view.chapterLabel(view.reader.chapters[view.reader.index]) : ""
+      readonly property string msg: !view.reader ? "" : view.problem ? view.problem.title + ". " + view.problem.detail : view.nativeProblem ? view.nativeProblem : view.reader.state === "loading" ? (view.webviewPresenting ? "Check the verification window to continue loading " + view.chapterLabel(view.reader.chapters[view.reader.index]) : "Loading " + view.chapterLabel(view.reader.chapters[view.reader.index])) : ""
 
       Column {
         anchors.centerIn: parent

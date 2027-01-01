@@ -83,8 +83,8 @@ function fakePlugin() {
     "  --build) echo helper > \"$2/miharchy-webview\"; chmod +x \"$2/miharchy-webview\"; mkdir -p \"$2/qml/MiharchyNative\" && echo module > \"$2/qml/MiharchyNative/qmldir\" ;;",
     "esac"
   ].join("\n"), 0o755);
-  write(path.join(bin, "pkg-config"), "#!/bin/sh\ncase \"$1\" in --modversion) echo 6.12.1 ;; --exists) [ \"$2\" = Qt6WebEngineWidgets ] && [ -n \"$STUB_NO_WEBENGINE\" ] && exit 1; exit 0 ;; esac\n", 0o755);
-  write(path.join(bin, "systemctl"), "#!/bin/sh\necho disabled\n", 0o755);
+  write(path.join(bin, "pkg-config"), "#!/bin/sh\ncase \"$1\" in --modversion) echo 6.12.1 ;; --exists) [ \"$2\" = Qt6WebEngineWidgets ] && [ -n \"$STUB_NO_WEBENGINE\" ] && exit 1; [ \"$2\" = Qt6WebChannel ] && [ -n \"$STUB_NO_WEBCHANNEL\" ] && exit 1; exit 0 ;; esac\n", 0o755);
+  write(path.join(bin, "systemctl"), "#!/bin/sh\necho \"$*\" >> \"$HOME/systemctl.log\"\necho disabled\n", 0o755);
   write(path.join(bin, "omarchy-launch-floating-terminal-with-presentation"), "#!/bin/sh\necho \"$1\" > \"$HOME/terminal\"\n", 0o755);
   const env = (extra) => ({ ...process.env, HOME: home, PATH: bin + ":" + process.env.PATH, ...extra });
   const windowDir = path.join(plugin, "window");
@@ -94,19 +94,21 @@ function fakePlugin() {
   return { plugin, home, probe, step, helper: path.join(home, S.WEBVIEW_HELPER) };
 }
 
-test("the WebView login step installs qt6-webengine in a terminal first, through Omarchy", () => {
+test("the WebView login step installs qt6-webengine and qt6-webchannel in a terminal first, through Omarchy", () => {
   const t = fakePlugin();
-  const s = t.probe({ STUB_NO_WEBENGINE: "1" });
+  const s = t.probe({ STUB_NO_WEBENGINE: "1", STUB_NO_WEBCHANNEL: "1" });
   const st = S.status(s, "webview");
   assert.equal(st.state, "todo");
-  assert.equal(st.command, "omarchy-pkg-add qt6-webengine");
+  assert.equal(st.command, "omarchy-pkg-add qt6-webengine qt6-webchannel");
   assert.equal(S.action(s, "webview"), "confirm");
   assert.equal(t.step("webview", s).code, 0);
-  assert.equal(fs.readFileSync(path.join(t.home, "terminal"), "utf8").trim(), "omarchy-pkg-add qt6-webengine");
-  assert.ok(!fs.existsSync(t.helper), "no build before qt6-webengine is in");
+  assert.equal(fs.readFileSync(path.join(t.home, "terminal"), "utf8").trim(), "omarchy-pkg-add qt6-webengine qt6-webchannel");
+  assert.ok(!fs.existsSync(t.helper), "no build before qt6-webengine and qt6-webchannel are in");
   const after = finish(s, "webview", "\n0\n");
   assert.equal(S.installing(after), true, "Setup checks again every 5 s");
   assert.match(S.status(after, "webview").detail, /Installing in the terminal/);
+  const onlyChannel = t.probe({ STUB_NO_WEBCHANNEL: "1" });
+  assert.equal(S.status(onlyChannel, "webview").command, "omarchy-pkg-add qt6-webchannel");
   assert.ok(!S.STEPS.find((x) => x.id === "webview").required);
 });
 
@@ -120,6 +122,7 @@ test("the helper builds outside the plugin into NATIVE_DIR, and a native page vi
   const r = t.step("webview");
   assert.equal(r.code, 0, r.output);
   assert.ok(fs.statSync(t.helper).mode & 0o100, "an executable helper where Browse looks");
+  assert.match(fs.readFileSync(path.join(t.home, "systemctl.log"), "utf8"), /--user try-restart miharchy-core\.service/, "restarts a running core to attach the new helper");
   assert.equal(S.status(t.probe(), "webview").state, "done");
   // The page view's build swaps NATIVE_DIR whole: the helper moves over, and native/webview is not its source.
   assert.equal(t.step("nativePages").code, 0);

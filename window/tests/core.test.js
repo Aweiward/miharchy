@@ -378,8 +378,11 @@ test("on core, the detail reads manga.get, refreshes once from a source, and tog
   assert.equal(gone.manga.missing, true);
 });
 
-test("a WebView or Cloudflare failure names its cause in every view, and only on an error", () => {
+test("a WebView, verification, or Cloudflare failure names its cause in every view, and only on an error", () => {
   assert.equal(M.problem({ state: "error", message: "x", kind: "webview" }, "core.json").title, "This source needs a WebView");
+  const v = M.problem({ state: "error", message: "x", kind: "verification" }, "core.json");
+  assert.equal(v.title, "This source needs a human check");
+  assert.doesNotMatch(v.detail, /build the WebView helper/i);
   assert.equal(M.problem(M.coreReply(502, '{"error":{"kind":"cloudflare","message":"x"}}'), "core.json").title, "This source sits behind Cloudflare");
   assert.equal(M.problem({ state: "error", message: "boom", kind: "source" }, "core.json").title, "miharchy-core sent an error");
   assert.equal(M.problem({ state: "ok", kind: "webview" }, "core.json"), null);

@@ -267,7 +267,8 @@ function notice(connection, configPath, shown, narrowed) {
 // webview source loads only if the cookies are enough.
 var BLOCKED = {
   cloudflare: { title: "This source sits behind Cloudflare", detail: "Press W on the source in Browse to pass the challenge in a WebView, or turn FlareSolverr on in Setup or Settings." },
-  webview: { title: "This source needs a WebView", detail: "Press W on the source in Browse to open it in a WebView and log in. miharchy-core runs no WebView of its own, so some sources still cannot load." }
+  webview: { title: "This source needs a WebView", detail: "Press W on the source in Browse to log in, or build the WebView helper in Setup." },
+  verification: { title: "This source needs a human check", detail: "Open the chapter in the reader to complete the verification window." }
 }
 
 // { title, detail } for a failed connection, null for "loading" and "ok".

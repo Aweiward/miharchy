@@ -54,6 +54,10 @@ class NetworkHelper(context: Context) {
     /** cf_clearance only works with the user agent that earned it. */
     val userAgents = UserAgentOverrides(File(context.filesDir, "useragents.txt"))
 
+    /** Carries [yomi.host.WebViewCallState] from call creation onto OkHttp worker threads for interceptors. */
+    private val callStates: MutableMap<okhttp3.Call, yomi.host.WebViewCallState> =
+        java.util.Collections.synchronizedMap(java.util.WeakHashMap())
+
     // keiyoushi's shared code looks for these three interceptors by name and adds its own gzip and brotli handling.
     val client: OkHttpClient = OkHttpClient.Builder()
         // OkHttp's 5 would cap the parallelPageLimit setting, which goes to 15, on a source with one image host.
@@ -63,6 +67,23 @@ class NetworkHelper(context: Context) {
         .callTimeout(2, TimeUnit.MINUTES)
         // Opened now: the first request would write the cache's journal, and that may be an incognito one.
         .cache(Cache(File(context.cacheDir, "network"), 5L * 1024 * 1024).apply { initialize() })
+        .eventListenerFactory { call ->
+            val captured = yomi.host.WebViewCallContext.capture()
+            if (captured != null) callStates[call] = captured
+            object : okhttp3.EventListener() {
+                override fun callEnd(call: okhttp3.Call) { callStates.remove(call) }
+                override fun callFailed(call: okhttp3.Call, ioe: java.io.IOException) { callStates.remove(call) }
+                override fun canceled(call: okhttp3.Call) { callStates.remove(call) }
+            }
+        }
+        .addInterceptor { chain ->
+            val state = callStates[chain.call()]
+            if (state == null) chain.proceed(chain.request())
+            else {
+                val prev = yomi.host.WebViewCallContext.swap(state)
+                try { chain.proceed(chain.request()) } finally { yomi.host.WebViewCallContext.swap(prev) }
+            }
+        }
         .addInterceptor(UncaughtExceptionInterceptor())
         .addInterceptor(UserAgentInterceptor())
         .addInterceptor(CloudflareInterceptor())
@@ -253,11 +274,29 @@ class HostCookieJar(private val file: File) : okhttp3.CookieJar {
 
     private fun key(c: okhttp3.Cookie) = "${c.name}|${c.domain}|${c.path}"
 
-    @Synchronized
     override fun saveFromResponse(url: HttpUrl, cookies: List<okhttp3.Cookie>) {
-        cookies.forEach { this.cookies[key(it)] = it }
-        persist()
+        synchronized(this) {
+            cookies.forEach { this.cookies[key(it)] = it }
+            persist()
+        }
+        // Outside the jar lock: WebViews.cookiesStored acquires Protocol.lock, while bridge startup reads allCookies().
         yomi.host.WebViews.cookiesStored(url.toString(), cookies.map { it.toString() })
+    }
+
+    /** Stores a cookie reported by the WebView bridge without echoing it back to the bridge. */
+    @Synchronized
+    fun saveFromWebView(cookie: okhttp3.Cookie) {
+        if (cookie.expiresAt < System.currentTimeMillis()) return
+        cookies[key(cookie)] = cookie
+        persist()
+    }
+
+    /** Every unexpired cookie currently in the jar, used to seed a freshly spawned WebView bridge. */
+    @Synchronized
+    fun allCookies(): List<okhttp3.Cookie> {
+        val now = System.currentTimeMillis()
+        cookies.values.removeIf { it.expiresAt < now }
+        return cookies.values.toList()
     }
 
     @Synchronized
@@ -276,12 +315,24 @@ class HostCookieJar(private val file: File) : okhttp3.CookieJar {
      * stored cookie on [site] or a subdomain that the WebView no longer holds goes, from memory and from the file, since
      * the user signed out. Other sites keep theirs.
      */
-    @Synchronized
     fun replace(site: String, live: List<Pair<HttpUrl, String>>) {
         val parsed = live.map { (url, raw) -> url to (okhttp3.Cookie.parse(url, raw) ?: throw IllegalArgumentException("bad cookie: $raw")) }
-        cookies.values.removeIf { it.domain == site || it.domain.endsWith(".$site") }
-        parsed.forEach { (_, c) -> cookies[key(c)] = c }
-        persist()
+        val expired: List<Pair<String, String>>
+        synchronized(this) {
+            val incomingKeys = parsed.map { key(it.second) }.toSet()
+            val removed = cookies.values.filter { (it.domain == site || it.domain.endsWith(".$site")) && key(it) !in incomingKeys }
+            cookies.values.removeIf { it.domain == site || it.domain.endsWith(".$site") }
+            parsed.forEach { (_, c) -> cookies[key(c)] = c }
+            persist()
+            expired = removed.map { c ->
+                val host = if (':' in c.domain) "[${c.domain}]" else c.domain
+                val url = "${if (c.secure) "https" else "http"}://$host${c.path}"
+                val domAttr = if (c.hostOnly) "" else "; Domain=${c.domain}"
+                url to "${c.name}=; Path=${c.path}$domAttr; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Max-Age=0"
+            }
+        }
+        // Outside the jar lock (avoids AB-BA deadlock with seedCookies) and expires removed cookies in any live bridge.
+        expired.groupBy({ it.first }, { it.second }).forEach { (url, list) -> yomi.host.WebViews.cookiesStored(url, list) }
         parsed.groupBy({ it.first }, { it.second.toString() }).forEach { (url, list) -> yomi.host.WebViews.cookiesStored(url.toString(), list) }
     }
 

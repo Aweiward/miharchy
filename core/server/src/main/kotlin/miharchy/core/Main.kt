@@ -15,10 +15,14 @@ import yomi.host.startHost
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -40,6 +44,34 @@ fun main() {
     val db = Database(data.resolve("core.db"))
     // One host per JVM: every slice gets this one, because each Host has its own source map.
     val host = startHost(data.resolve("host").toFile())
+    val webviewBin = System.getenv("MIHARCHY_WEBVIEW_BIN")?.takeIf { it.isNotBlank() }?.let(Path::of)
+        ?: home.resolve(".local/share/miharchy/native/miharchy-webview")
+    val hasDisplay = !System.getenv("WAYLAND_DISPLAY").isNullOrBlank() || !System.getenv("DISPLAY").isNullOrBlank()
+    val envPlatform = System.getenv("MIHARCHY_WEBVIEW_PLATFORM")?.takeIf { it.isNotBlank() }
+    val webviewPlatform = envPlatform ?: if (hasDisplay) null else "offscreen"
+    val allowPresent = when (System.getenv("MIHARCHY_WEBVIEW_PRESENT")) {
+        "1" -> true
+        "0" -> false
+        else -> webviewPlatform != "offscreen" && hasDisplay
+    }
+    val idleReapMs = System.getenv("MIHARCHY_WEBVIEW_IDLE_MS")?.toLongOrNull()?.takeIf { it > 0 } ?: 180_000L
+    val webviewBridge = if (Files.isRegularFile(webviewBin) && Files.isExecutable(webviewBin) && supportsBridge(webviewBin)) {
+        WebViewBridge(
+            binary = webviewBin,
+            profileDir = data.resolve("webview"),
+            platform = webviewPlatform,
+            allowPresent = allowPresent,
+            idleTimeoutMs = idleReapMs,
+            seedCookies = ::jarSeedCookies,
+        ).also { bridge ->
+            yomi.host.Protocol.bridge = bridge::send
+            System.err.println("miharchy-core: webview bridge attached ($webviewBin, platform=${webviewPlatform ?: "default"}, present=$allowPresent)")
+        }
+    } else {
+        val reason = if (Files.isRegularFile(webviewBin)) "does not support --bridge; rebuild via Setup" else "not found"
+        System.err.println("miharchy-core: webview binary $reason ($webviewBin); WebView sources unavailable")
+        null
+    }
     // Read on each challenge, from an OkHttp thread, so a Settings change works at once. A page download can meet a
     // challenge, so the read goes on the page reader.
     eu.kanade.tachiyomi.network.FlareSolverr.settings = { runBlocking { db.readPage(::solver) } }
@@ -74,7 +106,7 @@ fun main() {
     val library = Library(db, extensions, data.resolve("covers"), trackers::tenPoint) { ids -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) } }
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
-    val updates = Updates(db, { id, details -> browse.refresh(id, details) }, local = local, sourceName = { id ->
+    val updates = Updates(db, { id, details -> browse.refresh(id, details, background = true) }, local = local, sourceName = { id ->
         extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
     }, refreshTracks = { id ->
         // No reply reads these, so core logs them, as Mihon does; a message never holds a token.
@@ -93,7 +125,8 @@ fun main() {
     val all = slices + listOf(move.routes)
     // A + B silently keeps one of two routes with the same name.
     check(all.sumOf { it.size } == all.flatMap { it.keys }.toSet().size) { "two slices define the same route" }
-    val core = Core(config.secret, db, routes = others + move.routes, topics = mapOf("downloads" to downloads.status, "updates" to updates.status), images = browse.images, quiet = quiet)
+    val webviewStatus = webviewBridge?.status ?: MutableStateFlow<JsonElement>(buildJsonObject { put("presenting", false) })
+    val core = Core(config.secret, db, routes = others + move.routes, topics = mapOf("downloads" to downloads.status, "updates" to updates.status, "webview" to webviewStatus), images = browse.images, quiet = quiet)
     System.err.println("miharchy-core: listening on 127.0.0.1:$port")
     embeddedServer(CIO, host = "127.0.0.1", port = port) { api(core) }.start(wait = true)
 }

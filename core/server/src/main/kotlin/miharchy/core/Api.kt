@@ -43,6 +43,7 @@ enum class Kind(val status: HttpStatusCode) {
     invalid(HttpStatusCode.BadRequest),
     cloudflare(HttpStatusCode.BadGateway),
     webview(HttpStatusCode.BadGateway),
+    verification(HttpStatusCode.BadGateway),
     source(HttpStatusCode.BadGateway),
     network(HttpStatusCode.BadGateway),
     `internal`(HttpStatusCode.InternalServerError),
@@ -133,8 +134,11 @@ fun Application.api(core: Core) {
         get("/api/{kind}/{path...}") {
             core.quiet.serve { try {
                 call.authorize(core)
-                val route = core.images[call.parameters["kind"].orEmpty()] ?: throw ApiError(Kind.notFound, "There is no image route.")
-                val image = route(call.parameters.getAll("path").orEmpty())
+                val kind = call.parameters["kind"].orEmpty()
+                val route = core.images[kind] ?: throw ApiError(Kind.notFound, "There is no image route.")
+                val rawPath = call.parameters.getAll("path").orEmpty()
+                val bg = kind == "page" && (call.request.headers["X-Miharchy-Background"] == "1" || call.request.queryParameters["background"] == "1")
+                val image = route(if (bg && "background" !in rawPath) rawPath + "background" else rawPath)
                 call.response.header(HttpHeaders.CacheControl, "private, max-age=3600")
                 imageSize(image.bytes)?.let { (w, h) -> call.response.header("X-Image-Size", "${w}x$h") }
                 call.respondBytes(image.bytes, ContentType.parse(image.contentType))

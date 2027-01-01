@@ -14,7 +14,7 @@ const server = (s, metas) => S.reduce(s, { type: "server", reply: M.coreReply(20
 const states = (s) => Object.fromEntries(S.STEPS.map((st) => [st.id, S.status(s, st.id).state]));
 
 // A machine with Java 26, javac, qt6-websockets and a current, running miharchy-core.
-const CORE_UP = "coreSource abc\ncoreInstalled abc\ncoreUnit enabled active\ncoreUnitCurrent\ncoreConfig\nnativeSource n1\nnativeInstalled n1\nnativeMissing \nwebviewSource w1\nwebviewInstalled w1\nwebengine\n";
+const CORE_UP = "coreSource abc\ncoreInstalled abc\ncoreUnit enabled active\ncoreUnitCurrent\ncoreConfig\nnativeSource n1\nnativeInstalled n1\nnativeMissing \nwebviewSource w1\nwebviewInstalled w1\nwebengine\nwebchannel\n";
 const READY = "java openjdk version \"26.0.2.1\" 2026-08-18\nwebsockets\njavac\n" + CORE_UP;
 const DONE_STATES = { packages: "done", coreBuild: "done", coreService: "done", nativePages: "done", webview: "done", move: "unavailable", suwayomiOff: "unavailable", flaresolverr: "unavailable", syncFolder: "waiting", phoneBackups: "waiting", launcher: "todo", peekKey: "todo" };
 

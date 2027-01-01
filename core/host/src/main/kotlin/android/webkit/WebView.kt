@@ -5,6 +5,10 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.ViewGroup
+import eu.kanade.tachiyomi.network.NetworkHelper
+import yomi.host.WebViewCallContext
+import yomi.host.WebViewCallState
+import yomi.host.WebViewInteractionRequiredException
 import yomi.host.WebViews
 import kotlinx.serialization.json.put
 import java.lang.reflect.InvocationHandler
@@ -14,6 +18,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Android's WebView, backed by a hidden WebKit view in Nano. shouldInterceptRequest is never called. */
 open class WebView(context: Context?) : ViewGroup(context) {
     internal val id: Int = WebViews.register(this)
+    internal val callState: WebViewCallState? = WebViewCallContext.currentState()
+    internal val interactive: Boolean = WebViewCallContext.isInteractive()
+    internal val incognito: Boolean = NetworkHelper.unkept.get() > 0
     private val settings = WebSettings()
     private var client: WebViewClient = WebViewClient()
     private var chromeClient: WebChromeClient? = null
@@ -21,6 +28,8 @@ open class WebView(context: Context?) : ViewGroup(context) {
     internal val listeners = ConcurrentHashMap<String, Pair<List<String>, InvocationHandler>>()
     private val nextScript = AtomicInteger(1)
     @Volatile internal var destroyed = false
+    @Volatile internal var presentClosedEarly = false
+    @Volatile internal var dialogShown = false
     @Volatile private var url: String? = null
     private var sentSettings: String? = null
 
@@ -28,7 +37,10 @@ open class WebView(context: Context?) : ViewGroup(context) {
         WebViews.send("create", id) {
             put("width", WebViews.cssWidth(this@WebView))
             put("height", WebViews.cssHeight(this@WebView))
+            if (incognito) put("incognito", true)
         }
+        WebViews.registerOwner(id, callState)
+        if (callState?.ended == true) { destroy(); throw WebViewInteractionRequiredException("The source call has ended.") }
     }
 
     open fun getSettings(): WebSettings = settings
@@ -42,23 +54,34 @@ open class WebView(context: Context?) : ViewGroup(context) {
     open fun getProgress(): Int = 100
 
     /** User agent and image blocking apply from the next load, as on Android. */
-    private fun syncSettings() {
-        val ua = settings.userAgentString
+    private fun syncSettings(preserveNativeUa: Boolean = false) {
+        val ua = if (preserveNativeUa) null else settings.customUserAgent()
         val images = !settings.imagesBlocked()
-        val key = "$ua|$images"
+        val key = "${ua.orEmpty()}|$images"
         if (key == sentSettings) return
         sentSettings = key
         WebViews.send("settings", id) {
-            put("userAgent", ua)
+            if (ua != null) put("userAgent", ua)
             put("images", images)
         }
     }
+
+    private fun isTurnstileChallenge(text: String) =
+        text.contains("challenges.cloudflare.com/turnstile", ignoreCase = true)
 
     open fun loadUrl(url: String) = loadUrl(url, emptyMap())
 
     open fun loadUrl(url: String, additionalHttpHeaders: Map<String, String>) {
         if (destroyed) return
-        syncSettings()
+        val turnstile = isTurnstileChallenge(url)
+        if (turnstile && !interactive) {
+            val err = WebViewInteractionRequiredException()
+            callState?.reject(err)
+            destroy()
+            throw err
+        }
+        syncSettings(preserveNativeUa = turnstile)
+        if (turnstile) WebViews.prePresent(this)
         this.url = url
         WebViews.send("load", id) {
             put("url", url)
@@ -70,7 +93,15 @@ open class WebView(context: Context?) : ViewGroup(context) {
 
     open fun loadDataWithBaseURL(baseUrl: String?, data: String, mimeType: String?, encoding: String?, historyUrl: String?) {
         if (destroyed) return
-        syncSettings()
+        val turnstile = isTurnstileChallenge(data)
+        if (turnstile && !interactive) {
+            val err = WebViewInteractionRequiredException()
+            callState?.reject(err)
+            destroy()
+            throw err
+        }
+        syncSettings(preserveNativeUa = turnstile)
+        if (turnstile) WebViews.prePresent(this)
         url = baseUrl
         WebViews.send("loadHtml", id) {
             put("baseUrl", baseUrl ?: "about:blank")
@@ -92,7 +123,7 @@ open class WebView(context: Context?) : ViewGroup(context) {
 
     open fun evaluateJavascript(script: String, resultCallback: ValueCallback<String>?) {
         if (destroyed) return
-        val cb = resultCallback?.let { WebViews.callback(it) }
+        val cb = resultCallback?.let { WebViews.callback(id, it) }
         WebViews.send("eval", id) {
             put("script", script)
             if (cb != null) put("cb", cb)

@@ -58,8 +58,40 @@ application {
     )
 }
 
+val webviewSrcDir = rootProject.projectDir.parentFile.resolve("native/webview")
+val webviewBuildDir = layout.buildDirectory.dir("native-webview")
+
+val buildWebViewBridge = tasks.register("buildWebViewBridge") {
+    inputs.dir(webviewSrcDir)
+    outputs.dir(webviewBuildDir)
+    doLast {
+        fun runs(vararg cmd: String) = runCatching {
+            ProcessBuilder(*cmd).redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
+        if (!runs("cmake", "--version") || !runs("pkg-config", "--exists", "Qt6WebEngineWidgets", "Qt6WebChannel")) {
+            logger.lifecycle("buildWebViewBridge: cmake or Qt6WebEngineWidgets/Qt6WebChannel not found; skipping native build")
+            return@doLast
+        }
+        val out = webviewBuildDir.get().asFile
+        out.mkdirs()
+        fun runChecked(vararg cmd: String) {
+            val p = ProcessBuilder(*cmd).inheritIO().start()
+            check(p.waitFor() == 0) { "Command failed: ${cmd.joinToString(" ")}" }
+        }
+        runChecked("cmake", "-S", webviewSrcDir.absolutePath, "-B", out.absolutePath, "-DCMAKE_BUILD_TYPE=Release")
+        runChecked("cmake", "--build", out.absolutePath, "--parallel")
+    }
+}
+
 tasks.test {
+    dependsOn(buildWebViewBridge)
     useJUnitPlatform()
     maxHeapSize = "256m" // core's own heap, so a decode that would run core out of memory fails here
     jvmArgs("-Djava.awt.headless=true", "--enable-native-access=ALL-UNNAMED")
+    doFirst {
+        val built = webviewBuildDir.get().file("miharchy-webview").asFile
+        if (built.isFile && built.canExecute()) {
+            systemProperty("miharchy.webview.bin", built.absolutePath)
+        }
+    }
 }

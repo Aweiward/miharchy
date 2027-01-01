@@ -16,7 +16,7 @@ var IMAGE = {
 }
 
 // One XHR with the secret.
-function open(url, payload, binary, token, back) {
+function open(url, payload, binary, token, back, headers) {
   var xhr = new XMLHttpRequest()
   if (binary) xhr.responseType = "arraybuffer"
   xhr.onreadystatechange = function() {
@@ -25,13 +25,14 @@ function open(url, payload, binary, token, back) {
   xhr.open(payload ? "POST" : "GET", url)
   if (payload) xhr.setRequestHeader("Content-Type", "application/json")
   if (token) xhr.setRequestHeader("Authorization", "Bearer " + token)
+  if (headers) for (var k in headers) xhr.setRequestHeader(k, headers[k])
   xhr.send(payload ? JSON.stringify(payload) : "")
   return xhr
 }
 
 // One request; done gets one answer. Returns { abort }, which answers done
 // at once as a request with no answer (status 0).
-function call(config, url, payload, kind, done) {
+function call(config, url, payload, kind, done, headers) {
   var c = { xhr: null, over: false }
   var finish = function(result) {
     if (c.over) return
@@ -41,7 +42,7 @@ function call(config, url, payload, kind, done) {
   c.xhr = open(url, payload, kind.binary, config.secret, function(xhr) {
     c.xhr = null
     finish(kind.read(xhr))
-  })
+  }, headers)
   return {
     abort: function() {
       if (c.xhr) c.xhr.abort()
@@ -71,8 +72,10 @@ var COVERS_AT_ONCE = 4
 var covers = { running: 0, waiting: [] }
 
 // A server image's bytes: done({ status, data, contentType }).
-function image(config, url, done) {
-  if (url.indexOf("/api/cover/") < 0) return call(config, url, null, IMAGE, done)
+// background marks next-chapter preloads so core never opens a verification window mid-read.
+function image(config, url, done, background) {
+  var headers = background ? { "X-Miharchy-Background": "1" } : null
+  if (url.indexOf("/api/cover/") < 0) return call(config, url, null, IMAGE, done, headers)
   var handle = null
   var start = function() {
     covers.running++
@@ -80,7 +83,7 @@ function image(config, url, done) {
       covers.running--
       if (covers.waiting.length) covers.waiting.shift()()
       done(r)
-    })
+    }, headers)
   }
   if (covers.running < COVERS_AT_ONCE) start()
   else covers.waiting.push(start)

@@ -88,7 +88,7 @@ class Fetcher : public QObject {
 public:
     using Done = std::function<void(int, QByteArray, QSize)>;
     void setCore(const QString &url, const QByteArray &secret);
-    void get(int chapter, int index, bool incognito, bool urgent, Done done);
+    void get(int chapter, int index, bool incognito, bool urgent, Done done, bool background = false);
 private:
     QNetworkAccessManager *m_nam = nullptr;
     QString m_url;

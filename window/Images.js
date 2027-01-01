@@ -106,20 +106,21 @@ function unidle(c, e) {
 // holder takes url's copy. fetch(url, done) asks the server, done({ status,
 // data, contentType }), and runs only when no copy is held, idle or in
 // flight. Returns the copy, which release() takes back.
-function hold(c, url, holder, fetch) {
+function hold(c, url, holder, fetch, background) {
   var e = c.entries[url]
   if (e && e.file && c.now() - e.at > c.maxAge) {
     delete c.entries[url]
     if (unidle(c, e)) empty(c, holder, e.file)
     e = null
   }
+  if (e && !e.file && e.background && !background) e = null
   if (e) {
     unidle(c, e)
     e.holders.push(holder)
     if (e.file) holder.show(e.file, e.contentType, e.size)
     return e
   }
-  e = { url: url, holders: [holder], file: "", contentType: "", bytes: 0, at: 0 }
+  e = { url: url, holders: [holder], file: "", contentType: "", bytes: 0, at: 0, background: !!background }
   c.entries[url] = e
   fetch(url, function(r) { arrive(c, e, r) })
   return e
@@ -132,7 +133,7 @@ function arrive(c, e, r) {
   var file = c.prefix + ++c.seq
   // With no holder left the bytes go nowhere, written by no one.
   if (r.status !== 200 || !holders.length || !holders[0].write(file, r.data)) {
-    delete c.entries[e.url]
+    if (current(c, e)) delete c.entries[e.url]
     e.holders = []
     holders.forEach(function(h) { h.fail() })
     return

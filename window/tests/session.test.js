@@ -105,3 +105,12 @@ test("a cover aborted while it waits for a connection answers at once and never 
   xhr.open[0].finish();
   assert.ok(!xhr.open.some((x) => x.url.endsWith("/api/cover/9/512")));
 });
+
+test("a background image preload sends X-Miharchy-Background: 1 while keeping the plain URL", async () => {
+  const requests = install(() => ({ status: 200, body: new ArrayBuffer(4) }));
+  const S = load("Session.js");
+  await new Promise((resolve) => S.image(config, `${config.url}/api/page/7/0`, resolve, true));
+  await new Promise((resolve) => S.image(config, `${config.url}/api/page/7/1`, resolve, false));
+  assert.equal(requests[0].headers["X-Miharchy-Background"], "1");
+  assert.equal(requests[1].headers["X-Miharchy-Background"], undefined);
+});

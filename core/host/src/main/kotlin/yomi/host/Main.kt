@@ -27,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -146,19 +147,24 @@ class Host {
     /** miharchy-core: the loaded sources, for the enhanced trackers (Komga, Kavita), which call the source's own server. */
     val loaded: Collection<Source> get() = sources.values
 
-    suspend fun handle(req: JsonObject): JsonElement {
+    suspend fun handle(req: JsonObject, state: WebViewCallState? = null): JsonElement {
         fun str(k: String) = req[k]?.jsonPrimitive?.content ?: throw IllegalArgumentException("missing '$k'")
         fun source() = sources[str("source")] ?: throw IllegalArgumentException("unknown source ${str("source")}")
         fun page() = req["page"]?.jsonPrimitive?.int ?: 1
         // An incognito read's source calls: nothing they fetch reaches the disk.
         val incognito = req["memory"]?.jsonPrimitive?.boolean == true
+        val background = req["background"]?.jsonPrimitive?.booleanOrNull == true
+        val callState = state ?: WebViewCallState(interactive = !background)
         suspend fun <T> unkept(block: suspend () -> T): T {
             if (!incognito) return block()
             NetworkHelper.unkept.incrementAndGet()
             try { return block() } finally { NetworkHelper.unkept.decrementAndGet() }
         }
 
-        return when (str("op")) {
+        WebViewCallContext.enter(background)
+        return try {
+            withContext(WebViewContextElement(callState)) {
+                when (str("op")) {
             "load" -> JsonArray(load(File(str("jar")), str("signingKey")).map { it.toJson() })
             "popular" -> source().getPopularManga(page()).toJson()
             "latest" -> source().getLatestUpdates(page()).toJson()
@@ -226,7 +232,7 @@ class Host {
                 if (incognito) {
                     val client = src.client.newBuilder().cache(null).build()
                     // unkept too: an interceptor may fetch a key through the source's own client.
-                    return JsonPrimitive(unkept { client.newCall(request).awaitSuccess().use { Base64.getEncoder().encodeToString(it.body.bytes()) } })
+                    return@withContext JsonPrimitive(unkept { client.newCall(request).awaitSuccess().use { Base64.getEncoder().encodeToString(it.body.bytes()) } })
                 }
                 val file = File.createTempFile("img", ".bin", downloadsDir())
                 try {
@@ -268,6 +274,16 @@ class Host {
             }
             "cookies" -> JsonArray(Injekt.get<NetworkHelper>().cookieJar.loadForRequest(str("url").toHttpUrl()).map { JsonPrimitive("${it.name}=${it.value}") })
             else -> throw IllegalArgumentException("unknown op")
+                }
+            }
+        } catch (e: Throwable) {
+            if (callState.presentRejected) {
+                throw callState.rejection ?: WebViewInteractionRequiredException()
+            }
+            throw e
+        } finally {
+            callState.ended = true
+            WebViewCallContext.exit(background)
         }
     }
 

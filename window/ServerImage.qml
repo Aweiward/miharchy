@@ -29,6 +29,7 @@ Image {
   // idle once this instance lets go: the reader's pages may not.
   property var held: null
   property bool keepIdle: true
+  property bool background: false
   property bool writeFailed: false
   // What the Image shows, and whether the reader holds it back until it
   // knows how to show it (Crop borders): the file loads, nothing shows.
@@ -118,7 +119,8 @@ Image {
       fail()
     } else {
       var c = config
-      held = Images.hold(Images.shared(Runtime.folder() + "/images/", Quickshell.processId), server, image, function(u, done) { Session.image(c, u, done) })
+      var bg = background
+      held = Images.hold(Images.shared(Runtime.folder() + "/images/", Quickshell.processId), server, image, function(u, done) { Session.image(c, u, done, bg) }, bg)
     }
     release(old)
   }

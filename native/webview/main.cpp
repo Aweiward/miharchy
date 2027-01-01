@@ -2,6 +2,8 @@
 // one JSON line on stdout: {"url", "userAgent", "cookies": [{name, value, domain, path, expires, secure, httpOnly}]},
 // every unexpired cookie the profile holds. A domain cookie's domain starts with "."; expires is ms since the epoch, null for a
 // session cookie. Everything else the process prints goes to stderr, so stdout carries only that line.
+#include "bridge.h"
+
 #include <QApplication>
 #include <QDateTime>
 #include <QDir>
@@ -17,6 +19,7 @@
 #include <QWebEngineProfile>
 #include <QWebEngineView>
 #include <cstdio>
+#include <cstring>
 #include <unistd.h>
 
 static QJsonObject toJson(const QNetworkCookie &c) {
@@ -32,6 +35,16 @@ static QJsonObject toJson(const QNetworkCookie &c) {
 }
 
 int main(int argc, char **argv) {
+  // Fast capability check before QApplication/Qt GUI init: old v1.4.0 helpers exit 2 here.
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--bridge") == 0) {
+      for (int j = 1; j < argc; ++j) {
+        if (std::strcmp(argv[j], "--check") == 0) return 0;
+      }
+      break;
+    }
+  }
+
   // Keep fd 1 for the JSON line; Chromium, Qt and anything else that writes to stdout land on stderr.
   int out = dup(STDOUT_FILENO);
   if (out < 0 || dup2(STDERR_FILENO, STDOUT_FILENO) < 0) return 1;
@@ -39,9 +52,19 @@ int main(int argc, char **argv) {
   QApplication app(argc, argv);
   app.setApplicationName("miharchy-webview");
   const QStringList args = app.arguments();
+  if (args.size() >= 2 && args[1] == QStringLiteral("--bridge")) {
+    QString profileDir = qEnvironmentVariable("MIHARCHY_WEBVIEW_PROFILE",
+                                              QDir::homePath() + QStringLiteral("/.local/share/miharchy/webview"));
+    bool allowPresent = false;
+    for (int i = 2; i < args.size(); ++i) {
+      if (args[i] == QStringLiteral("--profile") && i + 1 < args.size()) profileDir = args[++i];
+      else if (args[i] == QStringLiteral("--allow-present")) allowPresent = true;
+    }
+    return runBridgeMode(app, out, profileDir, allowPresent);
+  }
   const QUrl start = args.size() == 2 ? QUrl::fromUserInput(args[1]) : QUrl();
   if (!start.isValid() || (start.scheme() != "https" && start.scheme() != "http")) {
-    fprintf(stderr, "usage: miharchy-webview <http(s) url>\n");
+    fprintf(stderr, "usage: miharchy-webview <http(s) url> | --bridge [--profile <dir>] [--allow-present]\n");
     return 2;
   }
 
