@@ -1,16 +1,44 @@
 #!/usr/bin/env bash
 # start-at <offset>: start the verify run's scratch miharchy-core, reusing its data, with the JVM clock
-# shifted by libfaketime (offset as FAKETIME takes it: -5d, -3d, -1d). Offset 0 uses the real clock.
+# shifted by <offset> (e.g. -5d, -3d, -1d, or 0 for the real clock).
+# Uses the repo's lightweight clock.so (.claude/skills/verify-miharchy/shots/clock.c) by default so no
+# external libfaketime build is required; also sets JAVA_OPTS to block all non-127.0.0.1 HTTP/HTTPS
+# traffic (unless MIHARCHY_SHOWCASE_PROXY_PORT points at a local logging proxy on 127.0.0.1).
 set -euo pipefail
 [ $# = 1 ] || { echo "usage: start-at <offset>, e.g. start-at -5d or start-at 0" >&2; exit 2; }
-S=$(cd "$(dirname "$0")" && pwd)/../../.claude/skills/verify-miharchy/scripts
+here=$(cd "$(dirname "$0")" && pwd)
+S=$here/../../.claude/skills/verify-miharchy/scripts
 source "$S/env.sh"
-FAKETIME_LIB=${FAKETIME_LIB:-/usr/lib/faketime/libfaketime.so.1}
-if [ "$1" != 0 ]; then
-  [ -f "$FAKETIME_LIB" ] || { echo "no libfaketime at $FAKETIME_LIB; set FAKETIME_LIB (see README.md)" >&2; exit 1; }
-  # The JVM needs a real monotonic clock and one fixed start point.
-  export CORE_PRELOAD=$FAKETIME_LIB FAKETIME="$1" FAKETIME_DONT_FAKE_MONOTONIC=1 FAKETIME_DONT_RESET=1
-fi
+
+offset_secs() {
+  case "$1" in
+    0) echo 0 ;;
+    -*d) local n=${1#-}; n=${n%d}; echo $((-n * 86400)) ;;
+    +*d) local n=${1#+}; n=${n%d}; echo $((n * 86400)) ;;
+    -*h) local n=${1#-}; n=${n%h}; echo $((-n * 3600)) ;;
+    *) echo "unsupported offset: $1 (use 0, -5d, -1d, ...)" >&2; exit 2 ;;
+  esac
+}
+
 [ -f "$RUN/core/pid" ] && kill -0 "$(cat "$RUN/core/pid")" 2>/dev/null && { echo "$RUN already has a running core; run halt first" >&2; exit 1; }
+
+secs=$(offset_secs "$1")
+if [ "$secs" != 0 ]; then
+  if [ -n "${FAKETIME_LIB:-}" ] && [ -f "$FAKETIME_LIB" ]; then
+    export CORE_PRELOAD=$FAKETIME_LIB FAKETIME="$1" FAKETIME_DONT_FAKE_MONOTONIC=1 FAKETIME_DONT_RESET=1
+  else
+    clock_so=$RUN/clock.so
+    [ -f "$clock_so" ] || cc -shared -fPIC -O2 -o "$clock_so" "$S/../shots/clock.c" -ldl
+    export CORE_PRELOAD=$clock_so SHOT_CLOCK_OFFSET=$secs
+  fi
+fi
+
+export MIHARCHY_SHOWCASE_ASSETS=${MIHARCHY_SHOWCASE_ASSETS:-$RUN/assets}
+export MIHARCHY_SHOWCASE_NETLOG=${MIHARCHY_SHOWCASE_NETLOG:-$RUN/evidence/interceptor.log}
+proxy_port=${MIHARCHY_SHOWCASE_PROXY_PORT:-9}
+trust_args=""
+[ -f "$RUN/showcase-repo/trust.p12" ] && trust_args="-Djavax.net.ssl.trustStore=$RUN/showcase-repo/trust.p12 -Djavax.net.ssl.trustStorePassword=secret"
+export JAVA_OPTS="$trust_args -Dhttp.proxyHost=127.0.0.1 -Dhttp.proxyPort=$proxy_port -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=$proxy_port -Dhttp.nonProxyHosts=127.0.0.1|localhost"
+
 "$S/core.sh" start
-echo "clock offset $1"
+echo "clock offset $1 (proxy 127.0.0.1:$proxy_port)"

@@ -1,6 +1,6 @@
 # Setup
 
-Setup lists the steps below. Open it from the window with `:` then Setup. Move with `j` and `k`, press Enter on a step. A step that changes your system asks first: press `y` to run it, `n` to cancel. Setup never runs `sudo` out of sight: the one step that installs packages opens Omarchy's terminal on the exact command, and you type your password there. Every step checks its own state, so you can run Setup again at any time (`:` then Setup).
+Setup lists the steps below. Open it from **Settings → Setup** (clickable button) or from the command palette (`:` then Setup). Move with `j` and `k` and press Enter, or click any step directly. A step that changes your system asks first: click **Run** / **Cancel** or press `y` to run it and `n` to cancel. Setup never runs `sudo` out of sight: the one step that installs packages opens Omarchy's terminal on the exact command, and you type your password there. Every step checks its own state, so you can run Setup again at any time.
 
 1. Packages: installs what a stock Omarchy lacks (a JDK 21+ with `javac`, `qt6-websockets`) through `omarchy-pkg-add`, after `y`, in Omarchy's floating terminal.
 2. miharchy-core: builds Miharchy's server into `~/.local/share/miharchy/core-app`. The first build downloads Gradle and libraries and takes a few minutes. After `omarchy plugin update` the step shows "outdated" when the server changed; build it again.

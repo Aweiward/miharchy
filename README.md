@@ -1,5 +1,5 @@
 <a href="https://aweiward.github.io/miharchy/">
-  <img src="https://aweiward.github.io/miharchy/banner.png" alt="Miharchy: a keyboard-first manga reader for Omarchy. Keiyoushi extensions on the desktop, your library synced with Mihon on your phone." width="900">
+  <img src="https://aweiward.github.io/miharchy/banner.png" alt="Miharchy — Mihon for Desktop. Read with your Keiyoushi extensions, sync your library with Mihon on your phone, and use the mouse or the keyboard. No cloud, no account." width="900">
 </a>
 
 # Miharchy
@@ -8,28 +8,37 @@
 [![Omarchy Plugin Marketplace](https://img.shields.io/badge/Omarchy_marketplace-listed-blue)](https://omarchyplugins.com/plugin.html?id=miharchy)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-A keyboard-first manga reader for [Omarchy](https://omarchy.org): Keiyoushi extensions on the desktop, your library synced with [Mihon](https://github.com/mihonapp/mihon) on your phone. It runs its own local server, so it needs no Suwayomi and no account.
+**Mihon for Desktop.** Read with your Keiyoushi extensions, sync your library with [Mihon](https://github.com/mihonapp/mihon) on your phone, and use the mouse or the keyboard. No cloud, no account. Currently built and packaged for [Omarchy](https://omarchy.org) (Arch + Hyprland).
 
-See it in action on [aweiward.github.io/miharchy](https://aweiward.github.io/miharchy/).
+See all 10 screenshots on [aweiward.github.io/miharchy](https://aweiward.github.io/miharchy/).
+
+<table>
+  <tr>
+    <td><a href="https://aweiward.github.io/miharchy/#window"><img src="https://aweiward.github.io/miharchy/img/library.webp" alt="Miharchy Library with labeled nav rail, Up next row, 5-column cover grid, hovered Resume banner, and docked detail pane"></a></td>
+    <td><a href="https://aweiward.github.io/miharchy/#window"><img src="https://aweiward.github.io/miharchy/img/reader-paged.webp" alt="Miharchy paged reader with auto-hiding top bar and bottom page scrubber"></a></td>
+    <td><a href="https://aweiward.github.io/miharchy/#window"><img src="https://aweiward.github.io/miharchy/img/browse.webp" alt="Miharchy two-pane Browse with source icons, filters, and In library badges"></a></td>
+  </tr>
+</table>
 
 ## Highlights
 
-- **Peek.** Press `SUPER + M` from any workspace. The reader opens over your work on your next chapter. Press it again to hide it.
-- **Mihon sync.** Your library, read state and categories sync with Mihon, TachiyomiSY or Komikku through backup files that Syncthing moves between your phone and desktop. No account and no cloud.
-- **Keyboard-first.** Every view, the reader and the palette (`:`) work without a mouse. You can rebind the keys.
-- **Clean pages.** The reader crops borders, stretches washed-out pages, and can sharpen, boost vibrance and match the background to the page.
-- **Offline reading.** Download new chapters as they come and the next chapters as you read (two Settings rows, off by default), or press `d` on the Library to queue the next chapters of many manga before a trip.
-- **Also included.** Bulk migration between sources, saved searches and a Feed, trackers (MyAnimeList, AniList and more), a reading card, and a library check.
+- **Mouse or keyboard.** Click everything, or use vim keys and the `:` palette. You can rebind any key.
+- **Peek.** Press `SUPER + M` from any Hyprland workspace. The reader slides in over your work on your next chapter in **Up next**. Press it again to hide it.
+- **Mihon sync.** Three-way `.tachibk` merge of library, read state, categories, and tracks with stock Mihon, TachiyomiSY, or Komikku over Syncthing — then restore one file in Mihon.
+- **Clean pages.** Five reading modes, border crop, auto levels, sharpening and Mihon's color filters.
+- **Brand look, or your Omarchy theme.** Ships its own dark palette and Inter font by default; flip one switch in Settings to follow your active Omarchy theme's colors live.
+- **Offline reading.** Download several sources and pages at once, auto-download new chapters, download ahead, or press `d` on the Library before a trip.
+- **Also included.** Docked side pane, Up next row, two-pane Browse with WebView login (`W`), local archives, 9 trackers (incl. Komga & Kavita), Upcoming & smart updates, bulk migration, Statistics, Reading card, and Library check.
 
 ## Install
 
-Miharchy needs [Omarchy](https://omarchy.org) (Arch with Hyprland and the Omarchy shell). Setup installs a JDK and Qt WebSockets and builds the server, which takes a few minutes the first time.
+Miharchy is currently built and packaged for [Omarchy](https://omarchy.org) (Arch + Hyprland + Omarchy shell); the window ships its own Brand look and Inter font. Setup installs JDK 21+ and Qt WebSockets and builds `miharchy-core`, which takes a few minutes the first time.
 
 ```sh
 omarchy plugin add https://github.com/Aweiward/miharchy --enable
 ```
 
-The command clones the plugin into `~/.config/omarchy/plugins/miharchy` and puts the Miharchy mark in the bar. Middle click the mark. The first time, the window opens on [Setup](docs/guide/setup.md). Setup builds Miharchy's own server, miharchy-core, into `~/.local/share/miharchy` and runs it as a user service on `127.0.0.1` only. Each step asks first, and nothing runs `sudo` out of sight.
+The command clones the plugin into `~/.config/omarchy/plugins/miharchy` and adds the mark to the bar. Middle-click it to open [Setup](docs/guide/setup.md) (12 steps, some optional; nothing runs `sudo` out of sight). Setup builds `miharchy-core` into `~/.local/share/miharchy` and runs it on `127.0.0.1` only.
 
 To update:
 
@@ -38,53 +47,48 @@ omarchy plugin update miharchy
 omarchy-restart-shell
 ```
 
-Run `omarchy-restart-shell` after every update, so the bar mark runs the new code. A window that is open shows "new version   Q restart" within half a minute.
+Run `omarchy-restart-shell` after updating so the bar runs the new code. An open window shows a **New version** chip in the rail within half a minute (click it or press `Q`).
 
-## Keys for day one
+## Controls for day one
 
 | Key | What it does |
 | --- | --- |
-| `SUPER + M` | Show or hide the peek (from any workspace) |
-| `SUPER + CTRL + M` | Move the peek to the next manga in Up next |
+| `SUPER + M` / `SUPER + CTRL + M` | Show/hide the peek / next manga in Up next |
 | `1` to `5` | Library, Updates, History, Browse, Settings |
 | `j` `k` `h` `l` | Move |
 | `Enter` / `Space` | Open / read the next unread chapter |
-| `/` | Search (Library, History, a source) |
-| `:` | Command palette |
-| `s` | Sync with Mihon (Library, Updates) |
-| `F` | Sort and filter the Library |
-| `s` in the reader | Reader settings |
+| `i` / `Ctrl+Right` | Toggle detail pane (or Reader HUD) / focus pane |
+| `/` / `:` | Search / Command palette |
+| `F` / `D` / `s` | Sort & filter / Download queue / Sync with Mihon |
+| `t` / `s` in the reader | Chapter list / Reader settings panel |
 | `q` or `Esc` | Close, then quit |
 
-The hint bar at the bottom lists the keys of the view. Rebind them in `~/.config/miharchy/keys.json`.
+Almost every action above also has a direct mouse surface (rail, toolbar, Resume banner, menus, Reader HUD). Rebind keys in `~/.config/miharchy/keys.json`.
 
 ## Star it, report it
 
-If Miharchy saves you a trip to your phone, a star on GitHub helps other Omarchy users find it. Issues are welcome: [open one](https://github.com/Aweiward/miharchy/issues).
-
-Also on the [Omarchy Plugin Marketplace](https://omarchyplugins.com/plugin.html?id=miharchy).
+If Miharchy saves you a trip to your phone, a star on GitHub helps other desktop manga and Omarchy users find it. [Open an issue](https://github.com/Aweiward/miharchy/issues) · [Omarchy Plugin Marketplace](https://omarchyplugins.com/plugin.html?id=miharchy).
 
 ## Disclaimer
 
-Miharchy is not affiliated with Mihon, Suwayomi or Omarchy. It provides no extensions or extension repos and hosts no content: extension repos are third-party, so add only ones you trust.
+Miharchy is not affiliated with Mihon, Suwayomi, or Omarchy. It provides no extensions or extension repos and hosts no content: extension repos are third-party, so add only ones you trust.
 
 ## Docs
 
-- [Setup](docs/guide/setup.md): the twelve steps, and what each one installs.
-- [Peek](docs/guide/peek.md): Up next, the keys, and catch-up.
-- [Library](docs/guide/library.md): search, grouping, hidden categories, bulk migration, saved searches, the Feed, Related and the library check.
-- [Reader](docs/guide/reader.md): crop borders, auto levels, vibrance, sharpen and smart background.
-- [Offline reading](docs/guide/offline.md): download the next chapters of many manga.
-- [Reading card](docs/guide/reading-card.md): your week of reading as an image.
-- [Sync with Mihon](docs/guide/sync.md): the steps, and what does and does not transfer.
+- [Setup](docs/guide/setup.md): the twelve steps, and what each installs.
+- [Peek](docs/guide/peek.md): Up next, keys, and catch-up.
+- [Library](docs/guide/library.md): Up next, docked pane, pointer controls, full search grammar, grouping, bulk migration, two-pane Browse, local archives, Feed, Related, Library check.
+- [Reader](docs/guide/reader.md): HUD, side panels, crop borders, auto levels, color filters, vibrance, sharpen, smart background, wide-page modes.
+- [Offline reading](docs/guide/offline.md): downloading several sources and pages at once, and trip packs.
+- [Reading card](docs/guide/reading-card.md): your week of reading as a 2400×1350 image.
+- [Sync with Mihon](docs/guide/sync.md): steps, and what does and does not transfer.
 - [Moving from Suwayomi](docs/guide/suwayomi.md): for Miharchy 1.1 and older.
-- [Uninstall](docs/guide/uninstall.md)
-- For contributors: `GLOSSARY.md`, `docs/adr/` and `docs/agents/`.
+- [Uninstall](docs/guide/uninstall.md) · Contributors: `GLOSSARY.md`, `docs/adr/`, `docs/agents/`.
 
 ## Develop
 
-Run the window from a checkout with `window/miharchy`. Its Setup builds miharchy-core from that checkout's `core/` and `sync/`. Set `MIHARCHY_CORE_CONFIG` and `MIHARCHY_CORE_DATA` to use another core. Tests: `cd window && npm test`, `cd sync && ./gradlew test`, `cd core && ./gradlew installDist test`. `omarchy plugin add` and `omarchy plugin update` install releases only, from the `stable` branch; this README follows `main`.
+Run from a checkout with `window/miharchy`. Setup builds `miharchy-core` from that checkout's `core/` and `sync/`. Tests: `cd window && npm test`, `cd sync && ./gradlew test`, `cd core && ./gradlew installDist test`. Releases install from `stable`; this README follows `main`.
 
 ## License
 
-Miharchy is under the MIT License (`LICENSE`). The backup schema classes in `sync/src/main/kotlin/eu/kanade/tachiyomi/data/backup/models/` are copied from [Mihon](https://github.com/mihonapp/mihon) under the Apache License 2.0 (`LICENSE-Apache-2.0.txt` in that folder); each file names its source commit. The extension host in `core/host/` comes from [NanoYomi](https://github.com/SELECT-stupidity-FROM-discord/NanoYomi) under the Mozilla Public License 2.0 (`core/host/LICENSE-MPL-2.0.txt`). The tracker clients in `core/server/src/main/kotlin/eu/kanade/tachiyomi/data/track/` are ported from Mihon under the Apache License 2.0; each file names its source commit. The packages Setup installs each keep their own license.
+MIT (`LICENSE`). Backup schema (`sync/.../models/`) and tracker clients (`core/.../track/`) from [Mihon](https://github.com/mihonapp/mihon) (Apache 2.0); extension host (`core/host/`) from [NanoYomi](https://github.com/SELECT-stupidity-FROM-discord/NanoYomi) (MPL 2.0). Showcase screenshots use verified public domain, CC0, CC BY, and CC BY-SA comics; full credits and license links are in the [site footer](https://aweiward.github.io/miharchy/#credits).

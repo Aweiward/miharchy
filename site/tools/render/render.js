@@ -1,5 +1,5 @@
 // Render full-page previews of site/index.html (desktop and phone) into $MIHARCHY_VERIFY_DIR/evidence,
-// and the README banner (site/banner.png) from the hero.
+// and the README banner (site/banner.png) from the hero card.
 const path = require("path")
 const { chromium } = require("playwright-core")
 const SITE = "file://" + path.resolve(__dirname, "../../index.html")
@@ -17,16 +17,19 @@ const EV = path.join(process.env.MIHARCHY_VERIFY_DIR, "evidence")
     await page.evaluate(async () => { for (const i of document.images) { i.loading = "eager"; await i.decode().catch(() => {}) } })
     // body hides x overflow, so scrollWidth alone cannot see clipped content: list elements past the right edge.
     const overflow = await page.evaluate(() => [document.documentElement.scrollWidth - window.innerWidth,
-      [...document.querySelectorAll("main *, footer *")].filter(e => !e.closest(".kanji-bg, .install code, pre") && e.getBoundingClientRect().right > window.innerWidth + 0.5).map(e => e.tagName + "." + e.className).slice(0, 8)])
-    const fonts = await page.evaluate(() => [document.fonts.check("16px 'JetBrains Mono'"), document.fonts.check("900 16px 'Noto Sans JP'", "ミハーキー")])
-    console.log(name, "horizontal overflow px:", overflow, "fonts:", fonts)
-    // A full-page capture shows the fixed scanline layer over the first screen only; spread it over the page.
-    await page.addStyleTag({ content: "body::after{position:absolute}" })
+      [...document.querySelectorAll("main *, footer *")].filter(e => !e.closest(".install code, pre") && e.getBoundingClientRect().right > window.innerWidth + 0.5).map(e => e.tagName + "." + e.className).slice(0, 8)])
+    const fonts = await page.evaluate(() => ({
+      inter400: document.fonts.check("400 16px 'Inter'"),
+      inter700: document.fonts.check("700 16px 'Inter'"),
+      jetbrainsMono400: document.fonts.check("400 14px 'JetBrains Mono'"),
+      jetbrainsMono600: document.fonts.check("600 12px 'JetBrains Mono'")
+    }))
+    console.log(name, "horizontal overflow px:", overflow, "fonts:", JSON.stringify(fonts))
     await page.screenshot({ path: path.join(EV, name + ".png"), fullPage: true })
     if (name === "site-desktop") {
       await page.setViewportSize({ width: 1280, height: 900 })
-      await page.addStyleTag({ content: "body::after{display:none} .hero{padding:0} .wrap{max-width:none;padding:0} .box{border:0;height:400px} .box-foot{display:none} .cover{height:400px;padding:36px 64px;align-content:center} .tags{display:none} .copy{display:none}" })
-      const box = await page.$(".box")
+      await page.addStyleTag({ content: ".hero{padding:0} .wrap{max-width:none;padding:0} .hero-card{border:0;border-radius:0;height:400px;padding:40px 64px;align-content:center} .tags,.copy{display:none}" })
+      const box = await page.$(".hero-card")
       await box.screenshot({ path: BANNER })
       console.log("banner", await box.boundingBox())
     }

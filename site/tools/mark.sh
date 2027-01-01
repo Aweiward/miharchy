@@ -16,7 +16,8 @@ cp -r "$shell/Commons" "$shell/Ui" "$root/"
 cp "$here/mark/KeyboardPanel.qml" "$root/Ui/KeyboardPanel.qml"
 cp "$here/mark/harness.qml" "$root/shell.qml"
 cp -r "$REPO/plugin" "$REPO/window" "$REPO/icons" "$clone/"
-HOME=$RUN/home MIHARCHY_CORE_CONFIG=$RUN/core/core.json MIHARCHY_CORE_DATA=$RUN/core/data QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 CLONE=$clone SHOT=$EVIDENCE/mark \
+install -d -m 700 "$RUN/runtime"
+HOME=$RUN/home XDG_RUNTIME_DIR=$RUN/runtime QML_DISK_CACHE_PATH=$RUN/qmlcache MIHARCHY_CORE_CONFIG=$RUN/core/core.json MIHARCHY_CORE_DATA=$RUN/core/data QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR=2 CLONE=$clone SHOT=$EVIDENCE/mark \
   timeout 40 quickshell -p "$root" > "$RUN/mark/run.log" 2>&1 || true
 grep -E "HARNESS|ERROR|rror" "$RUN/mark/run.log" | tail -5
 ls "$EVIDENCE/mark-bar.png" "$EVIDENCE/mark-popup.png"

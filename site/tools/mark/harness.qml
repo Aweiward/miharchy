@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import qs.Commons
+import qs.Commons as Commons
 
 // Hosts the real plugin/Mark.qml in a mock strip of an Omarchy bar, offscreen,
 // and grabs the bar, then the bar with the popup open.
@@ -11,10 +12,10 @@ ShellRoot {
 
   QtObject {
     id: fakeBar
-    property color foreground: Color.foreground
-    property color barForeground: Color.foreground
-    property color background: Color.bar.background
-    property color urgent: Color.urgent
+    property color foreground: Commons.Color.foreground
+    property color barForeground: Commons.Color.foreground
+    property color background: Commons.Color.bar.background
+    property color urgent: Commons.Color.urgent
     property string fontFamily: Style.font.family
     property string position: "top"
     property bool vertical: false
@@ -33,19 +34,19 @@ ShellRoot {
   FloatingWindow {
     implicitWidth: 760
     implicitHeight: 800
-    color: Color.background
+    color: Commons.Color.background
 
     Item {
       id: scene
       anchors.fill: parent
 
-      Rectangle { anchors.fill: parent; color: Color.background }
+      Rectangle { anchors.fill: parent; color: Commons.Color.background }
 
       Rectangle {
         id: barRect
         width: parent.width
         height: fakeBar.barSize
-        color: Color.bar.background
+        color: Commons.Color.bar.background
 
         Row {
           x: 12
@@ -56,7 +57,7 @@ ShellRoot {
             Text {
               required property int index
               text: String(index + 1)
-              color: index === 1 ? Color.foreground : Color.muted
+              color: index === 1 ? Commons.Color.foreground : Commons.Color.muted
               font.family: Style.font.family
               font.pixelSize: Style.font.bodySmall
             }
@@ -66,7 +67,7 @@ ShellRoot {
         Text {
           anchors.centerIn: parent
           text: "Monday 11:42"
-          color: Color.foreground
+          color: Commons.Color.foreground
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
         }
@@ -86,7 +87,7 @@ ShellRoot {
           anchors.rightMargin: 12
           anchors.verticalCenter: parent.verticalCenter
           text: "󰕾   󰤨   󰁹"
-          color: Color.foreground
+          color: Commons.Color.foreground
           font.family: Style.font.family
           font.pixelSize: Style.font.bodySmall
         }

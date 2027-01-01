@@ -1,5 +1,6 @@
 import QtQuick
 import qs.Commons
+import qs.Commons as Commons
 
 // Offscreen stand-in for the shell's layer-shell KeyboardPanel: same API,
 // drawn as an Item under its anchor so grabToImage can capture it.
@@ -30,8 +31,8 @@ Rectangle {
   height: contentHeight
   x: anchorItem ? anchorItem.width - width : 0
   y: anchorItem ? anchorItem.height + margin : 0
-  color: Color.popups.background
-  border.color: Color.popups.border
+  color: Commons.Color.popups.background
+  border.color: Commons.Color.popups.border
   border.width: 2
   radius: Style.cornerRadius
 

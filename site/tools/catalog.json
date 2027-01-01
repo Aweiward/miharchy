@@ -1,0 +1,1914 @@
+{
+  "version": 1,
+  "webtoonSlug": "wuffle",
+  "heroSlug": "pepper-and-carrot",
+  "sources": [
+    {
+      "id": 8001,
+      "slug": "open-comics-archive",
+      "name": "Open Comics Archive",
+      "lang": "en",
+      "color": "#E05A47",
+      "glyph": "OC",
+      "pinned": true
+    },
+    {
+      "id": 8002,
+      "slug": "free-culture-press",
+      "name": "Free Culture Press",
+      "lang": "en",
+      "color": "#4F8EF7",
+      "glyph": "FC",
+      "pinned": false
+    },
+    {
+      "id": 8003,
+      "slug": "public-domain-vault",
+      "name": "Public Domain Vault",
+      "lang": "en",
+      "color": "#D99B38",
+      "glyph": "PD",
+      "pinned": false
+    },
+    {
+      "id": 8004,
+      "slug": "quadrinhos-livres",
+      "name": "Quadrinhos Livres",
+      "lang": "pt-BR",
+      "color": "#3FB97C",
+      "glyph": "QL",
+      "pinned": false
+    }
+  ],
+  "titles": [
+    {
+      "slug": "pepper-and-carrot",
+      "title": "Pepper&Carrot",
+      "author": "David Revoy",
+      "artist": "David Revoy",
+      "description": "Pepper, a young witch of Chaosah, and her mischievous cat Carrot live in the fantasy world of Hereva. Between brewing volatile potions and testing wild spells, every lesson turns into a magical mishap.",
+      "genres": [
+        "Fantasy",
+        "Comedy",
+        "Adventure",
+        "Slice of Life"
+      ],
+      "format": "Series",
+      "status": 1,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "notes": "Favorite episodes so far: **Ep. 6** (Potion Contest) and **Ep. 38** (The Healer).\nRead in left-to-right paged mode with *Crop borders* off.",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "licensePageUrl": "https://www.peppercarrot.com/en/license/index.html",
+      "link": "https://www.peppercarrot.com/",
+      "pinnedVersion": "ep01–ep39 (published 2014-05-10 to 2025-11-12, pre-2026-10-08)",
+      "adaptation": null,
+      "notesCredit": "Non-retroactive pre-2026-10-08 CC BY 4.0 editions per davidrevoy.com/article1178.",
+      "cover": {
+        "type": "image",
+        "url": "https://www.peppercarrot.com/0_sources/0ther/artworks/hi-res/2021-01-25_vertical-cover-book-four_by-David-Revoy.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Ep. 1: The Potion of Flight",
+          "stage": "A",
+          "daysAgo": 186,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep01_Potion-of-Flight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E01P04.jpg"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "Ep. 2: Rainbow Potions",
+          "stage": "A",
+          "daysAgo": 184,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep02_Rainbow-potions/low-res/en_Pepper-and-Carrot_by-David-Revoy_E02P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep02_Rainbow-potions/low-res/en_Pepper-and-Carrot_by-David-Revoy_E02P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep02_Rainbow-potions/low-res/en_Pepper-and-Carrot_by-David-Revoy_E02P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep02_Rainbow-potions/low-res/en_Pepper-and-Carrot_by-David-Revoy_E02P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep02_Rainbow-potions/low-res/en_Pepper-and-Carrot_by-David-Revoy_E02P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep02_Rainbow-potions/low-res/en_Pepper-and-Carrot_by-David-Revoy_E02P06.jpg"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "Ep. 3: The Secret Ingredients",
+          "stage": "A",
+          "daysAgo": 182,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep03_The-secret-ingredients/low-res/en_Pepper-and-Carrot_by-David-Revoy_E03P08.jpg"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "Ep. 4: Stroke of Genius",
+          "stage": "A",
+          "daysAgo": 180,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P05.gif",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep04_Stroke-of-genius/low-res/en_Pepper-and-Carrot_by-David-Revoy_E04P08.jpg"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "Ep. 5: Special holiday episode",
+          "stage": "A",
+          "daysAgo": 178,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep05_Special-holiday-episode/low-res/en_Pepper-and-Carrot_by-David-Revoy_E05P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep05_Special-holiday-episode/low-res/en_Pepper-and-Carrot_by-David-Revoy_E05P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep05_Special-holiday-episode/low-res/en_Pepper-and-Carrot_by-David-Revoy_E05P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep05_Special-holiday-episode/low-res/en_Pepper-and-Carrot_by-David-Revoy_E05P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep05_Special-holiday-episode/low-res/en_Pepper-and-Carrot_by-David-Revoy_E05P05.jpg"
+          ]
+        },
+        {
+          "number": 6,
+          "name": "Ep. 6: The Potion Contest",
+          "stage": "A",
+          "daysAgo": 176,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep06_The-Potion-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E06P10.jpg"
+          ]
+        },
+        {
+          "number": 7,
+          "name": "Ep. 7: The Wish",
+          "stage": "A",
+          "daysAgo": 174,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep07_The-Wish/low-res/en_Pepper-and-Carrot_by-David-Revoy_E07P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep07_The-Wish/low-res/en_Pepper-and-Carrot_by-David-Revoy_E07P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep07_The-Wish/low-res/en_Pepper-and-Carrot_by-David-Revoy_E07P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep07_The-Wish/low-res/en_Pepper-and-Carrot_by-David-Revoy_E07P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep07_The-Wish/low-res/en_Pepper-and-Carrot_by-David-Revoy_E07P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep07_The-Wish/low-res/en_Pepper-and-Carrot_by-David-Revoy_E07P06.jpg"
+          ]
+        },
+        {
+          "number": 8,
+          "name": "Ep. 8: Pepper's Birthday Party",
+          "stage": "A",
+          "daysAgo": 172,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep08_Pepper-s-Birthday-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E08P07.jpg"
+          ]
+        },
+        {
+          "number": 9,
+          "name": "Ep. 9: The Remedy",
+          "stage": "A",
+          "daysAgo": 170,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep09_The-Remedy/low-res/en_Pepper-and-Carrot_by-David-Revoy_E09P08.jpg"
+          ]
+        },
+        {
+          "number": 10,
+          "name": "Ep. 10: Summer Special",
+          "stage": "A",
+          "daysAgo": 168,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep10_Summer-Special/low-res/en_Pepper-and-Carrot_by-David-Revoy_E10P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep10_Summer-Special/low-res/en_Pepper-and-Carrot_by-David-Revoy_E10P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep10_Summer-Special/low-res/en_Pepper-and-Carrot_by-David-Revoy_E10P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep10_Summer-Special/low-res/en_Pepper-and-Carrot_by-David-Revoy_E10P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep10_Summer-Special/low-res/en_Pepper-and-Carrot_by-David-Revoy_E10P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep10_Summer-Special/low-res/en_Pepper-and-Carrot_by-David-Revoy_E10P06.jpg"
+          ]
+        },
+        {
+          "number": 11,
+          "name": "Ep. 11: The Witches of Chaosah",
+          "stage": "A",
+          "daysAgo": 166,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep11_The-Witches-of-Chaosah/low-res/en_Pepper-and-Carrot_by-David-Revoy_E11P07.jpg"
+          ]
+        },
+        {
+          "number": 12,
+          "name": "Ep. 12: Autumn Clearout",
+          "stage": "A",
+          "daysAgo": 164,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P06.gif",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep12_Autumn-Clearout/low-res/en_Pepper-and-Carrot_by-David-Revoy_E12P08.jpg"
+          ]
+        },
+        {
+          "number": 13,
+          "name": "Ep. 13: The Pyjama Party",
+          "stage": "A",
+          "daysAgo": 162,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep13_The-Pyjama-Party/low-res/en_Pepper-and-Carrot_by-David-Revoy_E13P07.jpg"
+          ]
+        },
+        {
+          "number": 14,
+          "name": "Ep. 14: The Dragon's Tooth",
+          "stage": "A",
+          "daysAgo": 160,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep14_The-Dragon-s-Tooth/low-res/en_Pepper-and-Carrot_by-David-Revoy_E14P07.jpg"
+          ]
+        },
+        {
+          "number": 15,
+          "name": "Ep. 15: The Crystal Ball",
+          "stage": "A",
+          "daysAgo": 158,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep15_The-Crystal-Ball/low-res/en_Pepper-and-Carrot_by-David-Revoy_E15P09.jpg"
+          ]
+        },
+        {
+          "number": 16,
+          "name": "Ep. 16: The Sage of the Mountain",
+          "stage": "A",
+          "daysAgo": 156,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep16_The-Sage-of-the-Mountain/low-res/en_Pepper-and-Carrot_by-David-Revoy_E16P07.jpg"
+          ]
+        },
+        {
+          "number": 17,
+          "name": "Ep. 17: A Fresh Start",
+          "stage": "A",
+          "daysAgo": 154,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep17_A-Fresh-Start/low-res/en_Pepper-and-Carrot_by-David-Revoy_E17P08.jpg"
+          ]
+        },
+        {
+          "number": 18,
+          "name": "Ep. 18: The Encounter",
+          "stage": "A",
+          "daysAgo": 152,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep18_The-Encounter/low-res/en_Pepper-and-Carrot_by-David-Revoy_E18P08.jpg"
+          ]
+        },
+        {
+          "number": 19,
+          "name": "Ep. 19: Pollution",
+          "stage": "A",
+          "daysAgo": 150,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep19_Pollution/low-res/en_Pepper-and-Carrot_by-David-Revoy_E19P08.jpg"
+          ]
+        },
+        {
+          "number": 20,
+          "name": "Ep. 20: The Picnic",
+          "stage": "A",
+          "daysAgo": 148,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep20_The-Picnic/low-res/en_Pepper-and-Carrot_by-David-Revoy_E20P07.jpg"
+          ]
+        },
+        {
+          "number": 21,
+          "name": "Ep. 21: The Magic Contest",
+          "stage": "A",
+          "daysAgo": 146,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep21_The-Magic-Contest/low-res/en_Pepper-and-Carrot_by-David-Revoy_E21P08.jpg"
+          ]
+        },
+        {
+          "number": 22,
+          "name": "Ep. 22: The Voting System",
+          "stage": "A",
+          "daysAgo": 144,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P10.jpg",
+            "https://www.peppercarrot.com/0_sources/ep22_The-Voting-System/low-res/en_Pepper-and-Carrot_by-David-Revoy_E22P11.jpg"
+          ]
+        },
+        {
+          "number": 23,
+          "name": "Ep. 23: Take a Chance",
+          "stage": "A",
+          "daysAgo": 142,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep23_Take-a-Chance/low-res/en_Pepper-and-Carrot_by-David-Revoy_E23P08.jpg"
+          ]
+        },
+        {
+          "number": 24,
+          "name": "Ep. 24: The Unity Tree",
+          "stage": "A",
+          "daysAgo": 140,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep24_The-Unity-Tree/low-res/en_Pepper-and-Carrot_by-David-Revoy_E24P08.jpg"
+          ]
+        },
+        {
+          "number": 25,
+          "name": "Ep. 25: There Are No Shortcuts",
+          "stage": "A",
+          "daysAgo": 138,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep25_There-are-no-Shortcuts/low-res/en_Pepper-and-Carrot_by-David-Revoy_E25P10.jpg"
+          ]
+        },
+        {
+          "number": 26,
+          "name": "Ep. 26: Books Are Great",
+          "stage": "A",
+          "daysAgo": 136,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep26_Books-Are-Great/low-res/en_Pepper-and-Carrot_by-David-Revoy_E26P07.jpg"
+          ]
+        },
+        {
+          "number": 27,
+          "name": "Ep. 27: Coriander's Invention",
+          "stage": "A",
+          "daysAgo": 134,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep27_Coriander-s-Invention/low-res/en_Pepper-and-Carrot_by-David-Revoy_E27P07.jpg"
+          ]
+        },
+        {
+          "number": 28,
+          "name": "Ep. 28: The Festivities",
+          "stage": "A",
+          "daysAgo": 132,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P02.gif",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep28_The-Festivities/low-res/en_Pepper-and-Carrot_by-David-Revoy_E28P10.jpg"
+          ]
+        },
+        {
+          "number": 29,
+          "name": "Ep. 29: Destroyer of Worlds",
+          "stage": "A",
+          "daysAgo": 130,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep29_Destroyer-of-Worlds/low-res/en_Pepper-and-Carrot_by-David-Revoy_E29P09.jpg"
+          ]
+        },
+        {
+          "number": 30,
+          "name": "Ep. 30: Need a Hug",
+          "stage": "A",
+          "daysAgo": 128,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep30_Need-a-Hug/low-res/en_Pepper-and-Carrot_by-David-Revoy_E30P07.jpg"
+          ]
+        },
+        {
+          "number": 31,
+          "name": "Ep. 31: The Fight",
+          "stage": "A",
+          "daysAgo": 126,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep31_The-Fight/low-res/en_Pepper-and-Carrot_by-David-Revoy_E31P08.jpg"
+          ]
+        },
+        {
+          "number": 32,
+          "name": "Ep. 32: The Battlefield",
+          "stage": "A",
+          "daysAgo": 124,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep32_The-Battlefield/low-res/en_Pepper-and-Carrot_by-David-Revoy_E32P08.jpg"
+          ]
+        },
+        {
+          "number": 33,
+          "name": "Ep. 33: Spell of War",
+          "stage": "A",
+          "daysAgo": 122,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep33_Spell-of-War/low-res/en_Pepper-and-Carrot_by-David-Revoy_E33P09.jpg"
+          ]
+        },
+        {
+          "number": 34,
+          "name": "Ep. 34: The Knighting of Shichimi",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P10.jpg",
+            "https://www.peppercarrot.com/0_sources/ep34_The-Knighting-of-Shichimi/low-res/en_Pepper-and-Carrot_by-David-Revoy_E34P11.jpg"
+          ]
+        },
+        {
+          "number": 35,
+          "name": "Ep. 35: The Reflection",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P10.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P11.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P12.jpg",
+            "https://www.peppercarrot.com/0_sources/ep35_The-Reflection/low-res/en_Pepper-and-Carrot_by-David-Revoy_E35P13.jpg"
+          ]
+        },
+        {
+          "number": 36,
+          "name": "Ep. 36: The Surprise Attack",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P10.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P11.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P12.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P13.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P14.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P15.jpg",
+            "https://www.peppercarrot.com/0_sources/ep36_The-Surprise-Attack/low-res/en_Pepper-and-Carrot_by-David-Revoy_E36P16.jpg"
+          ]
+        },
+        {
+          "number": 37,
+          "name": "Ep. 37: The Tears of the Phoenix",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep37_The-Tears-of-the-Phoenix/low-res/en_Pepper-and-Carrot_by-David-Revoy_E37P09.jpg"
+          ]
+        },
+        {
+          "number": 38,
+          "name": "Ep. 38: The Healer",
+          "stage": "D",
+          "daysAgo": 1,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep38_The-Healer/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E38P09.jpg"
+          ]
+        },
+        {
+          "number": 39,
+          "name": "Ep. 39: The Tavern",
+          "stage": "D",
+          "daysAgo": 0,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P01.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P02.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P03.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P04.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P05.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P06.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P07.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P08.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P09.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P10.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P11.jpg",
+            "https://www.peppercarrot.com/0_sources/ep39_The-Tavern/hi-res/en_Pepper-and-Carrot_by-David-Revoy_E39P12.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "wuffle",
+      "title": "Wuffle",
+      "author": "Piti Yindee",
+      "artist": "Piti Yindee",
+      "description": "Lighthearted fantasy and slice-of-life adventures of Wuffle, a big friendly wolf, and his woodland friends as they hunt for carrots, run bakeries, and stumble through everyday hijinks.",
+      "genres": [
+        "Fantasy",
+        "Comedy",
+        "Slice of Life",
+        "Long Strip"
+      ],
+      "format": "Long strip",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Webtoon",
+      "readingMode": "webtoon",
+      "license": "CC0 1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "licensePageUrl": "https://web.archive.org/web/20220502051735/https://www.wufflecomics.com/free-license/",
+      "link": "https://commons.wikimedia.org/wiki/Category:Wuffle_episodes",
+      "pinnedVersion": "Wikimedia Commons CC0 episodes (2012–2016)",
+      "adaptation": "Chapter 5 (The Carrot Hunt) re-paneled from the CC0 2×2 pages into a single-column 800 px vertical webtoon strip for reader-webtoon.webp.",
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/ff/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Front_Cover.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Ch. 1: Wuffle's Christmas Toy Factory",
+          "stage": "A",
+          "daysAgo": 135,
+          "type": "images",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/d/dc/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Front_Cover.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/b/b2/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Page_1.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/3/37/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Page_2.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/2/2c/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Page_3.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/7/75/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Page_4.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/9/96/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Page_5.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/4/4f/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Page_6.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/3/3b/Piti_Yindee_-_Wuffle_-_Wuffle%27s_Christmas_Toy_Factory_%282012%29_-_Back_Cover.jpg"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "Ch. 2: Farming Foxxo",
+          "stage": "A",
+          "daysAgo": 128,
+          "type": "images",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/f/ff/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Front_Cover.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/e/e9/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_1.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/e/e6/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_2.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/3/32/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_3.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/6/60/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_4.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/a/ae/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_5.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/9/9b/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_6.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/8/8d/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_7.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/b/ba/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_8.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/9/91/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_9.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/0/0e/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_10.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/e/ee/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_11.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/3/37/Piti_Yindee_-_Wuffle_-_Farming_Foxxo_%282013%29_-_Page_12.jpg"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "Ch. 3: Foxxo's Bakery",
+          "stage": "A",
+          "daysAgo": 121,
+          "type": "images",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/7/79/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Front_Cover.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/7/74/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_1.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/6/67/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_2.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/2/20/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_3.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/e/ea/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_4.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/c/c4/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_5.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/2/25/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_6.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/5/56/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_7.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/a/a8/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_8.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/a/a0/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_9.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/b/b6/Piti_Yindee_-_Wuffle_-_Foxxo%27s_Bakery_%282015%29_-_Page_10.jpg"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "Ch. 4: Little Red Riding Hood",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "images",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/3/3a/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_1.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/1/1f/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_2.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/0/0b/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_3.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/2/25/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_4.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/0/00/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_5.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/1/1b/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_6.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/d/dd/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_7.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/b/b7/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_8.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/4/42/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_9.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/e/e8/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_10.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/2/28/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_11.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/1/14/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_12.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/7/70/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_13.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/f/f6/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_14.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/6/60/Piti_Yindee_-_Wuffle_-_Little_Red_Riding_Hood_%282016%29_-_Page_15.jpg"
+          ]
+        },
+        {
+          "number": 5,
+          "name": "Ch. 5: The Carrot Hunt",
+          "stage": "D",
+          "daysAgo": 0,
+          "type": "wuffle_webtoon",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/6/6a/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_1.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/a/af/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_2.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/c/c4/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_3.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/9/9c/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_4.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/5/56/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_5.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/6/69/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_6.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/1/10/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_7.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/8/81/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_8.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/5/51/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_9.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/9/9f/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_10.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/c/ce/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_11.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/8/8c/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_12.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/5/54/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_13.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/b/b0/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_14.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/3/3c/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_15.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/c/c3/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_16.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/5/56/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_17.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/f/f6/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_18.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/0/00/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_19.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/c/ce/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_20.jpg",
+            "https://upload.wikimedia.org/wikipedia/commons/4/4c/Piti_Yindee_-_Wuffle_-_Carrot_Hunt%2C_The_%282016%29_-_Page_21.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "first-woman",
+      "title": "First Woman",
+      "author": "NASA",
+      "artist": "NASA",
+      "description": "Callie Rodriguez makes history as the first woman to explore the Moon alongside her AI companion RT, charting NASA's Artemis missions in full color.",
+      "genres": [
+        "Sci-Fi",
+        "Adventure"
+      ],
+      "format": "Series",
+      "status": 1,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (PD-USGov-NASA)",
+      "licenseUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:First_Woman_issue_1_Dream_to_Reality.pdf",
+      "link": "https://commons.wikimedia.org/wiki/File:First_Woman_issue_1_Dream_to_Reality.pdf",
+      "pinnedVersion": "Issues 1 & 2 (Wikimedia Commons PDFs)",
+      "adaptation": null,
+      "notesCredit": "Courtesy of NASA (US public domain, 17 U.S.C. § 105; no NASA endorsement implied).",
+      "cover": {
+        "type": "pdf_page",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/f/f9/First_Woman_issue_1_Dream_to_Reality.pdf",
+        "page": 1
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Issue 1: Dream to Reality",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "pdf",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/f/f9/First_Woman_issue_1_Dream_to_Reality.pdf",
+          "firstPage": 1,
+          "lastPage": 44
+        },
+        {
+          "number": 2,
+          "name": "Issue 2: Expanding Our Universe",
+          "stage": "C",
+          "daysAgo": 1,
+          "type": "pdf",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/b/b5/First_Woman_issue_2_Expanding_Our_Universe.pdf",
+          "firstPage": 1,
+          "lastPage": 52
+        }
+      ]
+    },
+    {
+      "slug": "minifantasytheater",
+      "title": "MiniFantasyTheater",
+      "author": "David Revoy",
+      "artist": "David Revoy",
+      "description": "Four-panel fantasy gags starring hapless wizards, stubborn knights, dungeon monsters, and sarcastic dragons.",
+      "genres": [
+        "Fantasy",
+        "Comedy",
+        "Long Strip"
+      ],
+      "format": "Series",
+      "status": 1,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Webtoon",
+      "readingMode": "webtoon",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "licensePageUrl": "https://www.peppercarrot.com/en/license/index.html",
+      "link": "https://www.peppercarrot.com/en/webcomics/miniFantasyTheater.html",
+      "pinnedVersion": "Strips 001–040 (published 2024–2026-04, pre-2026-10-08)",
+      "adaptation": null,
+      "notesCredit": "Pre-2026-10-08 CC BY-SA 4.0 strips per davidrevoy.com/article1178.",
+      "cover": {
+        "type": "image",
+        "url": "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_001_miniFantasyTheater.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Strips 01–10",
+          "stage": "A",
+          "daysAgo": 135,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_001_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_002_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_003_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_004_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_005_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_006_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_007_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_008_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_009_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_010_miniFantasyTheater.jpg"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "Strips 11–20",
+          "stage": "A",
+          "daysAgo": 128,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_011_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_012_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_013_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_014_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_015_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_016_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_017_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_018_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_019_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_020_miniFantasyTheater.jpg"
+          ]
+        },
+        {
+          "number": 3,
+          "name": "Strips 21–30",
+          "stage": "A",
+          "daysAgo": 121,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_021_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_022_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_023_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_024_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_025_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_026_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_027_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_028_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_029_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_030_miniFantasyTheater.jpg"
+          ]
+        },
+        {
+          "number": 4,
+          "name": "Strips 31–40",
+          "stage": "B",
+          "daysAgo": 3,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_031_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_032_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_033_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_034_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_035_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_036_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_037_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_038_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_039_miniFantasyTheater.jpg",
+            "https://www.peppercarrot.com/0_sources/miniFantasyTheater/low-res/en_040_miniFantasyTheater.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "astrobiology",
+      "title": "Astrobiology: Search for Life",
+      "author": "NASA Astrobiology Program (Aaron Gronstal)",
+      "artist": "Aaron Gronstal",
+      "description": "NASA's nine-issue graphic history exploring how humanity searches for life in the cosmos, from early astronomy to Mars rovers, icy moons, and exoplanets.",
+      "genres": [
+        "Sci-Fi",
+        "Educational",
+        "Adventure"
+      ],
+      "format": "Series",
+      "status": 1,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (PD-USGov-NASA)",
+      "licenseUrl": "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+      "licensePageUrl": "https://astrobiology.nasa.gov/resources/graphic-histories/",
+      "link": "https://astrobiology.nasa.gov/resources/graphic-histories/",
+      "pinnedVersion": "Issues 1–9 English EPUB editions",
+      "adaptation": null,
+      "notesCredit": "Courtesy of NASA Astrobiology Program (US public domain; no NASA endorsement implied).",
+      "cover": {
+        "type": "epub_page",
+        "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue1_2Ed_Aug2026_EPub.epub",
+        "pageIndex": 0
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Issue #1: The Origin of Science",
+          "stage": "A",
+          "daysAgo": 140,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue1_2Ed_Aug2026_EPub.epub"
+        },
+        {
+          "number": 2,
+          "name": "Issue #2: Missions to Mars",
+          "stage": "A",
+          "daysAgo": 135,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Issue2_6Ed_Aug19_2026_EPub.epub"
+        },
+        {
+          "number": 3,
+          "name": "Issue #3: Missions to the Inner Solar System",
+          "stage": "A",
+          "daysAgo": 130,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue3_4Ed_2026_EPub.epub"
+        },
+        {
+          "number": 4,
+          "name": "Issue #4: Missions to the Outer Solar System",
+          "stage": "A",
+          "daysAgo": 125,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue4_Ed4_Aug2026_EPub.epub"
+        },
+        {
+          "number": 5,
+          "name": "Issue #5: Astrobiology and the Earth",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue5_Ed2_Aug2026_EPub.epub"
+        },
+        {
+          "number": 6,
+          "name": "Issue #6: Living Beyond the Solar System",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue6_2ndEdition_Aug19_2026.epub"
+        },
+        {
+          "number": 7,
+          "name": "Issue #7: Prebiotic Chemistry and the Origin of Life",
+          "stage": "B",
+          "daysAgo": 3,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology_Issue7_Ed1_2026.epub"
+        },
+        {
+          "number": 8,
+          "name": "Issue #8: Biosignatures",
+          "stage": "C",
+          "daysAgo": 2,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology%20Graphic%20Histories%20Issue%208%20Edition%201.epub"
+        },
+        {
+          "number": 9,
+          "name": "Issue #9: Becoming an Astrobiologist",
+          "stage": "C",
+          "daysAgo": 1,
+          "type": "epub",
+          "url": "https://assets.science.nasa.gov/content/dam/science/psd/astrobiology/graphic-histories/Astrobiology%20Graphic%20Histories%20Issue%209%20Edition%201.epub"
+        }
+      ]
+    },
+    {
+      "slug": "adventures-into-the-unknown",
+      "title": "Adventures Into the Unknown",
+      "author": "Edvard Moritz / American Comics Group",
+      "artist": "American Comics Group",
+      "description": "Classic 1948–1949 Golden Age supernatural anthology series, widely recognized as the first ongoing horror comic book.",
+      "genres": [
+        "Mystery",
+        "Adventure",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "license": "US Public Domain (PD-US-no-renewal / PDM 1.0)",
+      "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Adventures_Into_the_Unknown_No_1.jpg",
+      "link": "https://archive.org/details/AdventuresIntoTheUnknown1-112",
+      "pinnedVersion": "Issues #1–#3 (1948–1949, Internet Archive PDM 1.0)",
+      "adaptation": null,
+      "notesCredit": "US public domain (non-renewed copyright).",
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/5/57/Adventures_Into_the_Unknown_No_1.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Issue #1 (Fall 1948)",
+          "stage": "A",
+          "daysAgo": 130,
+          "type": "cbr",
+          "url": "https://archive.org/download/AdventuresIntoTheUnknown1-112/Adventures_Into_The_Unknown_001_1948.cbr",
+          "maxPages": 16
+        },
+        {
+          "number": 2,
+          "name": "Issue #2 (Dec 1948–Jan 1949)",
+          "stage": "A",
+          "daysAgo": 5,
+          "type": "cbr",
+          "url": "https://archive.org/download/AdventuresIntoTheUnknown1-112/Adventures_Into_The_Unknown_002_1948.cbr",
+          "maxPages": 16
+        },
+        {
+          "number": 3,
+          "name": "Issue #3 (Feb 1949)",
+          "stage": "C",
+          "daysAgo": 1,
+          "type": "cbr",
+          "url": "https://archive.org/download/AdventuresIntoTheUnknown1-112/Adventures_Into_The_Unknown_003_ACG_-_Feb_1949_52p_c2c_Ontology.cbr",
+          "maxPages": 16
+        }
+      ]
+    },
+    {
+      "slug": "nro-story",
+      "title": "NRO Story",
+      "author": "National Reconnaissance Office",
+      "artist": "National Reconnaissance Office",
+      "description": "An illustrated history of orbital reconnaissance satellites from the Corona program to modern Earth observation.",
+      "genres": [
+        "Sci-Fi",
+        "Educational"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": false,
+      "category": null,
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (PD-USGov-NRO)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:NRO_Story_Comic_Book_2024.pdf",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:NRO_Story_Comic_Book_2024.pdf",
+      "link": "https://commons.wikimedia.org/wiki/File:NRO_Story_Comic_Book_2024.pdf",
+      "pinnedVersion": "2024 Edition (Wikimedia Commons PDF, 20 pp)",
+      "adaptation": null,
+      "notesCredit": "US federal government work (17 U.S.C. § 105).",
+      "cover": {
+        "type": "pdf_page",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/4/49/NRO_Story_Comic_Book_2024.pdf",
+        "page": 1
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "NRO Story Comic Book (2024)",
+          "stage": "A",
+          "daysAgo": 145,
+          "type": "pdf",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/4/49/NRO_Story_Comic_Book_2024.pdf",
+          "firstPage": 1,
+          "lastPage": 20
+        }
+      ]
+    },
+    {
+      "slug": "max-and-moritz",
+      "title": "Max and Moritz",
+      "author": "Wilhelm Busch",
+      "artist": "Wilhelm Busch",
+      "description": "Wilhelm Busch's classic 1865 illustrated story in seven boyish tricks, one of the foundational works of modern sequential art.",
+      "genres": [
+        "Comedy",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": false,
+      "category": null,
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (Worldwide)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:Max_und_Moritz_tinted_1.png",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Max_und_Moritz_tinted_1.png",
+      "link": "https://archive.org/details/MaxAndMoritzMaxAndMaurice",
+      "pinnedVersion": "1865 Edition (author died 1908; IA pg28847-images.pdf)",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "pdf_page",
+        "url": "https://archive.org/download/MaxAndMoritzMaxAndMaurice/pg28847-images.pdf",
+        "page": 1
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Max and Moritz (1865)",
+          "stage": "A",
+          "daysAgo": 170,
+          "type": "pdf",
+          "url": "https://archive.org/download/MaxAndMoritzMaxAndMaurice/pg28847-images.pdf",
+          "firstPage": 1,
+          "lastPage": 20
+        }
+      ]
+    },
+    {
+      "slug": "dreams-of-the-rarebit-fiend",
+      "title": "Dreams of the Rarebit Fiend",
+      "author": "Winsor McCay",
+      "artist": "Winsor McCay",
+      "description": "Winsor McCay's surreal 1905 newspaper comic collection of bizarre midnight dreams blamed on eating Welsh rarebit before bed.",
+      "genres": [
+        "Fantasy",
+        "Comedy",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": false,
+      "category": null,
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (Worldwide)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:Dreams_of_the_Rarebit_Fiend_(Stokes_1905)_cover.jpg",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Dreams_of_the_Rarebit_Fiend_(Stokes_1905)_cover.jpg",
+      "link": "https://archive.org/details/DreamsOfTheRarebitFiend_201804",
+      "pinnedVersion": "Stokes 1905 Book Edition (author died 1934)",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/8a/Dreams_of_the_Rarebit_Fiend_%28Stokes_1905%29_cover.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Dreams of the Rarebit Fiend (1905)",
+          "stage": "A",
+          "daysAgo": 170,
+          "type": "epub",
+          "url": "https://archive.org/download/DreamsOfTheRarebitFiend_201804/Dreams%20of%20the%20Rarebit%20Fiend.epub",
+          "maxPages": 16
+        }
+      ]
+    },
+    {
+      "slug": "mimi-and-eunice",
+      "title": "Mimi & Eunice",
+      "author": "Nina Paley",
+      "artist": "Nina Paley",
+      "description": "Sharp, minimalist three-panel strips starring Mimi and Eunice, dissecting free culture, copyright, politics, and everyday irony.",
+      "genres": [
+        "Comedy",
+        "Slice of Life",
+        "Long Strip"
+      ],
+      "format": "Series",
+      "status": 1,
+      "source": "open-comics-archive",
+      "inLibrary": true,
+      "category": "Webtoon",
+      "readingMode": "webtoon",
+      "license": "CC BY-SA 3.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "licensePageUrl": "https://mimiandeunice.com/about/",
+      "link": "https://mimiandeunice.com/",
+      "pinnedVersion": "20 English strips from Wikimedia Commons Category:Mimi & Eunice",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "strip_panel",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/3/36/ME_270_FlowersFromTheSky.png",
+        "panels": 3,
+        "panelIndex": 2,
+        "pad": 12
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Strips 1–10",
+          "stage": "A",
+          "daysAgo": 125,
+          "type": "images",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/5/54/ME_103.png",
+            "https://upload.wikimedia.org/wikipedia/commons/f/f7/ME_109_Thief.png",
+            "https://upload.wikimedia.org/wikipedia/commons/3/3a/ME_135_PoopertyIncentive.png",
+            "https://upload.wikimedia.org/wikipedia/commons/6/6a/ME_164_SomethingForNothing.png",
+            "https://upload.wikimedia.org/wikipedia/commons/1/15/ME_185_FreedomPermission.png",
+            "https://upload.wikimedia.org/wikipedia/commons/b/bb/ME_209_MartyrOfMartyrs.png",
+            "https://upload.wikimedia.org/wikipedia/commons/8/82/ME_212_Balance.png",
+            "https://upload.wikimedia.org/wikipedia/commons/f/f3/ME_218_ColdVirus.png",
+            "https://upload.wikimedia.org/wikipedia/commons/3/36/ME_219_MoneyOnTheInternet1.png",
+            "https://upload.wikimedia.org/wikipedia/commons/d/d7/ME_220_IncentiveToCreate.png"
+          ]
+        },
+        {
+          "number": 2,
+          "name": "Strips 11–20",
+          "stage": "B",
+          "daysAgo": 3,
+          "type": "images",
+          "urls": [
+            "https://upload.wikimedia.org/wikipedia/commons/0/06/ME_225_Slavery.png",
+            "https://upload.wikimedia.org/wikipedia/commons/8/86/ME_249_AllRelationshipsExplained.png",
+            "https://upload.wikimedia.org/wikipedia/commons/6/6a/ME_252_Contribution.png",
+            "https://upload.wikimedia.org/wikipedia/commons/f/fb/ME_255_OwnershipBrick.png",
+            "https://upload.wikimedia.org/wikipedia/commons/f/f4/ME_263_IncentiveToCreate2.png",
+            "https://upload.wikimedia.org/wikipedia/commons/e/ef/ME_264_Grief1.png",
+            "https://upload.wikimedia.org/wikipedia/commons/8/83/ME_265_GriefMemory.png",
+            "https://upload.wikimedia.org/wikipedia/commons/5/58/ME_268_Nonprofit1.png",
+            "https://upload.wikimedia.org/wikipedia/commons/3/36/ME_270_FlowersFromTheSky.png",
+            "https://upload.wikimedia.org/wikipedia/commons/e/e2/ME_273_AboveEveryone.png"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "buck-rogers",
+      "title": "Buck Rogers (1929)",
+      "author": "Philip Francis Nowlan and Dick Calkins",
+      "artist": "Dick Calkins",
+      "description": "The original 1929 daily newspaper strips introducing Anthony 'Buck' Rogers into the 25th century.",
+      "genres": [
+        "Sci-Fi",
+        "Adventure",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": false,
+      "category": null,
+      "readingMode": "paged-ltr",
+      "license": "US Public Domain (PD-US-expired)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:BuckRogersDailyNewspaperStrips-1929.pdf",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:BuckRogersDailyNewspaperStrips-1929.pdf",
+      "link": "https://commons.wikimedia.org/wiki/File:BuckRogersDailyNewspaperStrips-1929.pdf",
+      "pinnedVersion": "1929 Daily Newspaper Strips (Wikimedia Commons PDF)",
+      "adaptation": null,
+      "notesCredit": "US public domain (published 1929).",
+      "cover": {
+        "type": "pdf_page",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/0/08/BuckRogersDailyNewspaperStrips-1929.pdf",
+        "page": 2,
+        "dpi": 300,
+        "crop": [0.728, 0.511, 0.996, 0.716]
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "1929 Daily Newspaper Strips",
+          "stage": "A",
+          "daysAgo": 160,
+          "type": "pdf",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/0/08/BuckRogersDailyNewspaperStrips-1929.pdf",
+          "firstPage": 1,
+          "lastPage": 16
+        }
+      ]
+    },
+    {
+      "slug": "joe-palooka",
+      "title": "Joe Palooka (1930)",
+      "author": "Ham Fisher",
+      "artist": "Ham Fisher",
+      "description": "The 1930 debut daily newspaper strips of heavyweight boxer Joe Palooka.",
+      "genres": [
+        "Sports",
+        "Comedy",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "open-comics-archive",
+      "inLibrary": false,
+      "category": null,
+      "readingMode": "paged-ltr",
+      "license": "US Public Domain (PD-US-expired / PD-old-70)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:Joe_Palooka_1930.pdf",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Joe_Palooka_1930.pdf",
+      "link": "https://commons.wikimedia.org/wiki/File:Joe_Palooka_1930.pdf",
+      "pinnedVersion": "1930 Dailies (Wikimedia Commons PDF)",
+      "adaptation": null,
+      "notesCredit": "US public domain (published 1930).",
+      "cover": {
+        "type": "pdf_page",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/e/ef/Joe_Palooka_1930.pdf",
+        "page": 2
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Joe Palooka (1930)",
+          "stage": "A",
+          "daysAgo": 160,
+          "type": "pdf",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/e/ef/Joe_Palooka_1930.pdf",
+          "firstPage": 1,
+          "lastPage": 12
+        }
+      ]
+    },
+    {
+      "slug": "magic-of-christmas",
+      "title": "The Magic of Christmas",
+      "author": "David Revoy",
+      "artist": "David Revoy",
+      "description": "A short painted holiday fantasy tale about small acts of kindness on a snowy winter night.",
+      "genres": [
+        "Fantasy",
+        "Slice of Life"
+      ],
+      "format": "One shot",
+      "status": 2,
+      "source": "free-culture-press",
+      "inLibrary": true,
+      "category": "Plan to read",
+      "readingMode": "paged-ltr",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "licensePageUrl": "https://framagit.org/peppercarrot/webcomics/-/raw/master/misc/2024-12-24_The-Magic-of-Christmas/info.json",
+      "link": "https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/",
+      "pinnedVersion": "2024-12-23 release (pre-2026-10-08)",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/hi-res/en_cover_The-Magic-of-Christmas_by-David-Revoy.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "The Magic of Christmas",
+          "stage": "A",
+          "daysAgo": 150,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/hi-res/en_P01_The-Magic-of-Christmas_by-David-Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/hi-res/en_P02_The-Magic-of-Christmas_by-David-Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/hi-res/en_P03_The-Magic-of-Christmas_by-David-Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2024-12-24_The-Magic-of-Christmas/hi-res/en_P04_The-Magic-of-Christmas_by-David-Revoy.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "pepper-and-superflu",
+      "title": "Pepper and SuperFlu",
+      "author": "Gee & David Revoy",
+      "artist": "David Revoy",
+      "description": "A playful collaboration by Gee and David Revoy featuring Pepper, Carrot, and an unexpected bout of SuperFlu.",
+      "genres": [
+        "Comedy",
+        "Fantasy"
+      ],
+      "format": "One shot",
+      "status": 2,
+      "source": "free-culture-press",
+      "inLibrary": true,
+      "category": "Plan to read",
+      "readingMode": "paged-ltr",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "licensePageUrl": "https://www.peppercarrot.com/en/webcomic-misc/2022-11-09_Pepper-and-Superflu.html",
+      "link": "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/",
+      "pinnedVersion": "2022-11-09 release (pre-2026-10-08)",
+      "adaptation": null,
+      "notesCredit": "Pre-2026-10-08 CC BY-SA 4.0 edition per davidrevoy.com/article1178.",
+      "cover": {
+        "type": "image",
+        "url": "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P01_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Pepper and SuperFlu",
+          "stage": "A",
+          "daysAgo": 155,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P01_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P02_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P03_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P04_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P05_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P06_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P07_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P08_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P09_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg",
+            "https://www.peppercarrot.com/0_sources/misc/2022-11-09_Pepper-and-Superflu/hi-res/en_P10_Pepper-and-SuperFlu_by_Gee_and_David_Revoy.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "trophy-hunting",
+      "title": "Trophy Hunting",
+      "author": "David Revoy",
+      "artist": "David Revoy",
+      "description": "A brisk one-page painted fantasy twist on the perils of hunting legendary creatures.",
+      "genres": [
+        "Fantasy",
+        "Comedy"
+      ],
+      "format": "One shot",
+      "status": 2,
+      "source": "free-culture-press",
+      "inLibrary": true,
+      "category": "Plan to read",
+      "readingMode": "paged-ltr",
+      "license": "CC BY 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+      "licensePageUrl": "https://framagit.org/peppercarrot/webcomics/-/raw/master/misc/2011-08-01_Trophy-Hunting/info.json",
+      "link": "https://www.peppercarrot.com/0_sources/misc/2011-08-01_Trophy-Hunting/",
+      "pinnedVersion": "2011-08-01 release (pre-2026-10-08)",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://www.peppercarrot.com/0_sources/misc/2011-08-01_Trophy-Hunting/hi-res/en_cover_Trophy-Hunting_by-David-Revoy.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Trophy Hunting",
+          "stage": "A",
+          "daysAgo": 158,
+          "type": "images",
+          "urls": [
+            "https://www.peppercarrot.com/0_sources/misc/2011-08-01_Trophy-Hunting/hi-res/en_P01_Trophy-Hunting_by-David-Revoy.jpg"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "junior-disease-detectives",
+      "title": "The Junior Disease Detectives",
+      "author": "CDC / USDA / 4-H",
+      "artist": "CDC / USDA / 4-H",
+      "description": "Operation Outbreak: a young crew of amateur investigators teams up with public health experts to trace a county-fair mystery.",
+      "genres": [
+        "Mystery",
+        "Educational"
+      ],
+      "format": "One shot",
+      "status": 2,
+      "source": "public-domain-vault",
+      "inLibrary": true,
+      "category": "Plan to read",
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (PD-USGov)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf",
+      "link": "https://commons.wikimedia.org/wiki/File:The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf",
+      "pinnedVersion": "2018 Graphic Novel (Wikimedia Commons PDF, 60 pp)",
+      "adaptation": null,
+      "notesCredit": "US federal government work (17 U.S.C. § 105).",
+      "cover": {
+        "type": "pdf_page",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/2/2f/The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf",
+        "page": 1
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Operation Outbreak",
+          "stage": "A",
+          "daysAgo": 142,
+          "type": "pdf",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/2/2f/The_Junior_Disease_Detectives_-_Operation_Outbreak.pdf",
+          "firstPage": 1,
+          "lastPage": 16
+        }
+      ]
+    },
+    {
+      "slug": "jumbo-comics",
+      "title": "Jumbo Comics",
+      "author": "Fiction House Magazines",
+      "artist": "Fiction House",
+      "description": "Golden Age adventure anthology featuring Sheena, Queen of the Jungle, Sky Girl, and Ghost Gallery.",
+      "genres": [
+        "Adventure",
+        "Action",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "public-domain-vault",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "license": "US Public Domain (PD-US-no-renewal / PDM 1.0)",
+      "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Jumbo_Comics_82.djvu",
+      "link": "https://archive.org/details/jumbo-comics-105-november-1947",
+      "pinnedVersion": "Issues #82 (1946, Commons DJVU) & #105 (Nov 1947, IA PDF)",
+      "adaptation": null,
+      "notesCredit": "US public domain (non-renewed copyright).",
+      "cover": {
+        "type": "djvu_page",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/Jumbo_Comics_82.djvu",
+        "page": 1
+      },
+      "chapters": [
+        {
+          "number": 82,
+          "name": "Issue #82 (Dec 1945)",
+          "stage": "A",
+          "daysAgo": 120,
+          "type": "djvu",
+          "url": "https://upload.wikimedia.org/wikipedia/commons/8/8c/Jumbo_Comics_82.djvu",
+          "firstPage": 1,
+          "lastPage": 12
+        },
+        {
+          "number": 105,
+          "name": "Issue #105 (Nov 1947)",
+          "stage": "A",
+          "daysAgo": 5,
+          "type": "pdf",
+          "url": "https://archive.org/download/jumbo-comics-105-november-1947/Jumbo%20Comics%20105%20November%201947.pdf",
+          "firstPage": 1,
+          "lastPage": 16
+        }
+      ]
+    },
+    {
+      "slug": "silver-streak",
+      "title": "Silver Streak Comics",
+      "author": "Don Rico / Lev Gleason",
+      "artist": "Charles Biro, Jack Cole",
+      "description": "Classic 1941 Golden Age superhero anthology starring Daredevil, Silver Streak, and The Claw.",
+      "genres": [
+        "Action",
+        "Adventure",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "public-domain-vault",
+      "inLibrary": true,
+      "category": "Plan to read",
+      "readingMode": "paged-ltr",
+      "license": "US Public Domain (PD-US-no-renewal / PDM 1.0)",
+      "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Silverstreak_001.jpg",
+      "link": "https://archive.org/details/daredevil-by-lev-gleason-silver-streak-comics",
+      "pinnedVersion": "Lev Gleason Silver Streak compilation (IA PDM 1.0)",
+      "adaptation": null,
+      "notesCredit": "US public domain (non-renewed copyright).",
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/6/66/Silverstreak_001.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Daredevil by Lev Gleason (Silver Streak Comics)",
+          "stage": "A",
+          "daysAgo": 148,
+          "type": "pdf",
+          "url": "https://archive.org/download/daredevil-by-lev-gleason-silver-streak-comics/Daredevil%20by%20Lev%20Gleason%20%28Silver%20Streak%20Comics%29.pdf",
+          "firstPage": 1,
+          "lastPage": 16
+        }
+      ]
+    },
+    {
+      "slug": "homem-grilo",
+      "title": "Homem-Grilo",
+      "author": "Cadu Simões, Fred Hildebrand et al.",
+      "artist": "Fred Hildebrand & collaborators",
+      "description": "As aventuras em quadrinhos do Homem-Grilo, o herói brasileiro criado por Cadu Simões em busca de justiça e bom humor.",
+      "genres": [
+        "Action",
+        "Comedy",
+        "Adventure"
+      ],
+      "format": "Series",
+      "status": 1,
+      "source": "quadrinhos-livres",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "license": "CC BY-SA 4.0",
+      "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "licensePageUrl": "https://homemgrilo.com/sobre/",
+      "link": "https://homemgrilo.com/quadrinhos/",
+      "pinnedVersion": "O Acelerador Genético — Parte 01 (homemgrilo.com) + Commons cover",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/7/7f/Homem-Grilo.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "O Acelerador Genético — Parte 01",
+          "stage": "A",
+          "daysAgo": 5,
+          "type": "images",
+          "urls": [
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg01_v01_1.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg01_v01_2.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg01_v01_3.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg02_v01_1.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg02_v01_2.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg02_v01_3.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg03_v01_1.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg03_v01_2.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg03_v01_3.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg04_v01_1.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg04_v01_2.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg04_v01_3.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg05_v01_1.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg05_v01_2.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg05_v01_3.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg06_v01_1.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg06_v01_2.webp",
+            "https://i0.wp.com/homemgrilo.com/wp-content/uploads/homemgrilo-hq012-pg06_v01_3.webp"
+          ]
+        }
+      ]
+    },
+    {
+      "slug": "hokusai-manga",
+      "title": "Hokusai Manga (北斎漫画)",
+      "author": "Katsushika Hokusai",
+      "artist": "Katsushika Hokusai",
+      "description": "Katsushika Hokusai's celebrated Edo-period woodblock sketchbooks depicting everyday life, folklore, landscapes, and playful spirits.",
+      "genres": [
+        "Classic",
+        "Historical",
+        "Art"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "local",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-rtl",
+      "license": "Public Domain (Worldwide)",
+      "licenseUrl": "https://commons.wikimedia.org/wiki/File:Abe_Seimei_and_Ashiya_Doman_Hokusaimanga.jpg",
+      "licensePageUrl": "https://commons.wikimedia.org/wiki/File:Abe_Seimei_and_Ashiya_Doman_Hokusaimanga.jpg",
+      "link": "https://archive.org/details/hokusaimangathes01kats",
+      "pinnedVersion": "Volume 1 (1868 printing; author died 1849; IA hokusaimangathes01kats.pdf)",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/c/c1/Abe_Seimei_and_Ashiya_Doman_Hokusaimanga.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Volume 1",
+          "stage": "A",
+          "daysAgo": 180,
+          "type": "pdf",
+          "url": "https://archive.org/download/hokusaimangathes01kats/hokusaimangathes01kats.pdf",
+          "firstPage": 1,
+          "lastPage": 24
+        }
+      ]
+    },
+    {
+      "slug": "little-nemo",
+      "title": "Little Nemo in Slumberland",
+      "author": "Winsor McCay",
+      "artist": "Winsor McCay",
+      "description": "Winsor McCay's classic Sunday pages following young Nemo through the shifting dreamscapes and fantastical architecture of Slumberland.",
+      "genres": [
+        "Fantasy",
+        "Adventure",
+        "Classic"
+      ],
+      "format": "Series",
+      "status": 2,
+      "source": "local",
+      "inLibrary": true,
+      "category": "Reading",
+      "readingMode": "paged-ltr",
+      "license": "Public Domain (Worldwide) / CC0 1.0",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+      "licensePageUrl": "https://archive.org/details/LittleNemo1905-14FromWinsorMccayAsCbz",
+      "link": "https://archive.org/details/LittleNemo1905-14FromWinsorMccayAsCbz",
+      "pinnedVersion": "1905–1914 Sunday pages (author died 1934; IA little-nemo-all-421.pdf)",
+      "adaptation": null,
+      "notesCredit": null,
+      "cover": {
+        "type": "image",
+        "url": "https://upload.wikimedia.org/wikipedia/commons/8/88/Little_Nemo_buildings.jpg"
+      },
+      "chapters": [
+        {
+          "number": 1,
+          "name": "Pages 1–20",
+          "stage": "A",
+          "daysAgo": 175,
+          "type": "pdf",
+          "url": "https://archive.org/download/LittleNemo1905-14FromWinsorMccayAsCbz/little-nemo-all-421.pdf",
+          "firstPage": 1,
+          "lastPage": 20
+        },
+        {
+          "number": 2,
+          "name": "Pages 21–40",
+          "stage": "A",
+          "daysAgo": 170,
+          "type": "pdf",
+          "url": "https://archive.org/download/LittleNemo1905-14FromWinsorMccayAsCbz/little-nemo-all-421.pdf",
+          "firstPage": 21,
+          "lastPage": 40
+        }
+      ]
+    }
+  ]
+}
