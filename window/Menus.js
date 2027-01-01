@@ -37,11 +37,14 @@ var MANGA = ["manga.migrate", "manga.related", "manga.searchTitle", "manga.inter
 var DOWNLOAD = ["downloads.startNow", SEP, "downloads.top", "downloads.bottom", "downloads.mangaTop", "downloads.mangaBottom", SEP, "downloads.retry", "downloads.dequeue", "downloads.dequeueManga"]
 var DOWNLOAD_SORT = ["downloads.sortNumber", "downloads.sortDate"]
 
+// The "…" of the reader's top bar: what has no button there.
+var READER = ["reader.autoScroll", "reader.shiftPairs", "reader.original", SEP, "reader.openWeb", "reader.copyLink"]
+
 // The list screens' clicks. A double click's second press may land on what the
 // first one put there (a confirm, what Keep brings back, the chips under a
 // closed field): takes() drops that, and a quick repeat of a one-shot action.
 // Chips, toggles and arrows take every click.
-var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "migrate.copy": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true, "check.dismiss": true, "check.mergeKeep": true, "restore.confirm": true, "sync.apply": true, "setup.confirm": true, "trackAsk.yes": true, "trackAsk.no": true, "readingCard.save": true, "readingCard.copy": true }
+var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "migrate.copy": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true, "check.dismiss": true, "check.mergeKeep": true, "restore.confirm": true, "sync.apply": true, "setup.confirm": true, "trackAsk.yes": true, "trackAsk.no": true, "readingCard.save": true, "readingCard.copy": true, "reader.close": true, "reader.retry": true, "reader.catchUpContinue": true, "reader.catchUpNext": true, "reader.commit": true, "reader.cancel": true, "reader.chaptersChoose": true, "reader.settingsClose": true, "reader.chaptersClose": true, "reader.openWeb": true, "reader.copyLink": true, "reader.savePage": true, "reader.copyPage": true, "reader.setAsCover": true }
 // The row moves away under the pointer, so the next press is on another row's.
 var MOVES = { "categories.moveUp": true, "categories.moveDown": true, "downloads.moveUp": true, "downloads.moveDown": true }
 // Row controls that also take a click right after the rows changed.
@@ -78,7 +81,7 @@ function takes(p, id, row, once) {
   return true
 }
 
-var TABLES = { download: DOWNLOAD, downloadSort: DOWNLOAD_SORT, cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, library: LIBRARY, selection: SELECTION, manga: MANGA }
+var TABLES = { download: DOWNLOAD, downloadSort: DOWNLOAD_SORT, cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, reader: READER, library: LIBRARY, selection: SELECTION, manga: MANGA }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -116,6 +119,11 @@ var LABELS = {
   "reader.savePage": "Save page",
   "reader.copyPage": "Copy page",
   "reader.setAsCover": "Set as cover",
+  "reader.autoScroll": "Auto-scroll",
+  "reader.shiftPairs": "Shift two-page pairs",
+  "reader.original": "Original pages",
+  "reader.openWeb": "Open in browser",
+  "reader.copyLink": "Copy chapter link",
   "updates.read": "Read chapter",
   "updates.open": "Open full page",
   "updates.select": "Select",
@@ -174,6 +182,11 @@ var ENABLED = {
   "reader.savePage": function(c) { return c.ready },
   "reader.copyPage": function(c) { return c.ready },
   "reader.setAsCover": function(c) { return c.ready },
+  "reader.autoScroll": function(c) { return c.ready || c.autoScroll },
+  "reader.shiftPairs": function(c) { return c.dual },
+  "reader.original": function(c) { return c.open },
+  "reader.openWeb": function(c) { return c.open },
+  "reader.copyLink": function(c) { return c.open },
   "updates.read": function(c) { return c.config && !c.failed },
   "updates.open": function(c) { return c.config },
   "updates.select": function(c) { return !c.failed },
@@ -224,6 +237,11 @@ var ICONS = {
   "reader.savePage": "downloads",
   "reader.copyPage": "link",
   "reader.setAsCover": "notes",
+  "reader.autoScroll": "play",
+  "reader.shiftPairs": "pane",
+  "reader.original": "filter",
+  "reader.openWeb": "external",
+  "reader.copyLink": "link",
   "updates.read": "play",
   "updates.open": "external",
   "updates.select": "selectAll",
@@ -270,6 +288,8 @@ function label(id, ctx) {
   if ((id === "library.select" || id === "updates.select") && ctx.chosen) return "Deselect"
   if (id === "manga.library" && !ctx.inLibrary) return "Add to library"
   if (id === "library.showHidden" && ctx.showHidden) return "Hide hidden categories"
+  if (id === "reader.autoScroll" && ctx.autoScroll) return "Stop auto-scroll"
+  if (id === "reader.original" && ctx.original) return "Exit original pages"
   return LABELS[id]
 }
 
@@ -331,6 +351,7 @@ if (typeof module !== "undefined") {
     DOWNLOAD: DOWNLOAD,
     DOWNLOAD_SORT: DOWNLOAD_SORT,
     PAGE: PAGE,
+    READER: READER,
     LIBRARY: LIBRARY,
     SELECTION: SELECTION,
     MANGA: MANGA,

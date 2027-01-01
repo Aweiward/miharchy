@@ -1582,13 +1582,20 @@ Scope {
       ReaderView {
         id: reader
         anchors.fill: parent
+        keyScope: root.overlay.scope
+        blocked: root.paletteOpen || setupView.confirming || (root.overlay.editing !== "" && root.overlay.editing !== "reader")
+        tipLayer: keyRoot
         theme: theme
         config: root.config
         configPath: root.configPath
         downloadsOff: false
         values: root.settingsState.values
-        menuOpen: contextMenu.open && contextMenu.kind === "page"
+        menuOpen: contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")
+        readerMenuOpen: contextMenu.open && contextMenu.kind === "reader"
         onMenuRequested: function(x, y) { root.showMenu("page", Qt.point(x, y)) }
+        onToolMenuRequested: function(kind, context, x, y) { contextMenu.show(kind, context, x, y) }
+        onCommand: function(id) { root.runFromPointer(id) }
+        onChapterChanged: if (contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
         onCoverSet: {
           root.fetchLibrary()
           root.reloadDetails()
@@ -1597,6 +1604,7 @@ Scope {
         onEditEnded: keyRoot.forceActiveFocus()
         onSetting: function(row, value) { root.saveSetting(row, value) }
         onClosed: function(chapterId) {
+          if (contextMenu.open && (contextMenu.kind === "page" || contextMenu.kind === "reader")) contextMenu.close()
           mangaDetail.reread(chapterId)
           if (root.paneDetail) root.paneDetail.reread(chapterId)
           updatesView.load()
@@ -1701,7 +1709,7 @@ Scope {
       // While the tracker question shows, everything beneath waits for its answer.
       MouseArea {
         anchors.top: parent.top
-        anchors.bottom: hintArea.top
+        anchors.bottom: reader.open ? parent.bottom : hintArea.top
         anchors.left: parent.left
         anchors.right: parent.right
         visible: root.trackAsk !== null
@@ -1714,9 +1722,9 @@ Scope {
       Loader {
         id: trackAskBar
         active: root.trackAsk !== null
-        anchors.bottom: hintArea.top
-        anchors.bottomMargin: theme.px(12)
-        anchors.horizontalCenter: hintArea.horizontalCenter
+        anchors.bottom: reader.open ? parent.bottom : hintArea.top
+        anchors.bottomMargin: reader.open ? Math.max(reader.bottomBarHeight, theme.px(12)) + theme.px(12) : theme.px(12)
+        anchors.horizontalCenter: reader.open ? parent.horizontalCenter : hintArea.horizontalCenter
         sourceComponent: Item {
           id: snackbar
           readonly property real maxW: Math.max(theme.px(280), hintArea.width - theme.px(32))
