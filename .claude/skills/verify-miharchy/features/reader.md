@@ -95,7 +95,7 @@ Proof: `t6` is `[3, 2]` (two pages in 6 s); `end` has speed 0; `at-end` is `[0, 
 
 ## Gotchas
 - At Fit width or Original size, Space scrolls a tall page before it turns, and the fit is stored: reset `miharchy.pageFit` to `screen` before a drive that counts turns.
-- Use crop fixtures larger than the size shown. On 2027-01-01 a page smaller than that, with a margin to crop, showed cut off on black (Qt does not enlarge a PNG, `Reader.place` assumes it does): a product bug, not a harness fault.
+- Use crop fixtures larger than the size shown. On 2027-01-01 a page smaller than that, with a margin to crop, showed cut off on black in the QML pager: a product bug, not a harness fault (likely in `Reader.place`, not confirmed).
 - The reader fetches a chapter's pages (`chapter.pages`) before it saves a page; core does not clamp `lastPageRead` to the page count.
 - A chapter that is already read reopens at page 1 (Mihon's rule).
 - End and a jump to the last page mark the chapter read, as a turn onto it does.
