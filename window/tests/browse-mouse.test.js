@@ -31,7 +31,7 @@ const parts = {
   "a click on the open source, and the list's scroll": ["a_click_on_the_open_source_keeps_it", "a_click_keeps_the_lists_scroll"],
   "the double clicks, the keys' side and a new source": ["a_double_click_answers_nothing", "a_double_click_pins_one_source", "a_double_click_on_a_rows_button_is_one_click", "an_armed_remove_ends", "the_side_with_the_keys", "another_source_starts_clean", "back_keeps_the_page_on_its_way"],
   "what outlived its screen, and the notice": ["a_waiting_delete_does_not_stay", "a_config_change_drops_the_note", "the_notice_keeps_the_guards", "try_again_over_hidden_manga", "a_search_everywhere_closes_the_panels", "a_saved_setting_still_loads_the_source_again", "the_header_ends_the_details"],
-  "the fields' frames, the answers' keys and the narrow header": ["the_frame_by_the_clear_button", "a_long_saved_name_ends_before_its_icons", "a_click_sends_no_key_of_its_own", "answers_work_with_other_keys", "a_reply_keeps_the_feeds_rows", "the_header_in_a_narrow_window", "the_header_over_one_source", "a_list_rows_cover_has_the_rows_color"]
+  "the fields' frames, the answers' keys and the narrow header": ["the_frame_by_the_clear_button", "a_long_saved_name_ends_before_its_icons", "a_click_sends_no_key_of_its_own", "answers_work_with_other_keys", "a_reply_keeps_the_feeds_rows", "the_header_in_a_narrow_window", "the_header_over_one_source", "migrate_a_source_needs_no_key", "a_list_rows_cover_has_the_rows_color"]
 };
 
 async function run(part) {

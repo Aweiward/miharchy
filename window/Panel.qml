@@ -8,6 +8,8 @@ Item {
 
   required property Theme theme
   property string title: ""
+  // What the title is about, beside it.
+  property string subtitle: ""
   default property alias content: body.data
   readonly property alias closeButton: close
 
@@ -51,10 +53,11 @@ Item {
     height: panel.theme.px(48)
 
     Text {
+      id: name
       textFormat: Text.PlainText
       anchors.left: parent.left
       anchors.leftMargin: panel.theme.px(16)
-      anchors.right: close.left
+      width: Math.min(implicitWidth, close.x - x)
       anchors.verticalCenter: parent.verticalCenter
       text: panel.title
       elide: Text.ElideRight
@@ -62,6 +65,20 @@ Item {
       font.family: panel.theme.fontFamily
       font.pixelSize: panel.theme.px(15)
       font.weight: Font.DemiBold
+    }
+
+    Text {
+      textFormat: Text.PlainText
+      anchors.left: name.right
+      anchors.leftMargin: panel.theme.px(8)
+      anchors.right: close.left
+      anchors.baseline: name.baseline
+      visible: text !== ""
+      text: panel.subtitle
+      elide: Text.ElideRight
+      color: panel.theme.textMuted
+      font.family: panel.theme.fontFamily
+      font.pixelSize: panel.theme.px(12)
     }
 
     IconButton {

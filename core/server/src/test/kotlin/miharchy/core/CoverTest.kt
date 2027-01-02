@@ -80,7 +80,10 @@ class CoverTest {
         assertTrue(sourceGrid!!.exists() && colorOf(sourceGrid.readBytes()).isRed(), "the source cover's grid file")
 
         val picked = work.resolve("picked.png").also { it.writeBytes(image(Color.BLUE, "png")) }
+        suspend fun flagged() = browse.routes.call("manga.get", idBody(id))["manga"]!!.jsonObject["hasCustomCover"].toString()
+        assertEquals("false", flagged())
         val set = browse.routes.call("manga.setCover", idBody(id, picked.toString()))
+        assertEquals("true", flagged())
         assertTrue(Regex("""/api/cover/$id\?v=\d+""").matches(set.thumb()), "a new cover URL, so the window fetches again: ${set.thumb()}")
         val (url, grid) = listed(library)
         assertEquals(set.thumb(), url, "the library lists the URL the detail shows")

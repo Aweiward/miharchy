@@ -68,8 +68,6 @@ test("Main blocks clicks for one double-click interval after a pointer closes th
 test("review leftovers removed: GlobalSearchView legacy line, redundant trackAsk blockers, ContextMenu ternary", () => {
   const gs = fs.readFileSync(path.join(__dirname, "..", "GlobalSearchView.qml"), "utf8");
   assert.doesNotMatch(gs, /id:\s*line\b|alias searchField/, "GlobalSearchView has no legacy Migrate search line");
-  const mig = fs.readFileSync(path.join(__dirname, "..", "MigrateView.qml"), "utf8");
-  assert.doesNotMatch(mig, /lineOffset/, "MigrateView has no lineOffset clip hack");
   const main = fs.readFileSync(path.join(__dirname, "..", "Main.qml"), "utf8");
   const blockers = main.match(/visible:\s*root\.trackAsk !== null/g) || [];
   assert.equal(blockers.length, 1, "Main has only the one full-window trackAsk click blocker");

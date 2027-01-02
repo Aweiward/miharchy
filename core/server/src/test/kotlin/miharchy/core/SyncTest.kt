@@ -440,7 +440,7 @@ class SyncTest {
             memo = """{"a":1}""".toByteArray(), categories = listOf(10), notes = "n",
             chapters = listOf(
                 BackupChapter("/c2", "Ch. 2", scanlator = "Group", read = true, bookmark = true, lastPageRead = 3, dateFetch = 1_700_000_100_000,
-                    dateUpload = 1_699_000_000_000, chapterNumber = 2.5F, sourceOrder = 0, memo = """{"b":2}""".toByteArray()),
+                    dateUpload = 1_699_000_000_000, chapterNumber = 10.1F, sourceOrder = 0, memo = """{"b":2}""".toByteArray()),
                 BackupChapter("/c1", "Ch. 1", dateFetch = 1_700_000_100_000, dateUpload = 1_698_000_000_000, chapterNumber = 1F, sourceOrder = 1),
             ),
             tracking = listOf(track(tracker = 11, read = 2.5F, status = 3, score = 7.5F, start = 1_690_000_000_000, finish = 1_691_000_000_000, remoteId = 77)
@@ -450,6 +450,7 @@ class SyncTest {
         val original = Backup(listOf(m), listOf(BackupCategory("A", order = 10)), backupSources = listOf(BackupSource("MangaDex", SOURCE)))
         val core = core(original)
         core.db.use {
+            assertEquals(listOf(1.0, 10.1), runBlocking { core.db.run { c -> c.query("SELECT remote_chapter_number FROM chapter ORDER BY 1") { it.getDouble(1) } } }, "the decimal a refresh would store, not the Float widened")
             val out = Files.createDirectories(work.resolve("out"))
             val file = core.call("backup.export", buildJsonObject { put("folder", out.toString()) }).getValue("file").jsonPrimitive.content
             val back = decodeBackup(Path.of(file).readBytes())

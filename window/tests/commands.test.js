@@ -674,27 +674,30 @@ test("M on a manga migrates it; M on the sources screen or the palette migrates 
 });
 
 test("every migration step takes Esc as back, never quit, even while it runs", () => {
-  for (const step of ["search", "from", "to", "match", "confirm", "busy", "done"]) {
-    assert.equal(C.dispatch(screen("migrate-" + step), key(C.KEY.Escape)), "migrate.back", step);
-  }
+  for (const view of C.commands.find((c) => c.id === "migrate.back").view) assert.equal(C.dispatch(screen(view), key(C.KEY.Escape)), "migrate.back", view);
   assert.equal(C.dispatch(screen("migrate-busy"), key(C.KEY.Return)), null, "Enter does not start a second run");
+  assert.equal(C.dispatch(screen("migrate-busy"), text("c")), null);
 });
 
-test("migrating: hjkl pick a result, / searches another title, Enter chooses; the confirm takes Enter to migrate, c to copy, d for downloads", () => {
-  const s = screen("migrate-search");
-  assert.equal(C.dispatch(s, text("l")), "migrate.right");
-  assert.equal(C.dispatch(s, text("j")), "migrate.down");
-  assert.equal(C.dispatch(s, text("/")), "migrate.search");
-  assert.equal(C.dispatch(s, text("r")), "migrate.retry");
-  assert.equal(C.dispatch(s, key(C.KEY.Return)), "migrate.open");
-  const m = screen("migrate-match");
-  assert.equal(C.dispatch(m, text("h")), "migrate.left", "h/l pick another result for the row");
-  assert.equal(C.dispatch(m, key(C.KEY.Return)), "migrate.open");
-  const c = screen("migrate-confirm");
-  assert.equal(C.dispatch(c, key(C.KEY.Return)), "migrate.open");
-  assert.equal(C.dispatch(c, text("c")), "migrate.copy");
-  assert.equal(C.dispatch(c, text("d")), "migrate.downloads");
-  assert.equal(C.dispatch(c, text("j")), null);
+test("the keys of migrate's hint bars", () => {
+  const keys = {
+    from: { j: "down", "/": "search", s: "sort", o: "direction", c: "copyId" },
+    select: { v: "toggle", V: "range", a: "all", i: "invert", o: "inspect", "/": "search" },
+    targets: { J: "lower", K: "raise", p: "pinned", e: "enabled", a: "all", n: "none", h: "left", l: "right" },
+    search: { h: "left", l: "right", i: "inspect", b: "browse", f: "onlyResults", r: "retry", v: "verify", "/": "search" },
+    options: { 1: "option1", 5: "option5", o: "show", c: "copy" },
+    bulk: { j: "down", "/": "search" },
+    match: { m: "manual", M: "now", c: "copy", v: "verify", x: "skip", i: "inspect", r: "retry", C: "copyAll", H: "hidden" },
+    done: { j: "down", r: "retry" }
+  };
+  for (const [step, map] of Object.entries(keys)) {
+    for (const [k, id] of Object.entries(map)) assert.equal(C.dispatch(screen("migrate-" + step), text(k)), "migrate." + id, step + " " + k);
+  }
+  for (const step of ["select", "targets", "bulk"]) assert.equal(C.dispatch(screen("migrate-" + step), key(C.KEY.Space)), "migrate.toggle", step);
+  for (const step of ["targets", "match"]) assert.equal(C.dispatch(screen("migrate-" + step), key(C.KEY.Tab)), "migrate.tab", step);
+  for (const step of ["from", "select", "targets", "search", "options", "bulk", "match", "stop", "confirm", "done"]) {
+    assert.equal(C.dispatch(screen("migrate-" + step), key(C.KEY.Return)), "migrate.open", step);
+  }
   const typing = { palette: false, view: "migrate-search", editing: "migrate" };
   assert.equal(C.dispatch(typing, key(C.KEY.Return)), "migrate.commit");
   assert.equal(C.dispatch(typing, key(C.KEY.Escape)), "migrate.cancel");

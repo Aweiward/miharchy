@@ -145,7 +145,7 @@ class Browse(
         },
         "source.setCookies" to { input -> setCookies(input) },
         "manga.get" to { input -> buildJsonObject { put("manga", detail(input.id("id"))) } },
-        "manga.refresh" to { input -> refresh(input.id("id"), manual = true) },
+        "manga.refresh" to { input -> refresh(input.id("id"), manual = true, background = input.background()) },
         "manga.related" to { input -> related(input.id("id")) },
         "manga.setCover" to { input -> setCover(input.id("id"), input.text("path")) },
         "manga.resetCover" to { input -> resetCover(input.id("id")) },
@@ -166,7 +166,7 @@ class Browse(
             chapterPages(
                 input.id("id"),
                 (input["private"] as? JsonPrimitive)?.booleanOrNull == true,
-                (input["background"] as? JsonPrimitive)?.booleanOrNull == true,
+                input.background(),
             )
         },
         // The reader closed an incognito session: its pages leave core's memory.
@@ -230,6 +230,7 @@ class Browse(
                 put("query", (input["query"] as? JsonPrimitive)?.contentOrNull ?: "")
                 (input["filters"] as? JsonArray)?.let { put("filters", it) }
             }
+            if (input.background()) put("background", true)
         }).jsonObject
         val found = reply["mangas"]!!.jsonArray.map { it.jsonObject }.filter { it.s("url") != null }
         val mangas = db.run { c -> c.transaction { found.map { upsertListed(c, source.toLong(), it) } } }
@@ -312,6 +313,7 @@ class Browse(
             put("genre", genres(f.s("genre")))
             put("status", status(f["status"]!!.jsonPrimitive.intOrNull ?: 0))
             put("thumbnailUrl", coverRoute(coverTag(covers, row.id, f.s("thumbnailUrl")), row.id))
+            put("hasCustomCover", withContext(Dispatchers.IO) { Files.isRegularFile(customCover(covers, row.id)) })
             put("inLibrary", f["favoriteAt"] !is JsonNull)
             put("initialized", f["initialized"]!!)
             put("inLibraryAt", seconds(f["favoriteAt"]?.jsonPrimitive?.longOrNull))
@@ -424,7 +426,7 @@ class Browse(
                 System.err.println("miharchy-core: auto-download of $queue failed: $e")
             }
         }
-        if (coverChanged) dropCovers(id)
+        if (coverChanged) dropCovers(covers, id)
         val fresh = detail(id, background = background)
         return buildJsonObject {
             put("manga", JsonObject(fresh - "chapters"))
@@ -622,7 +624,7 @@ class Browse(
         // An error page must not stay cached under this cover's URL.
         if (!image.contentType.startsWith("image/")) throw ApiError(Kind.source, "The cover of manga $id is not an image.")
         withContext(Dispatchers.IO) {
-            dropCovers(id)
+            dropCovers(covers, id)
             val part = covers.resolve("$id.part")
             Files.write(part, image.bytes)
             Files.move(part, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -673,11 +675,6 @@ class Browse(
         }
     }
 
-    /** The source's cover files; [custom] picks the custom cover's grid and wider files instead. */
-    private fun dropCovers(id: Long, custom: Boolean = false) = Files.list(covers).use { s ->
-        s.filter { it.fileName.toString().let { n -> n.startsWith("$id-") && n.startsWith("$id-$CUSTOM") == custom } }.toList()
-    }.forEach(Files::deleteIfExists)
-
     /**
      * Sets the image file at [path] as the manga's cover (#437), as Mihon's "Edit cover" does. Core reads the file now, so
      * the file may move or go afterwards. A new name for its grid file, and a new cover URL, keep every image cache fresh.
@@ -698,7 +695,7 @@ class Browse(
             // Its own temporary file, so two sets at once never write into one.
             val part = Files.createTempFile(custom.parent, "$id-", ".part")
             Files.write(part, bytes)
-            dropCovers(id, custom = true)
+            dropCovers(covers, id, custom = true)
             Files.move(part, custom, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
         }
         makeGrid(id)
@@ -732,7 +729,7 @@ class Browse(
         db.run { c -> row(c, id) }
         withContext(Dispatchers.IO) {
             Files.deleteIfExists(customCover(covers, id))
-            dropCovers(id, custom = true)
+            dropCovers(covers, id, custom = true)
         }
         makeGrid(id)
         return buildJsonObject { put("manga", detail(id)) }
@@ -786,6 +783,11 @@ private const val CUSTOM_COVER_MAX = 32L shl 20
 /** A manga's custom cover (#437), in covers/custom/ as Mihon keeps it: a cache clear and a new source cover leave it. */
 internal fun customCover(covers: Path, id: Long): Path = covers.resolve(CUSTOM).resolve(id.toString())
 
+/** Deletes the source's cover files in [covers]; [custom] picks the custom cover's grid and wider files instead. */
+internal fun dropCovers(covers: Path, id: Long, custom: Boolean = false) = Files.list(covers).use { s ->
+    s.filter { it.fileName.toString().let { n -> n.startsWith("$id-") && n.startsWith("$id-$CUSTOM") == custom } }.toList()
+}.forEach(Files::deleteIfExists)
+
 /**
  * What names a manga's cover files in [covers]: "custom<time>" while a custom cover is set, so each one set has new names,
  * else the first 16 hex of the source cover URL's sha1; null with neither.
@@ -829,6 +831,9 @@ private fun JsonObject.source(): String = (this["source"] as? JsonPrimitive)?.co
 
 private fun JsonObject.text(k: String): String = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content
     ?: throw ApiError(Kind.invalid, "The request needs the string $k.")
+
+/** A request no one waits for: a source that asks for a human check fails with [Kind.verification] and opens no window. */
+private fun JsonObject.background(): Boolean = (this["background"] as? JsonPrimitive)?.booleanOrNull == true
 
 private fun JsonObject.id(k: String): Long = (this[k] as? JsonPrimitive)?.longOrNull
     ?: throw ApiError(Kind.invalid, "The request needs $k, a number.")

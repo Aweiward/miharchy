@@ -184,3 +184,9 @@ test("update, history, and page menus map every row to Commands.js with valid ke
   assert.equal(C.dispatch({ view: "history" }, C.keyEvent(C.KEY.Space, " ", 0)), "history.resume");
   assert.equal(C.dispatch({ view: "updates" }, C.keyEvent(111, "o", 0)), "updates.read");
 });
+
+test("a row of Migrate's review with no match offers no copy", () => {
+  const ids = (kind) => Menus.items(kind, {}).map((r) => r.id);
+  assert.deepEqual(ids("migrateRow"), ["migrate.copy", "migrate.skip", "migrate.inspect"]);
+  assert.deepEqual(ids("migrateUnmatched"), ["migrate.skip", "migrate.inspect"]);
+});

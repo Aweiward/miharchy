@@ -27,6 +27,9 @@ var KEY = {
   P: 0x50
 }
 
+// Every step of Migrate with its own keys (MigrateView.step).
+var MIGRATE = ["from", "select", "targets", "search", "inspect", "options", "bulk", "match", "stop", "confirm", "busy", "done"].map(function(step) { return "migrate-" + step })
+
 // keys: printable characters match event.text; "Esc", "Enter", "Space",
 // "Tab", "Backtab" (Shift-Tab), "Backspace", "Home", "End" and the arrows
 // match the key code, so do "F10" and "Menu". "Ctrl+" before one of those
@@ -41,6 +44,48 @@ var KEY = {
 // Overlays.js) shows;
 // an array allows several.
 var commands = [
+  // Migrate's steps (MigrateView.step), before the keys of the whole window:
+  // 1 to 5, r, f and Esc mean something else here. Every step answers Esc, so
+  // it never falls through to quit, even while a migration runs.
+  { id: "migrate.back", title: "Back", keys: ["Esc", "Backspace"], view: MIGRATE, hidden: true },
+  { id: "migrate.leave", title: "Back", keys: [], view: MIGRATE, hidden: true },
+  { id: "migrate.open", title: "Go on", keys: ["Enter"], view: MIGRATE.filter(function(v) { return v !== "migrate-busy" && v !== "migrate-inspect" }), hidden: true },
+  { id: "migrate.up", title: "Up", keys: ["k", "Up"], view: ["migrate-from", "migrate-select", "migrate-targets", "migrate-search", "migrate-inspect", "migrate-bulk", "migrate-match", "migrate-done"], hidden: true },
+  { id: "migrate.down", title: "Down", keys: ["j", "Down"], view: ["migrate-from", "migrate-select", "migrate-targets", "migrate-search", "migrate-inspect", "migrate-bulk", "migrate-match", "migrate-done"], hidden: true },
+  { id: "migrate.left", title: "Left", keys: ["h", "Left"], view: ["migrate-targets", "migrate-search"], hidden: true },
+  { id: "migrate.right", title: "Right", keys: ["l", "Right"], view: ["migrate-targets", "migrate-search"], hidden: true },
+  { id: "migrate.tab", title: "Next column or filter", keys: ["Tab"], view: ["migrate-targets", "migrate-match"], hidden: true },
+  { id: "migrate.search", title: "Type in the field", keys: ["/"], view: ["migrate-from", "migrate-select", "migrate-targets", "migrate-search", "migrate-bulk"], hidden: true },
+  { id: "migrate.sort", title: "Sort by name or count", keys: ["s"], view: "migrate-from", hidden: true },
+  { id: "migrate.direction", title: "Turn the order around", keys: ["o"], view: "migrate-from", hidden: true },
+  { id: "migrate.copyId", title: "Copy the source ID", keys: ["c"], view: "migrate-from", hidden: true },
+  { id: "migrate.toggle", title: "Select, add or turn on", keys: ["Space", "v"], view: ["migrate-select", "migrate-targets", "migrate-bulk"], hidden: true },
+  { id: "migrate.range", title: "Select a range", keys: ["V"], view: "migrate-select", hidden: true },
+  { id: "migrate.all", title: "Select all", keys: ["a"], view: ["migrate-select", "migrate-targets"], hidden: true },
+  { id: "migrate.invert", title: "Invert the selection", keys: ["i"], view: "migrate-select", hidden: true },
+  { id: "migrate.inspect", title: "Inspect", keys: ["i"], view: ["migrate-search", "migrate-match"], hidden: true },
+  { id: "migrate.inspect", title: "Inspect", keys: ["o"], view: "migrate-select", hidden: true },
+  { id: "migrate.raise", title: "Search the source earlier", keys: ["K"], view: "migrate-targets", hidden: true },
+  { id: "migrate.lower", title: "Search the source later", keys: ["J"], view: "migrate-targets", hidden: true },
+  { id: "migrate.pinned", title: "The pinned sources", keys: ["p"], view: "migrate-targets", hidden: true },
+  { id: "migrate.enabled", title: "The enabled sources", keys: ["e"], view: "migrate-targets", hidden: true },
+  { id: "migrate.none", title: "No source", keys: ["n"], view: "migrate-targets", hidden: true },
+  { id: "migrate.onlyResults", title: "Only sources with results", keys: ["f"], view: "migrate-search", hidden: true },
+  { id: "migrate.browse", title: "Browse the source with filters", keys: ["b"], view: "migrate-search", hidden: true },
+  { id: "migrate.retry", title: "Search failed again", keys: ["r"], view: ["migrate-search", "migrate-match", "migrate-done"], hidden: true },
+  { id: "migrate.verify", title: "Verify and search again", keys: ["v"], view: ["migrate-search", "migrate-match"], hidden: true },
+  { id: "migrate.show", title: "Show the target", keys: ["o"], view: "migrate-options", hidden: true },
+  { id: "migrate.copy", title: "Copy", keys: ["c"], view: ["migrate-options", "migrate-match"], hidden: true },
+  { id: "migrate.option1", title: "Chapters on or off", keys: ["1"], view: "migrate-options", hidden: true },
+  { id: "migrate.option2", title: "Categories on or off", keys: ["2"], view: "migrate-options", hidden: true },
+  { id: "migrate.option3", title: "Custom cover on or off", keys: ["3"], view: "migrate-options", hidden: true },
+  { id: "migrate.option4", title: "Notes on or off", keys: ["4"], view: "migrate-options", hidden: true },
+  { id: "migrate.option5", title: "Delete downloads on or off", keys: ["5"], view: "migrate-options", hidden: true },
+  { id: "migrate.manual", title: "Search for the match by hand", keys: ["m"], view: "migrate-match", hidden: true },
+  { id: "migrate.now", title: "Migrate the row now", keys: ["M"], view: "migrate-match", hidden: true },
+  { id: "migrate.skip", title: "Skip or take back the row", keys: ["x"], view: "migrate-match", hidden: true },
+  { id: "migrate.copyAll", title: "Copy all", keys: ["C"], view: "migrate-match", hidden: true },
+  { id: "migrate.hidden", title: "Show or hide the hidden rows", keys: ["H"], view: "migrate-match", hidden: true },
   { id: "view.library", title: "Library", keys: ["1"] },
   { id: "view.updates", title: "Updates", keys: ["2"] },
   { id: "view.history", title: "History", keys: ["3"] },
@@ -78,10 +123,6 @@ var commands = [
   { id: "source.savedNo", title: "Keep it", keys: ["n", "Esc", "Backspace"], view: "source-saved-confirm", hidden: true },
   { id: "manga.refresh", title: "Refresh from the source", keys: ["r"], view: "manga", hidden: true },
   { id: "global.retry", title: "Search failed sources again", keys: ["r"], view: "global", hidden: true },
-  { id: "migrate.retry", title: "Search failed again", keys: ["r"], view: ["migrate-search", "migrate-match"], hidden: true },
-  // Every step answers Esc, so it never falls through to quit, even while
-  // a migration runs.
-  { id: "migrate.back", title: "Back", keys: ["Esc", "Backspace"], view: ["migrate-search", "migrate-from", "migrate-to", "migrate-match", "migrate-confirm", "migrate-busy", "migrate-done"], hidden: true },
   // The library check's merge prompt, as the duplicates prompt on a manga.
   { id: "check.mergeClose", title: "Cancel the merge", keys: ["Esc", "Backspace"], view: "check-merge", hidden: true },
   { id: "check.mergeUp", title: "Previous copy", keys: ["k", "Up"], view: "check-merge", hidden: true },
@@ -489,15 +530,6 @@ var commands = [
   // M, not m: m is the reader's reading mode, and a migration is a big step.
   { id: "manga.migrate", title: "Migrate to another source", keys: ["M"], view: "manga", hidden: true },
   { id: "migrate.batch", title: "Migrate a source", keys: ["M"], view: "sources", hidden: true },
-  { id: "migrate.up", title: "Up", keys: ["k", "Up"], view: ["migrate-search", "migrate-from", "migrate-to", "migrate-match", "migrate-done"], hidden: true },
-  { id: "migrate.down", title: "Down", keys: ["j", "Down"], view: ["migrate-search", "migrate-from", "migrate-to", "migrate-match", "migrate-done"], hidden: true },
-  { id: "migrate.left", title: "Previous result", keys: ["h", "Left"], view: ["migrate-search", "migrate-match"], hidden: true },
-  { id: "migrate.right", title: "Next result", keys: ["l", "Right"], view: ["migrate-search", "migrate-match"], hidden: true },
-  { id: "migrate.open", title: "Choose", keys: ["Enter"], view: ["migrate-search", "migrate-from", "migrate-to", "migrate-match", "migrate-confirm", "migrate-done"], hidden: true },
-  { id: "migrate.search", title: "Search another title", keys: ["/"], view: "migrate-search", hidden: true },
-  { id: "migrate.copy", title: "Copy", keys: ["c"], view: "migrate-confirm", hidden: true },
-  { id: "migrate.downloads", title: "Delete or keep the old downloads", keys: ["d"], view: "migrate-confirm", hidden: true },
-  { id: "migrate.tracks", title: "Take or leave the old tracks", keys: ["t"], view: "migrate-confirm", hidden: true },
   { id: "setup.activate", title: "Run step", keys: ["Enter", "Space"], view: "setup", hidden: true }
 ]
 

@@ -1,8 +1,8 @@
 import QtQuick
 import "Menus.js" as Menus
 
-// A labeled button: primary (filled), secondary, or danger (an outline with
-// an icon and a verb, never filled).
+// A labeled button: primary (filled), secondary, danger (an outline with
+// an icon and a verb, never filled), or warn (something waits for the user).
 Clickable {
   id: button
 
@@ -11,14 +11,15 @@ Clickable {
   property string icon: ""
   property bool showKey: false
   readonly property bool primary: variant === "primary"
-  readonly property color ink: primary ? theme.accentOn : variant === "danger" ? theme.urgent : theme.textPrimary
+  readonly property bool warn: variant === "warn"
+  readonly property color ink: primary ? theme.accentOn : variant === "danger" ? theme.urgent : warn ? theme.bookmark : theme.textPrimary
 
-  restFill: primary ? theme.accentFill : variant === "danger" ? "transparent" : theme.surface
+  restFill: primary ? theme.accentFill : variant === "danger" ? "transparent" : warn ? Qt.alpha(theme.bookmark, 0.14) : theme.surface
   hoverFill: primary ? theme.accentFillHover : theme.elevated
   pressFill: primary ? theme.accentFillPressed : theme.activeFill
   // A wash would put accentOn on a dark fill.
   selectedFill: primary ? theme.accentFill : theme.accentWash
-  restBorder: primary ? "transparent" : variant === "danger" ? theme.urgent : theme.borderSubtle
+  restBorder: primary ? "transparent" : variant === "danger" ? theme.urgent : warn ? Qt.alpha(theme.bookmark, 0.35) : theme.borderSubtle
   hoverBorder: primary ? "transparent" : variant === "danger" ? theme.urgent : theme.borderStrong
   // scope too: the owner passes it once keys.json is bound, as to HintBar.
   readonly property string keyName: showKey && scope !== null && visible ? Menus.keyOf(command) : ""

@@ -399,9 +399,10 @@ class Sync(
            ON CONFLICT (manga_id, remote_url) DO UPDATE SET user_read = max(user_read, excluded.user_read),
              user_bookmark = max(user_bookmark, excluded.user_bookmark), user_last_page_read = max(user_last_page_read, excluded.user_last_page_read)""",
         chapters.map { ch ->
+            // Through text, because toDouble() alone widens 10.1 to 10.100000381469727, which no refreshed chapter equals.
             // A backup's sourceOrder is Mihon's source_order, core's remote_order: the index in the source's list, newest 0.
             listOf(
-                id, ch.url, ch.name, ch.scanlator, ch.chapterNumber.toDouble(), ch.dateUpload, ch.sourceOrder, memo(ch.memo),
+                id, ch.url, ch.name, ch.scanlator, ch.chapterNumber.toString().toDouble(), ch.dateUpload, ch.sourceOrder, memo(ch.memo),
                 if (withState && ch.read) 1 else 0, if (withState && ch.bookmark) 1 else 0, if (withState) ch.lastPageRead else 0,
                 ch.dateFetch.takeIf { it > 0 } ?: now,
             )

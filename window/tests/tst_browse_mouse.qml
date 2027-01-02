@@ -65,6 +65,7 @@ Item {
       onKey: function(event) { event.accepted = win.handleKey(event) }
       onEditEnded: keyRoot.forceActiveFocus()
       onOpenManga: win.opened++
+      onCommand: function(id) { win.ran.push(id) }
     }
   }
 
@@ -914,6 +915,16 @@ Item {
       compare(browse.editing, "global")
       verify(browse.headField.activeFocus && browse.headField.width > 40)
       verify(left(control("global.search")) > right(named("Feed")))
+    }
+    function test_migrate_a_source_needs_no_key() {
+      to("sources")
+      const rows = Commands.commands.filter(function(c) { return c.id === "migrate.batch" })
+      const keys = rows.map(function(c) { return c.keys })
+      rows.forEach(function(c) { c.keys = [] })
+      win.ran = []
+      click(control("migrate.batch"), "Migrate a source")
+      rows.forEach(function(c, i) { c.keys = keys[i] })
+      compare(win.ran, ["migrate.batch"])
     }
     // One pane on the source: what belongs to the sources does not show, or a click would leave the source.
     function test_the_header_over_one_source() {

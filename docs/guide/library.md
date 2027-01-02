@@ -38,9 +38,24 @@ Press `g` to change how the tabs group the library: by category (the default, as
 
 Press `c` to open the categories. Press `h` on a category to hide it from the Library. A manga that sits only in hidden categories leaves the Library with them. Press `H` on the Library to show the hidden categories until the window closes. The hidden tabs read "(hidden)". The category list never leaves your desktop: a Mihon backup does not carry it.
 
-## Select and migrate in bulk
+## Migrate
 
-Press `v` to select a manga and `V` to select from the last selected manga to the cursor. `A` selects every manga in the tab. Press `M` (or click **Migrate** on the selection bar) to migrate the selected manga in one batch. Miharchy searches the same sources in the same order as the Library check does (see below), and you review the picks before you confirm.
+Migrate moves a manga to another source with its read chapters, bookmarks, categories, tracks, custom cover, notes and reading mode. Every step works by mouse and by the keys in the bar at the bottom.
+
+**One manga.** Press `M` on a manga.
+
+1. Choose the target sources. Miharchy searches them in the order you give them, and remembers the list. Add or remove one with `space`, and move one with `J` and `K` or by dragging it. When the old source is not installed, an installed one with the same name starts at the top. Press Enter to continue.
+2. Choose the new manga from the results. Press `i` to look at its chapters first, `b` to browse that source with its filters, `/` to search another title, and `f` to hide the sources without results.
+3. Choose what to take along with `1` to `5`. Miharchy remembers the choice. Tracks always go along, except a Komga or Kavita track, which belongs to the old copy. Press Enter to migrate, or `c` to copy, which keeps the old manga too.
+
+**Many manga.** Press `M` on Browse's Sources (or click **Migrate a source**) and open a source. Every manga of it starts selected; take out the exceptions with `space`. You can also select manga on the Library with `v` and `V` and press `M` there, or migrate from the Library check. Then:
+
+1. Choose the target sources and the options. The options can hide manga without a match or without newer chapters, search with fewer words, or take the source that is furthest ahead.
+2. Miharchy looks for each manga, one at a time, and lists what it found beside the old manga. Click a cover to inspect that manga. Press `m` to choose a match yourself, `x` to skip a manga (and `x` again to take it back), and `M` or `c` to migrate or copy one at once.
+   Some sources ask for a human check. Miharchy never opens the verification window by itself during this search. The row says so; click **Verify & retry** (or press `v`) to open it, and every manga that waits for that source is searched again after you pass.
+3. Press Enter to migrate every match, or `C` to copy them all. The summary lists what happened to each manga. Press `r` there to try the failed ones again.
+
+A manga that is already in your library on the target source merges: it keeps its own categories, notes, cover, reading mode and tracks, and gains what it lacks.
 
 ## Browse: two-pane layout, saved searches, Feed and Related
 
@@ -61,9 +76,9 @@ Press `!` on the Library, or open Settings → Library check, to list the proble
 2. Update failed: library updates ran, but the manga got no chapter fetch for 14 days. A manga that the update skips on purpose (the skip settings, or fetch once) never counts.
 3. No chapters.
 4. Extension update: the extension that serves the manga has an update. Press Enter on the row to update it.
-5. Duplicate: two library manga with the same title, or nearly the same, from any sources. Press Enter on the row to merge the pair. A prompt shows both copies with their source, chapters read, categories and tracks. Move with `j` and `k`, and press Enter on the copy that stays. The other copy migrates into it through the usual Migrate confirm (`d` downloads, `t` tracks). The kept copy keeps its own read chapters, categories, reading mode and tracks. It gains the other copy's read chapters, bookmarks and categories, its reading mode when it has none, and its tracks on trackers it does not track yet. A copy whose source is missing cannot stay.
+5. Duplicate: two library manga with the same title, or nearly the same, from any sources. Press Enter on the row to merge the pair. A prompt shows both copies with their source, chapters read, categories and tracks. Move with `j` and `k`, and press Enter on the copy that stays. The other copy migrates into it through Migrate's options. The kept copy keeps its own read chapters, categories, reading mode and tracks. It gains the other copy's read chapters, bookmarks and categories, its reading mode when it has none, and its tracks on trackers it does not track yet. A copy whose source is missing cannot stay.
 6. Stalled: an ongoing manga with no new chapter for 6 months.
 
 Press `space` to select a problem, or a whole group on its header. Press `x` to dismiss the selected problems, or the one under the cursor. Press `X` to see the dismissed problems, and `x` there to bring one back. A dismissed stalled problem comes back when a new chapter arrives.
 
-Press `M` to migrate the selected manga, or the group or row under the cursor, in one batch. For each manga, Miharchy searches a source with the same name as its own first, then your pinned sources in pin order. It searches one source at a time and takes the first close match. A stalled manga takes a match only when it has a higher chapter number; otherwise its row says "No source has more chapters." With nothing pinned and no same-named source, you pick one source for all of them. Then review the picks and confirm, as when you migrate a source from Browse (`M` on Sources), which searches in the same order.
+Press `M` to migrate the selected manga, or the group or row under the cursor (see Migrate above). A stalled manga takes a match only when it has a higher chapter number.

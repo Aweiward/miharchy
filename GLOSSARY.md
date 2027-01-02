@@ -53,8 +53,12 @@ A new chapter found for a manga in the library.
 _Avoid_: notification, release
 
 **Migrate**:
-To move a library manga to another source: the new manga joins the library with the old one's categories, read state and tracks, matched by chapter number, and the old one leaves it. A target already in the library keeps its own categories, reading mode and tracks, and gains the old one's. **Copy** does the same but keeps the old one.
+To move a library manga to another source: the new manga joins the library with the old one's categories, read state, tracks, custom cover and notes, matched by chapter number, and the old one leaves it. A target already in the library **merges**: it keeps its own state and gains what it lacks. **Copy** does the same but keeps the old one.
 _Avoid_: move, transfer, switch source
+
+**Target source**:
+A source that Migrate searches for the new manga. The user chooses them and their order, and Miharchy remembers both.
+_Avoid_: destination, new source
 
 **Tracker**:
 An outside list service, such as AniList or MyAnimeList, that keeps the user's reading status, chapters read and score per manga. The server holds the login.

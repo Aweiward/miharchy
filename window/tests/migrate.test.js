@@ -1,12 +1,10 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const Mi = require("./load")("Migrate.js");
-const G = require("./load")("GlobalSearch.js");
+const B = require("./load")("Browse.js");
 const M = require("./load")("Model.js");
 
-const config = {};
 const ok = (data) => M.coreReply(200, JSON.stringify(data));
-const boom = () => M.coreReply(500, JSON.stringify({ error: { kind: "source", message: "boom" } }));
 let nextId = 1;
 const ch = (chapterNumber, o) => Object.assign({ id: nextId++, chapterNumber, isRead: false, isBookmarked: false, isDownloaded: false }, o);
 const ids = (list) => list.map((c) => c.id);
@@ -21,6 +19,14 @@ test("decimal chapters match by number: 10.5 read reads 10.5 and below, not 11",
   const old = [ch(10), ch(10.5, { isRead: true }), ch(11)];
   const target = [ch(10), ch(10.5), ch(11)];
   assert.deepEqual(Mi.plan(old, target).read, ids(target.slice(0, 2)));
+});
+
+test("a decimal an older restore stored a little off is the same chapter as its exact number", () => {
+  const numbers = [10.1, 10.2, 1024.06, 2048.1];
+  const old = numbers.map((n) => ch(Math.fround(n), { isRead: true, isBookmarked: true }));
+  const target = [...numbers, 2048.2].map((n) => ch(n));
+  assert.deepEqual(Mi.plan(old, target), { read: ids(target.slice(0, 4)), bookmark: ids(target.slice(0, 4)) });
+  assert.deepEqual(Mi.plan([ch(Math.fround(10.2), { isRead: true })], [ch(10.1), ch(10.2), ch(10.3)]).read.length, 2);
 });
 
 test("a bookmark moves to the target chapter with the same number, and only there", () => {
@@ -59,10 +65,18 @@ test("a merge keeps the higher read state on both sides: the kept copy's own rea
   assert.deepEqual(Mi.plan(other, behind).read, ids(behind.slice(1, 3)), "a kept copy behind the other catches up to 3");
 });
 
+test("the preview counts what core's manga.migrate writes: the chapters of MigrateTest.kt", () => {
+  const old = [ch(1, { isRead: true }), ch(2, { isRead: true }), ch(2.5, { isRead: true }), ch(3, { isBookmarked: true }), ch(-1, { isRead: true, isBookmarked: true })];
+  const counts = (target) => { const p = Mi.plan(old, target); return [p.read.length, p.bookmark.length]; };
+  assert.deepEqual(counts([ch(1), ch(2), ch(3), ch(3), ch(4), ch(-1)]), [2, 2]);
+  const has = { isRead: true, isBookmarked: true };
+  assert.deepEqual(counts([ch(1), ch(2), ch(3, has), ch(3, has), ch(4, has), ch(-1)]), [2, 0], "a merge");
+});
+
 test("a target already in the library merges whatever the entry path; a new target does not", () => {
-  const manga = (inLibrary) => ({ id: 40, title: "E", inLibrary, meta: [{ key: "miharchy.readingMode", value: "pager" }], trackRecords: { nodes: [] } });
-  assert.deepEqual(Mi.mergeInto(manga(true)), { meta: manga(true).meta, trackRecords: { nodes: [] } });
-  assert.equal(Mi.mergeInto(manga(false)), null);
+  const kept = { id: 40, title: "E", inLibrary: true };
+  assert.equal(Mi.mergeInto(kept), kept);
+  assert.equal(Mi.mergeInto({ id: 40, title: "E", inLibrary: false }), null);
 });
 
 test("a merge's tracks: the other copy's fill only the trackers the kept copy lacks; plain Migrate takes every track", () => {
@@ -86,199 +100,239 @@ test("similarity is Mihon's normalized Levenshtein: 1 for equal titles, lower as
   assert.equal(Mi.similarity("abcd", "abxd"), 0.75);
 });
 
-test("the proposed match is the most similar result at 0.4 or above, or none; a lone result counts as a match", () => {
-  const items = [{ title: "Chainsaw Man (Color)" }, { title: "Chainsaw Man" }, { title: "Before Chainsaw Man" }];
-  assert.equal(Mi.propose("Chainsaw Man", items), 1);
-  assert.equal(Mi.propose("Chainsaw Man", [{ title: "zzzzzzzzzzzzzzzzzzzzzzzz" }, { title: "qqqqqqqqqqqqqqqqqqqq" }]), -1);
-  assert.equal(Mi.propose("Chainsaw Man", [{ title: "Something else entirely" }]), 0);
-  assert.equal(Mi.propose("Chainsaw Man", []), -1);
-  assert.equal(Mi.propose("abcde", [{ title: "zzzzzzzzzz" }, { title: "abxyz" }]), 1, "exactly 0.4 is a match");
+const defaults = Object.fromEntries(Mi.PREFS.map((p) => [p.key, p.default]));
+const prefs = (o) => Object.assign({}, defaults, o);
+const entry = (id, o) => Object.assign({ id, title: "Manga " + id, sourceId: "1", sourceName: "Asura Scans (EN)", missing: false, latest: 10 }, o);
+const src = (id, o) => Object.assign({ id, name: "Source " + id + " (EN)", lang: "en" }, o);
+const match = (o) => Object.assign({ id: 100, title: "Match", source: src("7"), inLibrary: false, count: 12, latest: 12, more: 0 }, o);
+const problem = (id, kind) => ({ source: src(id), reply: { state: "error", kind, message: "" } });
+
+test("every remembered flag is on at first; a toggle turns only its own around", () => {
+  assert.deepEqual(Mi.flags(defaults), { chapters: true, categories: true, cover: true, notes: true, deleteDownloads: true });
+  const off = Mi.toggled(defaults, "notes");
+  const next = prefs({ [off.key]: off.value });
+  assert.deepEqual(Mi.flags(next), { chapters: true, categories: true, cover: true, notes: false, deleteDownloads: true });
+  const on = Mi.toggled(next, "notes");
+  assert.deepEqual(Mi.flags(prefs({ [on.key]: on.value })), Mi.flags(defaults));
+  assert.deepEqual(Mi.toggled(defaults, "migrationDeepSearch"), { key: "migrationDeepSearch", value: "on" });
+  assert.equal(Mi.flagText(next), "Chapters, Categories, Custom cover · Delete downloads");
+  assert.equal(Mi.flagText(prefs({ migrationFlags: "[]" })), "No data");
 });
 
-const sources = [
-  { id: "1", name: "Asura Scans (EN)" },
-  { id: "2", name: "Mangago (EN)" },
-  { id: "3", name: "Weeb Central (EN)" },
-  { id: "4", name: "AsuraScans (EN)" }
-];
-
-test("targets leave out the old source and put a source named like it first", () => {
-  assert.deepEqual(Mi.targets(sources, "99", "Asura Scans").map((s) => s.id), ["1", "4", "2", "3"]);
-  assert.deepEqual(Mi.targets(sources, "1", "Asura Scans (EN)").map((s) => s.id), ["4", "2", "3"]);
-  assert.deepEqual(Mi.targets(sources, "99", "").map((s) => s.id), ["1", "2", "3", "4"]);
+test("the source list: a source that is gone comes first in every order, then by name or by count", () => {
+  const library = [entry(1), entry(2), entry(3, { sourceId: "2", sourceName: "Weeb Central (EN)" }), entry(4, { sourceId: "9", sourceName: "", missing: true })];
+  const order = (sort) => Mi.librarySources(library, "", sort).map((s) => s.id);
+  assert.deepEqual(order("name-asc"), ["9", "1", "2"]);
+  assert.deepEqual(order("name-desc"), ["9", "2", "1"]);
+  assert.deepEqual(order("count-asc"), ["9", "2", "1"]);
+  assert.deepEqual(order("count-desc"), ["9", "1", "2"]);
+  const [gone, asura] = Mi.librarySources(library, "", "name-asc");
+  assert.deepEqual([gone.name, gone.missing, gone.manga.length], ["Unknown source", true, 1]);
+  assert.deepEqual([asura.name, asura.lang, asura.missing, asura.manga.length], ["Asura Scans", "EN", false, 2]);
+  assert.deepEqual(Mi.librarySources(library, " WEEB ", "name-asc").map((s) => s.id), ["2"]);
+  const [local] = Mi.librarySources([entry(5, { sourceId: "0", sourceName: "Local source" })], "", "name-asc");
+  assert.deepEqual([local.name, local.lang], ["Local source", "OTHER"]);
 });
 
-test("pinned sources follow the same-named one, in pin order; the old source never shows", () => {
-  assert.deepEqual(Mi.targets(sources, "99", "Asura Scans", ["3", "2"]).map((s) => s.id), ["1", "4", "3", "2"]);
-  assert.deepEqual(Mi.targets(sources, "3", "Weeb Central", ["3", "2", "77"]).map((s) => s.id), ["2", "1", "4"], "the old source stays out though pinned; an unknown pin is ignored");
+test("a source's label gives its name and its language, the local source's too", () => {
+  const parts = (label) => { const p = Mi.nameParts(label); return [p.name, p.lang]; };
+  assert.deepEqual(parts("Asura Scans (EN)"), ["Asura Scans", "EN"]);
+  assert.deepEqual(parts("MangaDex (PT-BR)"), ["MangaDex", "PT-BR"]);
+  assert.deepEqual(parts("Local source (OTHER)"), ["Local source", "OTHER"]);
+  assert.deepEqual(parts("Komga (Library)"), ["Komga (Library)", ""]);
 });
 
-test("a batch searches each manga's same-named source, then its pinned ones; none of either falls back to one picked source", () => {
-  const manga = [
-    { id: 1, title: "Eleceed", sourceId: "1", sourceName: "Asura Scans" },
-    { id: 2, title: "Berserk", sourceId: "3", sourceName: "Weeb Central" }
-  ];
-  const each = Mi.withTargets(manga, sources, ["2", "3"]);
-  assert.deepEqual(each.map((m) => m.targets.map((s) => s.id)), [["4", "2", "3"], ["2"]]);
-  assert.equal(Mi.withTargets(manga.slice(1), sources, []), null, "nothing pinned, no same-named source");
-  const langs = [{ id: "en", name: "MangaDex (EN)", lang: "en" }, { id: "fr", name: "MangaDex (FR)", lang: "fr" }];
-  assert.equal(Mi.withTargets([{ id: 3, title: "Eleceed", sourceId: "en", sourceName: "MangaDex (EN)" }], langs, []), null, "an installed source's other languages are not the same source");
-  const one = Mi.withTarget(manga, sources[2]);
-  assert.deepEqual(one.map((m) => m.targets.map((s) => s.id)), [["3"], []], "the picked source, never a manga's own");
+test("a source that is gone takes the name the last sync or restore left for it", () => {
+  const library = [entry(1), entry(4, { sourceId: "9", sourceName: "", missing: true })];
+  const reply = ok({ metas: [{ key: M.SOURCE_NAMES_META, value: JSON.stringify({ 9: "OldScanHub", 1: "Wrong" }) }] });
+  assert.deepEqual(Mi.withNames(library, reply).map((m) => m.sourceName), ["Asura Scans (EN)", "OldScanHub"]);
 });
 
-const reply = (...titles) => ok({ hasNextPage: false, mangas: titles.map((title, i) => ({ id: 100 + i, title })) });
-const answer = (b, i, r) => {
-  const sent = Mi.reduceBatch(b, i, { type: "request", now: 0 });
-  return Mi.reduceBatch(sent, i, { type: "reply", attempt: sent.search.groups[i].attempt, reply: r, config });
-};
+const browse = { enabledLanguages: '["en"]', pinnedSources: '["3","2"]', disabledSources: '["4"]' };
+const installed = [src("0"), src("1"), src("2"), src("3"), src("4"), src("5", { lang: "fr" })];
 
-test("each manga searches its sources one at a time and stops at the first match", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", targets: [sources[1], sources[2], sources[3]] }, { id: 2, title: "Berserk", targets: [sources[2]] }]);
-  assert.deepEqual(Mi.due(b), [0]);
-  b = answer(b, 0, reply("zzzzzzzzzzzz", "qqqqqqqqqqqqq"));
-  assert.equal(Mi.chosen(b, 0), null);
-  assert.deepEqual(Mi.due(b), [0], "no match: the same row searches its next source");
-  assert.equal(G.payload(b.search.groups[0]).body.source, "3");
-  b = answer(b, 0, reply("Eleceed"));
-  assert.equal(Mi.chosen(b, 0).id, 100);
-  assert.deepEqual(Mi.due(b), [1], "a match stops that manga's search: source 4 is never searched");
-  assert.deepEqual(Mi.jobs(b).map((j) => [j.old.id, j.target.id, j.target.source]), [[1, 100, "Weeb Central (EN)"]]);
-  assert.match(Mi.matchStatus(b, 0, "/c"), /^Eleceed   1 of 1   Weeb Central \(EN\)$/);
+test("manga go to an enabled language's sources, not the local one nor the one all of them come from", () => {
+  assert.deepEqual(Mi.targetSources(installed, browse, [entry(1), entry(2)]).map((s) => s.id), ["2", "3", "4"]);
+  assert.deepEqual(Mi.targetSources(installed, browse, [entry(1), entry(2, { sourceId: "2" })]).map((s) => s.id), ["1", "2", "3", "4"], "a mixed selection may use each other's sources");
 });
 
-test("a failed search moves on to the next source; the last one's failure stays for r", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", targets: [sources[1], sources[2]] }]);
-  b = answer(b, 0, boom());
-  assert.equal(G.payload(b.search.groups[0]).body.source, "3");
-  b = answer(b, 0, boom());
-  assert.notEqual(b.search.groups[0].state, "ok");
-  assert.deepEqual(Mi.due(b), []);
+test("the targets start as the saved ones, else the pinned, else every enabled one", () => {
+  const can = Mi.targetSources(installed, browse, [entry(1)]);
+  assert.deepEqual(Mi.firstTargets('["4","2"]', can, browse), ["4", "2"]);
+  assert.deepEqual(Mi.firstTargets('["1","77"]', can, browse), ["3", "2"], "no saved one can take this manga");
+  assert.deepEqual(Mi.firstTargets("[]", can, Object.assign({}, browse, { pinnedSources: "[]" })), ["2", "3"]);
+  assert.deepEqual(Mi.preset("all", can, browse), ["2", "3", "4"]);
+  assert.deepEqual(Mi.preset("none", can, browse), []);
+  assert.equal(Mi.isPreset("pinned", ["2", "3"], can, browse), true);
+  assert.equal(Mi.isPreset("pinned", ["2"], can, browse), false);
 });
 
-test("a late reply to a timed-out search never answers the next source's search", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", targets: [sources[1], sources[2]] }]);
-  b = Mi.reduceBatch(Mi.reduceBatch(b, 0, { type: "request", now: 0 }), 0, { type: "timeout" });
-  b = Mi.reduceBatch(b, 0, { type: "request", now: 0 });
-  const after = Mi.reduceBatch(b, 0, { type: "reply", attempt: 1, reply: M.coreReply(0, ""), config });
-  assert.equal(after, b, "the first search's attempt is dropped");
-  assert.equal(after.search.groups[0].state, "loading");
+test("saving the targets keeps a saved source this run could not offer", () => {
+  const can = [src("2"), src("3")];
+  assert.deepEqual(JSON.parse(Mi.savedTargets(["3"], '["1","2","3"]', can)), ["3", "1"], "1 is this run's own source; 2 was taken out");
 });
 
-test("a stalled manga takes a match only when its newest chapter number is higher", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", stalled: true, highest: 300, targets: [sources[1], sources[2]] }, { id: 2, title: "X", targets: [sources[2]] }]);
-  b = answer(b, 0, reply("Eleceed"));
-  assert.equal(Mi.chosen(b, 0), null, "held until its chapters are read");
-  assert.deepEqual(Mi.checks(b), [0]);
-  assert.deepEqual(Mi.checkPayload(b, 0), { route: "manga.refresh", body: { id: 100 } });
-  b = Mi.reduceBatch(b, 0, { type: "check" });
-  assert.deepEqual(Mi.due(b), [], "one request at a time");
-  assert.deepEqual(Mi.checks(b), []);
-  const chapters = (...n) => ok({ manga: { id: 100 }, chapters: n.map((c) => ch(c)) });
-  b = Mi.reduceBatch(b, 0, { type: "checked", reply: chapters(1, 300, -1) });
-  assert.equal(Mi.chosen(b, 0), null);
-  assert.equal(G.payload(b.search.groups[0]).body.source, "3", "not more chapters: on to the next source");
-  b = answer(b, 0, reply("Eleceed"));
-  b = Mi.reduceBatch(Mi.reduceBatch(b, 0, { type: "check" }), 0, { type: "checked", reply: chapters(300, 301.5) });
-  assert.equal(Mi.chosen(b, 0).id, 100);
-  assert.equal(Mi.jobs(b)[0].target.source, "Weeb Central (EN)");
+test("a source that is gone suggests the installed one with its name first, which is not saved while it stays there", () => {
+  const gone = [entry(1, { sourceId: "9", sourceName: "Asura Scans (EN)", missing: true }), entry(2, { sourceId: "9", sourceName: "Asura Scans (EN)", missing: true })];
+  const can = [src("2"), src("3", { name: "AsuraScans (ES)" }), src("4", { name: "AsuraScans (EN)" })];
+  const s = Mi.suggestion(["2", "3"], can, gone);
+  assert.deepEqual(s, { id: "4", at: -1 }, "its own language before another");
+  assert.deepEqual(Mi.suggested(["2", "3"], s), ["4", "2", "3"]);
+  assert.deepEqual(Mi.unsuggested(["4", "2", "3"], s), ["2", "3"]);
+  // A saved one further down comes first for this run, and keeps its place in the saved list.
+  const saved = Mi.suggestion(["2", "3", "4"], can, gone);
+  assert.deepEqual(Mi.suggested(["2", "3", "4"], saved), ["4", "2", "3"]);
+  assert.deepEqual(Mi.unsuggested(["4", "2", "3"], saved), ["2", "3", "4"]);
+  assert.equal(Mi.suggestion(["4", "2"], can, gone), null, "it is first already");
+  assert.equal(Mi.suggestion(["2"], can, gone.map((m) => ({ ...m, missing: false }))), null);
+  assert.equal(Mi.suggestion(["2"], can, [gone[0], entry(3)]), null, "manga of several sources");
+  assert.equal(Mi.suggestion(["2"], can, gone.map((m) => ({ ...m, sourceName: "" }))), null, "a name nobody knows");
+  assert.deepEqual(Mi.suggested(["2"], null), ["2"]);
+  assert.deepEqual(Mi.unsuggested(["2"], null), ["2"]);
 });
 
-test("a stalled manga's highest chapter number comes from the server; one with no chapters has none", () => {
-  const data = { mangas: { nodes: [{ id: 1, highestNumberedChapter: { chapterNumber: 120.5 } }, { id: 2, highestNumberedChapter: null }] } };
-  assert.deepEqual(Mi.withHighest([{ id: 2 }, { id: 1 }], data).map((m) => m.highest), [-1, 120.5]);
+test("a target moves to its new place; one pushed past an end stays", () => {
+  assert.deepEqual(Mi.moved(["a", "b", "c"], 2, 0), ["c", "a", "b"]);
+  assert.deepEqual(Mi.moved(["a", "b", "c"], 0, -1), ["a", "b", "c"]);
+  assert.deepEqual(Mi.moved(["a", "b", "c"], 2, 3), ["a", "b", "c"]);
 });
 
-test("a stalled manga no source has more chapters for says so", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", stalled: true, highest: 300, targets: [sources[1]] }]);
-  b = answer(b, 0, reply("Eleceed"));
-  b = Mi.reduceBatch(Mi.reduceBatch(b, 0, { type: "check" }), 0, { type: "checked", reply: ok({ manga: { id: 100 }, chapters: [ch(300)] }) });
-  assert.equal(Mi.chosen(b, 0), null);
-  assert.equal(Mi.matchStatus(b, 0, "/c"), "No source has more chapters.");
-  assert.deepEqual(Mi.jobs(b), []);
+test("With results hides the sources with none, but not one that waits for a human check", () => {
+  const search = { query: "q", groups: [{ state: "ok", items: [1] }, { state: "ok", items: [] }, { state: "error", kind: "verification", items: [] }, { state: "error", kind: "source", items: [] }] };
+  assert.deepEqual(Mi.searchShown(search, true).groups, [search.groups[0], search.groups[2]]);
+  assert.equal(Mi.searchShown(search, false), search);
 });
 
-test("a failed chapter check on the last source waits for r, not a verdict", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", stalled: true, highest: 300, targets: [sources[1]] }]);
-  b = answer(b, 0, reply("Eleceed"));
-  b = Mi.reduceBatch(Mi.reduceBatch(b, 0, { type: "check" }), 0, { type: "checked", reply: boom() });
-  assert.equal(Mi.matchStatus(b, 0, "/c"), "chapter check failed. Press r to retry.   Mangago (EN)");
-  assert.deepEqual(Mi.checks(b), []);
-  assert.deepEqual(Mi.checks(Mi.retry(b)), [0]);
+test("the chapter count against the old manga's", () => {
+  assert.deepEqual([Mi.delta(10, 12), Mi.delta(10, 7), Mi.delta(10, 10)].map((d) => d.text), ["+2 ch", "3 fewer", "Same chapter count"]);
+  assert.equal(Mi.latestText(10.5), "Latest Ch. 10.5");
+  assert.equal(Mi.latestText(-1), "");
 });
 
-test("a chapter check times out as a search does: on to the next source, or on the last one wait for r", () => {
-  let b = Mi.batch([{ id: 1, title: "Eleceed", stalled: true, highest: 300, targets: [sources[1], sources[2]] }]);
-  b = answer(b, 0, reply("Eleceed"));
-  b = Mi.reduceBatch(b, 0, { type: "check", now: 1000 });
-  assert.deepEqual(Mi.expired(b, 1000 + G.TIMEOUT - 1), []);
-  assert.deepEqual(Mi.expired(b, 1000 + G.TIMEOUT), [0]);
-  b = Mi.reduceBatch(b, 0, { type: "timeout" });
-  assert.equal(G.payload(b.search.groups[0]).body.source, "3", "on to the next source");
-  assert.deepEqual(Mi.due(b), [0]);
-  b = answer(b, 0, reply("Eleceed"));
-  b = Mi.reduceBatch(Mi.reduceBatch(b, 0, { type: "check", now: 0 }), 0, { type: "timeout" });
-  assert.match(Mi.matchStatus(b, 0, "/c"), /^chapter check failed\. Press r to retry\./);
-  assert.equal(Mi.reduceBatch(b, 0, { type: "checked", reply: ok({ chapters: [ch(400)] }) }), b, "a late reply drops");
-  assert.deepEqual(Mi.checks(Mi.retry(b)), [0]);
+const review = () => Mi.rows([entry(1), entry(2), entry(3)], [src("1"), src("7"), src("8")]);
+const end = (list, id, o) => Mi.change(list, id, Mi.found(Mi.rowOf(list, id), Mi.outcome(o.match, o.problems || [])));
+
+test("a row waits for its search on every target but its own source, one manga at a time", () => {
+  let list = review();
+  assert.deepEqual(list[0].sources.map((s) => s.id), ["7", "8"]);
+  assert.equal(Mi.nextRow(list).id, 1);
+  list = end(list, 1, { match: match() });
+  assert.equal(list[0].state, "matched");
+  assert.equal(Mi.nextRow(list).id, 2);
+  list = end(end(list, 2, { problems: [problem("7", "verification")] }), 3, {});
+  assert.deepEqual(list.map((r) => r.state), ["matched", "blocked", "none"]);
+  assert.equal(Mi.nextRow(list), null);
+  assert.equal(Mi.countText(list), "1 matched · 1 needs check · 1 unmatched");
 });
 
-test("a manga with no source to search says so and migrates nothing", () => {
-  const b = Mi.batch([{ id: 1, title: "Eleceed", targets: [] }]);
-  assert.deepEqual(Mi.due(b), []);
-  assert.equal(Mi.matchStatus(b, 0, "/c"), "No source to search");
-  assert.deepEqual(Mi.jobs(b), []);
+test("a skipped row stays in place, is not searched or migrated, and comes back as it was", () => {
+  let list = end(review(), 1, { match: match() });
+  list = Mi.skip(list, 1);
+  assert.deepEqual(list.map((r) => r.id), [1, 2, 3]);
+  assert.deepEqual(Mi.ready(list), []);
+  list = Mi.skip(list, 1);
+  assert.deepEqual(Mi.ready(list).map((r) => r.id), [1]);
+  list = Mi.skip(Mi.change(list, 2, { state: "searching" }), 2);
+  assert.equal(Mi.nextRow(list).id, 3, "a skipped search is over");
+  assert.equal(Mi.nextRow(Mi.skip(list, 2)).id, 2, "taken back, it starts again");
 });
 
-test("library sources group the library by source, name missing ones from the sync meta, and count their manga", () => {
-  const data = {
-    mangas: { nodes: [
-      { id: 1, title: "B", sourceId: "10", source: { displayName: "Weeb Central (EN)" } },
-      { id: 2, title: "A", sourceId: "20", source: null },
-      { id: 3, title: "C", sourceId: "10", source: { displayName: "Weeb Central (EN)" } },
-      { id: 4, title: "D", sourceId: "30", source: null }
-    ] },
-    metas: { nodes: [{ value: JSON.stringify({ 20: "Asura Scans" }) }] }
-  };
-  const list = Mi.librarySources(data);
-  assert.deepEqual(list.map((s) => [s.id, s.name, s.missing, s.manga.map((m) => m.id)]), [
-    ["20", "Asura Scans (not installed)", true, [2]],
-    ["30", "Unknown source 30", true, [4]],
-    ["10", "Weeb Central (EN)", false, [1, 3]]
-  ]);
-  assert.equal(list[0].sourceName, "Asura Scans");
+test("a retry searches only the sources that had a problem, and keeps the others' problems", () => {
+  let list = end(review(), 2, { problems: [problem("7", "verification"), problem("8", "source")] });
+  const all = Mi.rowOf(Mi.again(list), 2);
+  assert.deepEqual([all.state, all.retry.map((s) => s.id), all.problems], ["waiting", ["7", "8"], []]);
+  const one = Mi.again(list, "7");
+  assert.deepEqual(Mi.rowOf(one, 2).retry.map((s) => s.id), ["7"]);
+  const still = Mi.rowOf(end(one, 2, {}), 2);
+  assert.deepEqual([still.state, still.problems.map((p) => p.source.id)], ["failed", ["8"]], "nothing on 7 leaves 8's failure");
+  assert.equal(Mi.again(list, "99")[1], list[1]);
 });
 
-test("a batch searches the target source once per manga, one at a time like Mihon, and proposes each match", () => {
-  const target = { id: "8", name: "MangaPill (EN)", supportsLatest: true };
-  let b = Mi.batch([{ id: 1, title: "Chainsaw Man", targets: [target] }, { id: 2, title: "Berserk", targets: [target] }]);
-  assert.deepEqual(b.search.groups.map((g) => G.payload(g)), [
-    { route: "source.search", body: { source: "8", page: 1, query: "Chainsaw Man" } },
-    { route: "source.search", body: { source: "8", page: 1, query: "Berserk" } }
-  ]);
-  assert.deepEqual(Mi.due(b), [0]);
-  b = Mi.reduceBatch(b, 0, { type: "request", now: 0 });
-  assert.deepEqual(Mi.due(b), [], "one search at a time against one source");
-  const reply = ok({ hasNextPage: false, mangas: [{ id: 11, title: "Chainsaw Man (Color)" }, { id: 12, title: "Chainsaw Man" }] });
-  b = Mi.reduceBatch(b, 0, { type: "reply", attempt: 1, reply, config });
-  assert.equal(b.picks[0], 1);
-  assert.equal(Mi.chosen(b, 0).id, 12);
-  assert.deepEqual(Mi.due(b), [1]);
+test("one search in the open unlocks its source for every row it blocked; a check not passed unlocks none", () => {
+  const blocked = [problem("7", "verification")];
+  const list = end(end(end(review(), 1, { problems: blocked }), 2, { problems: blocked.concat(problem("8", "source")) }), 3, { problems: [problem("8", "verification")] });
+  const source = src("7");
+  const passed = Mi.verified(list, 1, source, { match: match() });
+  assert.deepEqual(passed.map((r) => r.state), ["matched", "waiting", "blocked"]);
+  assert.deepEqual(passed[1].retry.map((s) => s.id), ["7"], "only the unlocked source is searched again");
+  assert.deepEqual(Mi.verified(list, 1, source, {}).map((r) => r.state), ["none", "waiting", "blocked"], "the source answers, without the manga");
+  const not = Mi.verified(list, 1, source, { problem: blocked[0] });
+  assert.deepEqual(not.map((r) => r.state), ["blocked", "blocked", "blocked"]);
+  assert.equal(not[0].problems.length, 1);
 });
 
-test("in a batch, h/l pick another result or skip, and only picked rows migrate", () => {
-  const target = { id: "8", name: "S", supportsLatest: true };
-  let b = Mi.batch([{ id: 1, title: "X", targets: [target] }, { id: 2, title: "Y", targets: [target] }]);
-  b = Mi.reduceBatch(Mi.reduceBatch(b, 0, { type: "request", now: 0 }), 0, { type: "reply", attempt: 1, reply: ok({ hasNextPage: false, mangas: [{ id: 11, title: "X" }, { id: 12, title: "X2" }] }), config });
-  b = Mi.pick(b, 0, 1);
-  assert.equal(Mi.chosen(b, 0).id, 12);
-  assert.equal(Mi.reduceBatch(b, 0, { type: "reply", attempt: 1, reply: ok({ hasNextPage: false, mangas: [] }), config }), b, "a dropped reply keeps the pick");
-  assert.equal(Mi.matchStatus(b, 0, "/c"), "X2   2 of 2   S");
-  b = Mi.pick(b, 0, 1);
-  assert.equal(Mi.chosen(b, 0), null, "past the last result is skip");
-  assert.equal(Mi.matchStatus(b, 0, "/c"), "skip   2 results   S");
-  assert.equal(Mi.matchStatus(b, 1, "/c"), "waiting   S");
-  b = Mi.pick(b, 0, -1);
-  assert.equal(Mi.chosen(b, 0).id, 12);
-  assert.deepEqual(Mi.jobs(b).map((j) => [j.old.id, j.target.id]), [[1, 12]], "the row still searching has nothing to migrate");
+test("the hide switches drop rows with no match or no newer chapter, never the user's own match", () => {
+  let list = end(end(review(), 1, { match: match({ latest: 10 }) }), 2, {});
+  const both = prefs({ migrationHideUnmatched: "on", migrationHideWithoutUpdates: "on" });
+  assert.deepEqual(Mi.listed(list, defaults).length, 3);
+  assert.deepEqual(Mi.listed(list, both).map((r) => r.id), [3]);
+  list = Mi.change(list, 1, { manual: true });
+  assert.deepEqual(Mi.listed(list, both).map((r) => r.id), [1, 3]);
+});
+
+test("the tabs: matched rows, and the ones that need the user", () => {
+  const list = Mi.skip(end(end(end(review(), 1, { match: match() }), 2, {}), 3, { problems: [problem("7", "source")] }), 3);
+  const ids = (f) => Mi.filtered(list, f).map((r) => r.id);
+  assert.deepEqual([ids("all"), ids("matched"), ids("attention")], [[1, 2, 3], [1], [2]]);
+});
+
+test("a migration's reply becomes the row's outcome; a failed one says the old manga stays", () => {
+  const data = (o) => ok(Object.assign({ merged: false, readCount: 2, bookmarkCount: 1, chapterCount: 12, deletedDownloadCount: 3, warning: null }, o));
+  const moved = Mi.migrated(data(), true, "");
+  assert.deepEqual([moved.state, moved.detail, moved.deleted], ["migrated", "2 of 12 chapters marked read · 1 bookmark · 3 old downloads deleted", 3]);
+  assert.equal(Mi.migrated(data(), false, "").state, "copied");
+  assert.equal(Mi.migrated(data({ merged: true }), true, "").state, "merged");
+  assert.equal(Mi.migrated(data({ warning: "One download stays." }), true, "").warning, true);
+  const failed = Mi.migrated(M.coreReply(500, JSON.stringify({ error: { kind: "internal", message: "x" } })), true, "It broke.");
+  assert.deepEqual([failed.state, failed.detail], ["failed", "It broke. The old manga stays in the library."]);
+});
+
+test("the outcome counts every row once, and names what to do about it", () => {
+  const list = Mi.rows([1, 2, 3, 4, 5, 6].map((id) => entry(id)), [src("7")]);
+  const done = (list, id, state) => Mi.change(list, id, { state: "matched", match: match(), result: { state, warning: false, detail: "", deleted: 0 } });
+  let out = done(done(done(list, 1, "migrated"), 2, "merged"), 3, "failed");
+  out = Mi.skip(end(end(out, 4, { problems: [problem("7", "verification")] }), 5, {}), 6);
+  assert.deepEqual(Mi.tally(out), { migrated: 1, merged: 1, copied: 0, skipped: 2, failed: 2 });
+  assert.deepEqual(out.map((r) => Mi.summary(r).action), ["open", "open", "retry", "verify", "manual", "manual"]);
+  assert.equal(Mi.summary(out[3]).detail, "Source 7 needs a human check. The old manga stays in the library.");
+  const again = Mi.reopened(out);
+  assert.deepEqual(again.map((r) => r.state), ["matched", "matched", "matched", "waiting", "none", "waiting"]);
+  assert.deepEqual(Mi.ready(again).map((r) => r.id), [3], "what migrated does not migrate twice");
+});
+
+test("back to verify one source: the rows it blocked wait for the check, and every other failure starts again", () => {
+  let list = Mi.rows([1, 2, 3, 4].map((id) => entry(id)), [src("7"), src("8")]);
+  list = end(end(end(list, 1, { problems: [problem("7", "verification")] }), 2, { problems: [problem("7", "verification"), problem("8", "source")] }), 3, { problems: [problem("8", "verification")] });
+  list = end(list, 4, { problems: [problem("7", "source")] });
+  const back = Mi.reopened(list, "7");
+  assert.deepEqual(back.map((r) => r.state), ["blocked", "blocked", "waiting", "waiting"]);
+  assert.deepEqual(Mi.verified(back, 1, src("7"), { match: match() }).map((r) => r.state), ["matched", "waiting", "waiting", "waiting"]);
+});
+
+const job = (o) => Object.assign({
+  old: { hasCustomCover: true, categories: { nodes: [{ id: 2 }] }, meta: [{ key: B.NOTES_META, value: "Ask  Ana" }], chapters: { nodes: [ch(1, { isDownloaded: true })] }, trackRecords: { nodes: [{ id: 1, tracker: { name: "AniList" } }, { id: 2, tracker: { name: "Kitsu" } }] } },
+  target: { inLibrary: false, meta: [], trackRecords: { nodes: [] } },
+  chapters: [ch(1), ch(2)], plan: { read: [1], bookmark: [] }
+}, o);
+
+test("the options list only what the old manga has, each on its own key", () => {
+  const rows = Mi.dataRows(job(), [{ id: 1, name: "Action" }, { id: 2, name: "Reading" }], "Asura Scans (EN)");
+  assert.deepEqual(rows.map((r) => [r.n, r.key]), [[1, "chapters"], [2, "categories"], [3, "cover"], [4, "notes"], [5, "deleteDownloads"]]);
+  assert.equal(rows[0].detail, "Marks 1 of 2 target chapters read and 0 bookmarked; keeps fetch dates");
+  assert.equal(rows[1].detail, "Reading");
+  assert.match(rows[3].detail, /Ask Ana/);
+  assert.equal(rows[4].detail, "Removes 1 downloaded chapter from Asura Scans after migration");
+  const bare = job();
+  Object.assign(bare.old, { hasCustomCover: false, meta: [], chapters: { nodes: [ch(1)] } });
+  assert.deepEqual(Mi.dataRows(bare, []).map((r) => [r.n, r.key]), [[1, "chapters"], [2, "categories"]]);
+});
+
+test("the dialog names the tracks that carry over; a merge only those the target lacks", () => {
+  assert.match(Mi.carriesText(job()), /^Tracks \(AniList, Kitsu\), reading mode/);
+  const merge = job({ target: { inLibrary: true, hasCustomCover: true, meta: [{ key: B.NOTES_META, value: "Mine" }], trackRecords: { nodes: [{ id: 9, tracker: { name: "AniList" } }] } } });
+  assert.match(Mi.carriesText(merge), /with the tracks on Kitsu\.$/);
+  const rows = Mi.dataRows(merge, [{ id: 2, name: "Reading" }]);
+  assert.equal(rows[1].detail, "Keeps the target's categories and adds Reading");
+  assert.match(rows[2].detail, /keeps its own custom cover/);
+  assert.match(rows[3].detail, /keeps its own notes/);
 });

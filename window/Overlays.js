@@ -46,9 +46,10 @@ var ROWS = [
     scope: function() { return "downloads" } },
   { open: function(s) { return s.reader.open },
     scope: function(s) { return s.reader.chaptersOpen ? "reader-chapters" : s.reader.panelOpen ? "reader-settings" : "reader" } },
+  // Migrate's "Browse with filters" is a whole Browse source screen.
   { open: function(s) { return s.migrateView.open },
-    scope: function(s) { return "migrate-" + s.migrateView.step },
-    hint: own(function(s) { return s.migrateView.hint }) },
+    scope: function(s) { return s.migrateView.browser ? s.migrateView.browser.scope : "migrate-" + s.migrateView.step },
+    hint: own(function(s) { return s.migrateView.browser ? s.migrateView.browser.hint : s.migrateView.hint }) },
   { open: function(s) { return s.trackPanel.open },
     scope: function(s) { return s.trackPanel.picking ? "manga-track-pick" : "manga-track" },
     hint: own(function(s) { return s.trackPanel.hint }) },
@@ -103,7 +104,8 @@ var EDITORS = [
   { on: function(s) { return s.settingsView.loginEditing }, name: "login", hint: SAVE },
   { on: function(s) { return s.trackPanel.editing }, name: "track", hint: SAVE },
   { on: function(s) { return s.mangaDetail.editing || !!s.pane && s.pane.editing }, name: "manga", hint: SAVE },
-  { on: function(s) { return s.migrateView.editing }, name: "migrate", hint: SAVE },
+  { on: function(s) { return s.migrateView.editing }, name: "migrate", hint: KEEP },
+  { on: function(s) { return !!s.migrateView.browser && s.migrateView.browser.editing }, name: function(s) { return s.migrateView.browser.editing }, hint: SAVE },
   { on: function(s) { return s.extensionsView.editing }, name: "extensions", hint: SAVE },
   { on: function(s) { return s.setupView.editing }, name: "setup", hint: SAVE },
   { on: function(s) { return s.categoriesView.editing }, name: "categories", hint: SAVE },
@@ -130,10 +132,12 @@ var ARMED = {
   "library-remove": always,
   // MangaDetail's two, on the page and in the pane: a, the library remove, and x, the downloads delete.
   "manga-remove": always,
-  // Enter both opens and confirms these three.
+  // Enter both opens and confirms these.
   "check-merge": always,
   "restore-confirm": always,
+  "migrate-options": always,
   "migrate-confirm": always,
+  "migrate-stop": always,
   library: function(s) { return s.libraryView.armed !== "" },
   updates: function(s) { return s.updatesView.armed },
   history: function(s) { return s.historyView.armed !== "" },

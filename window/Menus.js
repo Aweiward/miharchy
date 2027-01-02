@@ -37,6 +37,12 @@ var MANGA = ["manga.migrate", "manga.related", "manga.searchTitle", "manga.inter
 var DOWNLOAD = ["downloads.startNow", SEP, "downloads.top", "downloads.bottom", "downloads.mangaTop", "downloads.mangaBottom", SEP, "downloads.retry", "downloads.dequeue", "downloads.dequeueManga"]
 var DOWNLOAD_SORT = ["downloads.sortNumber", "downloads.sortDate"]
 
+// A right click on a source of Migrate, the "…" of a matched row, and a right
+// click on a row with no match, which has nothing to copy.
+var MIGRATE_SOURCE = ["migrate.open", "migrate.copyId"]
+var MIGRATE_ROW = ["migrate.copy", "migrate.skip", "migrate.inspect"]
+var MIGRATE_UNMATCHED = ["migrate.skip", "migrate.inspect"]
+
 // The "…" of the reader's top bar: what has no button there.
 var READER = ["reader.autoScroll", "reader.shiftPairs", "reader.original", SEP, "reader.openWeb", "reader.copyLink"]
 
@@ -44,7 +50,7 @@ var READER = ["reader.autoScroll", "reader.shiftPairs", "reader.original", SEP, 
 // first one put there (a confirm, what Keep brings back, the chips under a
 // closed field): takes() drops that, and a quick repeat of a one-shot action.
 // Chips, toggles and arrows take every click.
-var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "migrate.copy": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true, "check.dismiss": true, "check.mergeKeep": true, "restore.confirm": true, "sync.apply": true, "setup.confirm": true, "trackAsk.yes": true, "trackAsk.no": true, "readingCard.save": true, "readingCard.copy": true, "reader.close": true, "reader.retry": true, "reader.catchUpContinue": true, "reader.catchUpNext": true, "reader.commit": true, "reader.cancel": true, "reader.chaptersChoose": true, "reader.settingsClose": true, "reader.chaptersClose": true }
+var ONCE = { "library.remove": true, "library.removeWithDownloads": true, "library.deleteDownloads": true, "library.clearSearch": true, "manga.library": true, "manga.removeWithDownloads": true, "manga.deleteDownload": true, "extensions.remove": true, "extension.uninstall": true, "feed.remove": true, "feed.removeYes": true, "source.savedDelete": true, "source.savedYes": true, "track.unbind": true, "source.retry": true, "global.retry": true, "migrate.retry": true, "migrate.copy": true, "migrate.copyAll": true, "migrate.now": true, "migrate.verify": true, "history.clearSearch": true, "updates.clearSelection": true, "updates.deleteDownload": true, "history.remove": true, "history.clear": true, "categories.remove": true, "downloads.dequeue": true, "downloads.dequeueManga": true, "downloads.retry": true, "downloads.clear": true, "check.dismiss": true, "check.mergeKeep": true, "restore.confirm": true, "sync.apply": true, "setup.confirm": true, "trackAsk.yes": true, "trackAsk.no": true, "readingCard.save": true, "readingCard.copy": true, "reader.close": true, "reader.retry": true, "reader.catchUpContinue": true, "reader.catchUpNext": true, "reader.commit": true, "reader.cancel": true, "reader.chaptersChoose": true, "reader.settingsClose": true, "reader.chaptersClose": true }
 // The row moves away under the pointer, so the next press is on another row's.
 var MOVES = { "categories.moveUp": true, "categories.moveDown": true, "downloads.moveUp": true, "downloads.moveDown": true }
 // Row controls that also take a click right after the rows changed.
@@ -81,7 +87,7 @@ function takes(p, id, row, once) {
   return true
 }
 
-var TABLES = { download: DOWNLOAD, downloadSort: DOWNLOAD_SORT, cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, reader: READER, library: LIBRARY, selection: SELECTION, manga: MANGA }
+var TABLES = { download: DOWNLOAD, downloadSort: DOWNLOAD_SORT, cover: COVER, chapter: CHAPTER, update: UPDATE, history: HISTORY, page: PAGE, reader: READER, library: LIBRARY, selection: SELECTION, manga: MANGA, migrateSource: MIGRATE_SOURCE, migrateRow: MIGRATE_ROW, migrateUnmatched: MIGRATE_UNMATCHED }
 
 var LABELS = {
   "library.continue": "Resume",
@@ -144,7 +150,12 @@ var LABELS = {
   "downloads.sortDate": "Sort by upload date",
   "history.resume": "Resume",
   "history.open": "Open full page",
-  "history.remove": "Remove from history"
+  "history.remove": "Remove from history",
+  "migrate.open": "Open",
+  "migrate.copyId": "Copy source ID",
+  "migrate.copy": "Copy now",
+  "migrate.skip": "Skip",
+  "migrate.inspect": "Inspect"
 }
 
 // The command's first key as the hint lines write it ("Space", "R").
@@ -262,7 +273,12 @@ var ICONS = {
   "downloads.sortDate": "sort",
   "history.resume": "play",
   "history.open": "external",
-  "history.remove": "trash"
+  "history.remove": "trash",
+  "migrate.open": "chevronRight",
+  "migrate.copyId": "copy",
+  "migrate.copy": "copy",
+  "migrate.skip": "close",
+  "migrate.inspect": "eye"
 }
 
 var DANGER = {
@@ -355,6 +371,9 @@ if (typeof module !== "undefined") {
     LIBRARY: LIBRARY,
     SELECTION: SELECTION,
     MANGA: MANGA,
+    MIGRATE_SOURCE: MIGRATE_SOURCE,
+    MIGRATE_ROW: MIGRATE_ROW,
+    MIGRATE_UNMATCHED: MIGRATE_UNMATCHED,
     LABELS: LABELS,
     keyOf: keyOf,
     items: items,

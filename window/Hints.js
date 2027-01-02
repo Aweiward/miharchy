@@ -4,7 +4,7 @@
 // part sends stays in Commands.hintParts.
 
 // Words that name keys: the named ones, and the four movement letters as one.
-var NAMED = { enter: true, esc: true, space: true, tab: true, hjkl: true }
+var NAMED = { enter: true, esc: true, space: true, tab: true, hjkl: true, "1-5": true }
 
 // "j k move" -> { keys: "j k", label: "move" }. A note ("3 selected") has
 // no keys, and neither does the search syntax "a || b".

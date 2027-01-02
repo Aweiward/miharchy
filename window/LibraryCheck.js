@@ -246,8 +246,8 @@ function targets(list, selected, cursor) {
   return row.type === "group" ? groupRows(list, cursor) : [row]
 }
 
-// targets() -> the manga M migrates, each once, as Migrate.withTargets
-// takes them; stalled when any of its problems in list is.
+// targets() -> the manga M migrates, each once, for MigrateView.startList;
+// stalled when any of its problems in list is.
 function migrateList(targets, list) {
   var out = []
   targets.forEach(function(p) {
@@ -320,7 +320,7 @@ function mergeMove(copies, cursor, delta) {
 
 // keep: the index of the copy that stays. The other migrates into it:
 // MigrateView.startWith(old, kept). The kept copy is in the library, so the
-// migrate merges (Migrate.mergeInto): its own state wins.
+// migration merges (Migrate.mergeInto): its own state wins.
 function mergeJob(copies, keep) {
   var kept = copies[keep]
   var old = copies[1 - keep]

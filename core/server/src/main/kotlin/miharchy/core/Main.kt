@@ -18,7 +18,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
@@ -103,9 +105,13 @@ fun main() {
     )
     val trackers = Trackers(db, clients, sources)
     // Komga and Kavita bind a manga added to the library (Mihon's bindEnhancedTrackers); the reply never waits for them.
-    val library = Library(db, extensions, data.resolve("covers"), trackers::tenPoint) { ids -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) } }
+    val added = { ids: List<Long> -> CoroutineScope(Dispatchers.IO).launch { trackers.bindEnhanced(ids) }; Unit }
+    val library = Library(db, extensions, data.resolve("covers"), trackers::tenPoint, added)
     val downloads = Downloads(db, browse, extensions, folder)
     browse.autoDownload = downloads::auto
+    val migrate = Migrate(db, data.resolve("covers"), added, trackers.enhanced) { ids ->
+        downloads.routes.getValue("download.delete")(buildJsonObject { put("ids", JsonArray(ids.map(::JsonPrimitive))) })
+    }
     val updates = Updates(db, { id, details -> browse.refresh(id, details, background = true) }, local = local, sourceName = { id ->
         extensions.sources().firstOrNull { it["id"]!!.jsonPrimitive.content == id.toString() }?.get("displayName")?.jsonPrimitive?.content
     }, refreshTracks = { id ->
@@ -118,7 +124,7 @@ fun main() {
     }, trackerLogins = { clients.associate { it.id.toInt() to (it.name to it.isLoggedIn) } })
     val settings = Settings(db, data.resolve("covers"), folder, localDefault, downloads::moveTo, pages)
     Backups(db, sync, data.resolve("backups"))
-    val slices = listOf(extensions.routes, browse.routes, library.routes, downloads.routes, updates.routes, trackers.routes, sync.routes, settings.routes)
+    val slices = listOf(extensions.routes, browse.routes, library.routes, migrate.routes, downloads.routes, updates.routes, trackers.routes, sync.routes, settings.routes)
     val others = slices.reduce { a, b -> a + b }
     // The move calls the other slices' routes, so its parts pass their checks.
     val move = Move(db, downloads, data, data.resolve("sync")) { route, body -> others.getValue(route)(body) }

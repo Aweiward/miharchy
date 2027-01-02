@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.source.model.SMangaUpdate
 import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -31,6 +32,8 @@ object FixtureSite {
     @Volatile var pageGen = ""
     @Volatile var expired: Set<String> = emptySet()
     @Volatile var pageCount = 2
+    // Whether the last search and update could open a window.
+    @Volatile var interactive: Boolean? = null
 }
 
 /** A source whose client adds a header the fixture site requires, as an extension's interceptor would. */
@@ -46,8 +49,12 @@ class FixtureHttp : HttpSource() {
     override suspend fun getPopularManga(page: Int) = MangasPage(listOf(manga(1), manga(2)), page < 2)
     // A source that opens a WebView: the host has no app to show it.
     override suspend fun getLatestUpdates(page: Int): MangasPage { yomi.host.Protocol.send("{}"); error("unreachable") }
-    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList) = MangasPage(listOf(manga(1)), false)
+    override suspend fun getSearchManga(page: Int, query: String, filters: FilterList): MangasPage {
+        FixtureSite.interactive = yomi.host.WebViewCallContext.isInteractive()
+        return MangasPage(listOf(manga(1)), false)
+    }
     override suspend fun getMangaUpdate(manga: SManga, chapters: List<SChapter>, needsDetails: Boolean, needsChapters: Boolean): SMangaUpdate {
+        FixtureSite.interactive = yomi.host.WebViewCallContext.isInteractive()
         val details = SManga.create().apply {
             url = manga.url; title = manga.title; author = "Author"; genre = "Action, Drama"; status = SManga.COMPLETED
             thumbnail_url = manga.thumbnail_url; initialized = true
@@ -140,12 +147,21 @@ class BrowseTest {
                     // The source gives no numbers, so they come from the names, as in Mihon.
                     assertEquals(listOf(1.0, 2.0, 3.0), chapters.map { it["chapterNumber"]!!.jsonPrimitive.content.toDouble() })
 
+                    // Migrate's matching runs in the background; a plain search or refresh may open the verification window.
+                    for ((route, key, value) in listOf(Triple("source.search", "query", JsonPrimitive("m")), Triple("manga.refresh", "id", JsonPrimitive(id)))) {
+                        val request = JsonObject(body() + (key to value))
+                        r.call(route, JsonObject(request + ("background" to JsonPrimitive(true))))
+                        assertEquals(false, FixtureSite.interactive, "$route in the background")
+                        r.call(route, request)
+                        assertEquals(true, FixtureSite.interactive, "$route")
+                    }
+
                     // A refresh keeps read state, adds new chapters and drops the ones the source no longer lists.
                     val read = chapters.first { it["url"]!!.jsonPrimitive.content == "/c/2" }["id"]!!.jsonPrimitive.long
                     db.run { c -> c.createStatement().use { it.executeUpdate("UPDATE chapter SET user_read = 1, user_last_page_read = 4 WHERE id = $read") } }
                     FixtureSite.chapters = listOf("/c/4", "/c/2", "/c/3")
                     r.call("manga.refresh", buildJsonObject { put("id", id) })
-                    val after = r.call("chapter.list", buildJsonObject { putJsonArray("mangaIds") { add(kotlinx.serialization.json.JsonPrimitive(id)) } })["chapters"]!!.jsonArray.map { it.jsonObject }
+                    val after = r.call("chapter.list", buildJsonObject { putJsonArray("mangaIds") { add(JsonPrimitive(id)) } })["chapters"]!!.jsonArray.map { it.jsonObject }
                     assertEquals(listOf("/c/4", "/c/2", "/c/3"), after.map { it["url"]!!.jsonPrimitive.content })
                     val kept = after.single { it["id"]!!.jsonPrimitive.long == read }
                     assertEquals("true", kept["isRead"].toString())
@@ -154,12 +170,12 @@ class BrowseTest {
                     // The bar mark's poll: unread only, uploaded after since (#386).
                     db.run { c -> c.createStatement().use { it.executeUpdate("UPDATE chapter SET remote_date_upload = CASE WHEN remote_url = '/c/4' THEN 5000 ELSE 1000 END") } }
                     suspend fun urls(extra: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit) = r.call("chapter.list", buildJsonObject {
-                        putJsonArray("mangaIds") { add(kotlinx.serialization.json.JsonPrimitive(id)) }; extra()
+                        putJsonArray("mangaIds") { add(JsonPrimitive(id)) }; extra()
                     })["chapters"]!!.jsonArray.map { it.jsonObject["url"]!!.jsonPrimitive.content }
                     assertEquals(listOf("/c/4", "/c/3"), urls { put("unread", true) })
                     assertEquals(listOf("/c/4"), urls { put("unread", true); put("since", 2000) })
                     assertEquals(listOf("/c/4", "/c/2", "/c/3"), urls { put("unread", false) })
-                    r.expect(Kind.invalid, "chapter.list", buildJsonObject { putJsonArray("mangaIds") { add(kotlinx.serialization.json.JsonPrimitive(id)) }; put("since", "soon") })
+                    r.expect(Kind.invalid, "chapter.list", buildJsonObject { putJsonArray("mangaIds") { add(JsonPrimitive(id)) }; put("since", "soon") })
 
                     // An empty chapter list is a source failure and changes nothing.
                     FixtureSite.chapters = emptyList()

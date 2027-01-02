@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import "GlobalSearch.js" as GlobalSearch
+import "Migrate.js" as Migrate
 
 // A search across every source: one row per source with its status and a
 // strip of covers. BrowseView owns the state, and shows its Feed here too;
@@ -18,9 +19,11 @@ Item {
   // The line in place of an empty list (GlobalSearch.empty).
   property string empty: ""
   // Browse's screens: "global", "feed" (a row's label in place of its
-  // source's name), or "" for Migrate's, which owns its own query field.
+  // source's name), or "" for Migrate's, which owns its own query field and
+  // offers more on each source and cover.
   property string screen: ""
   readonly property bool feed: screen === "feed"
+  readonly property bool migrate: screen === ""
   // The global search's two filters.
   property bool pinnedOnly: false
   property bool onlyResults: false
@@ -36,6 +39,8 @@ Item {
   // A click on a source's row (col -1) or a cover; twice: a double click
   // on a cover, which opens it.
   signal picked(int row, int col, bool twice)
+  // A click on a cover's Inspect, on Migrate's screen.
+  signal inspected(int row, int col)
 
   onCursorChanged: groups.positionViewAtIndex(cursor.row, ListView.Contain)
 
@@ -145,6 +150,8 @@ Item {
       required property int index
       readonly property bool current: index === view.cursor.row
       readonly property bool asked: view.confirming && current
+      readonly property var parts: view.migrate ? Migrate.nameParts(modelData.source.name) : null
+      readonly property bool blocked: view.migrate && modelData.kind === "verification"
       width: groups.width
 
       Item {
@@ -166,32 +173,72 @@ Item {
           onClicked: view.picked(group.index, -1, false)
         }
 
+        WidgetPanel.SourceTile {
+          id: tile
+          visible: view.migrate
+          x: view.theme.px(6)
+          width: visible ? view.theme.px(30) : 0
+          anchors.verticalCenter: parent.verticalCenter
+          theme: view.theme
+          config: view.config
+          url: visible ? group.modelData.source.icon : ""
+          name: group.parts ? group.parts.name : ""
+        }
+
         Text {
           id: name
           textFormat: Text.PlainText
-          x: view.theme.px(6)
+          x: view.theme.px(view.migrate ? 46 : 6)
           anchors.verticalCenter: parent.verticalCenter
           width: Math.min(implicitWidth, parent.width * 0.6)
           elide: Text.ElideRight
-          text: group.modelData.label || group.modelData.source.name
+          text: group.modelData.label || (group.parts ? group.parts.name : group.modelData.source.name)
           color: view.theme.textPrimary
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.px(15)
           font.weight: Font.DemiBold
         }
 
+        Badge {
+          id: lang
+          anchors.left: name.right
+          anchors.leftMargin: text !== "" ? view.theme.px(10) : 0
+          anchors.verticalCenter: parent.verticalCenter
+          theme: view.theme
+          text: group.parts ? group.parts.lang || group.modelData.source.lang.toUpperCase() : ""
+          color: view.theme.activeFill
+          ink: view.theme.textSecondary
+        }
+
         Text {
           textFormat: Text.PlainText
-          anchors.left: name.right
+          anchors.left: lang.right
           anchors.leftMargin: view.theme.px(12)
-          anchors.right: group.asked ? answers.left : remove.visible ? remove.left : parent.right
+          anchors.right: group.asked ? answers.left : remove.visible ? remove.left : filters.visible ? filters.left : parent.right
           anchors.rightMargin: view.theme.px(8)
           anchors.baseline: name.baseline
           elide: Text.ElideRight
-          text: group.asked ? "Remove from the feed?" : GlobalSearch.status(group.modelData, view.configPath)
+          text: group.asked ? "Remove from the feed?" : group.blocked ? "Needs a human check" : GlobalSearch.status(group.modelData, view.configPath)
           color: group.asked ? view.theme.textPrimary : ["idle", "loading", "ok"].indexOf(group.modelData.state) === -1 ? view.theme.urgent : view.theme.textMuted
           font.family: view.theme.fontFamily
           font.pixelSize: view.theme.px(12)
+        }
+
+        Button {
+          id: filters
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(6)
+          anchors.verticalCenter: parent.verticalCenter
+          height: view.theme.px(28)
+          visible: view.migrate
+          theme: view.theme
+          restFill: group.current ? theme.surface : "transparent"
+          restBorder: group.current ? theme.borderSubtle : "transparent"
+          text: "Browse with filters ›"
+          tip: "Browse this source alone"
+          command: "migrate.browse"
+          onKey: view.command(command, group.index)
+          onRun: function(id) { view.command(id, group.index) }
         }
 
         IconButton {
@@ -245,6 +292,53 @@ Item {
         }
       }
 
+      Rectangle {
+        width: parent.width
+        height: view.theme.px(44)
+        visible: group.blocked
+        radius: view.theme.px(8)
+        color: view.theme.surface
+        border.width: 1
+        border.color: Qt.alpha(view.theme.urgent, 0.4)
+
+        Icon {
+          id: shield
+          x: view.theme.px(12)
+          anchors.verticalCenter: parent.verticalCenter
+          name: "shield"
+          color: view.theme.urgent
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          anchors.left: shield.right
+          anchors.leftMargin: view.theme.px(10)
+          anchors.right: verify.left
+          anchors.rightMargin: view.theme.px(10)
+          anchors.verticalCenter: parent.verticalCenter
+          elide: Text.ElideRight
+          text: (group.parts ? group.parts.name : "") + " asked for a human check. Verify & retry can open the verification window."
+          color: view.theme.textPrimary
+          font.family: view.theme.fontFamily
+          font.pixelSize: view.theme.px(12)
+        }
+
+        Button {
+          id: verify
+          anchors.right: parent.right
+          anchors.rightMargin: view.theme.px(8)
+          anchors.verticalCenter: parent.verticalCenter
+          height: view.theme.px(30)
+          theme: view.theme
+          variant: "warn"
+          icon: "shield"
+          text: "Verify & retry"
+          command: "migrate.verify"
+          onKey: view.command(command, group.index)
+          onRun: function(id) { view.command(id, group.index) }
+        }
+      }
+
       ListView {
         id: strip
         width: parent.width
@@ -257,7 +351,7 @@ Item {
         currentIndex: group.current ? view.cursor.col : -1
         highlightFollowsCurrentItem: false
         onCurrentIndexChanged: if (currentIndex >= 0) positionViewAtIndex(currentIndex, ListView.Contain)
-        readonly property real cellWidth: view.theme.px(112)
+        readonly property real cellWidth: view.theme.px(view.migrate ? 118 : 112)
 
         delegate: Item {
           id: cell
@@ -314,7 +408,25 @@ Item {
               color: view.theme.elevated
               ink: view.theme.textPrimary
             }
+
+            Button {
+              anchors.right: parent.right
+              anchors.rightMargin: view.theme.px(6)
+              y: view.theme.px(cell.modelData.inLibrary ? 32 : 6)
+              z: 4
+              height: view.theme.px(24)
+              visible: view.migrate && (cell.current || hover.hovered)
+              theme: view.theme
+              icon: "eye"
+              text: "Inspect"
+              tip: "See its chapters first"
+              command: "migrate.inspect"
+              onKey: view.inspected(group.index, cell.index)
+              onRun: view.inspected(group.index, cell.index)
+            }
           }
+
+          HoverHandler { id: hover }
 
           Text {
             textFormat: Text.PlainText

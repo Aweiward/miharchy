@@ -189,7 +189,9 @@ function fromResponse(r, config) {
         coverFile: n.source && n.coverFile ? String(n.coverFile) : "",
         categories: n.categories || [],
         source: sourceLabel(n, names),
-        // What a batch migration searches by (Migrate.librarySources()).
+        // Its source is not installed.
+        missing: !n.source,
+        // What a source migration lists and searches by (Migrate.librarySources()).
         sourceId: String(n.sourceId),
         sourceName: n.source ? sourceLabel(n, names) : String(names[n.sourceId] || ""),
         lang: n.source ? String(n.source.lang || "") : "",

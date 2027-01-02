@@ -57,6 +57,13 @@ miharchy-core is the only server since #373, and `stable` ships `core/` and `syn
 - Category 0 is Default: it is never renamed, moved or deleted, and a manga in no category is in it. Category ids are never reused.
 - Id lists go to SQLite as one JSON parameter (`json_each`), so a whole library fits in one call.
 - `library.texts` gives what only the window's library search reads: each library manga's `description`, `notes`, `nextUpdate` (ms, null when unknown) and `fetchInterval`. The window asks when a search opens, so `library.list`, which start-up waits for, stays as it was.
+- `manga.migrate { fromId, toId, replace, flags: { chapters, categories, cover, notes, deleteDownloads } }` (`Migrate.kt`) carries a manga's state onto another one in one transaction, as Mihon's `MigrateMangaUseCase` does. `replace: false` is a copy: the old manga stays. Every flag is required. A failure changes nothing, the custom cover file included: the file goes in place after the commit.
+  - Chapters match by number, rounded to three places: a restore before this stored a decimal a little off (10.1 as 10.100000381469727). Every target chapter up to the highest read number is read. A chapter with the same number takes the bookmark, the last page and the fetch date, so Updates does not list it as new.
+  - The tracks, the reading mode, the chapter filters and sort, the excluded scanlators and (with `replace`) the date added always go along. A Komga or Kavita track does not, because it names the old series; a target added to the library is bound to its own as any other is (`bindEnhanced`). The transaction calls no source and no tracker.
+  - A target already in the library is a merge: it keeps its own state. Categories add up, read and bookmarked only go up, a fetch date only goes back, and a track, reading mode, chapter choice, note or custom cover fills in only where the target has none.
+  - The target needs chapters first (`manga.refresh`); without them the route answers `invalid`, because the read state would be lost.
+  - It gives `{ merged, readCount, bookmarkCount, chapterCount, deletedDownloadCount, warning }`. The custom cover file and the old downloads follow the commit, so a failure there is the `warning` and the migration stands.
+- `source.search`, `source.popular`, `source.latest` and `manga.refresh` take `background: true`: a source that asks for a human check then fails with the kind `verification` and opens no window. `manga.get` and `manga.refresh` give `hasCustomCover`.
 - `meta.get` takes one query `{ scope, owners?, keys? }` or several as `{ queries: [...] }`, answered in order. The window loads a manga's own choices with the global ones this way (#378).
 
 ## Downloads (#367)

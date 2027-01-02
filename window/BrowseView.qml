@@ -28,15 +28,18 @@ Item {
   property bool showNsfw: false
   // Where the local source reads, for its empty how-to.
   property string localFolder: ""
+  // Migrate's "Browse with filters": one source (openSource), with no header
+  // and no way to another screen. openManga is the manga chosen.
+  property bool alone: false
 
   // "sources" | "extensions" | "source" | "global" | "feed"
   property string screen: "sources"
   // Two panes: the sources on the left, the open source on the right. Too
   // narrow for both, one at a time. screen says which of them has the keys.
-  readonly property bool wide: width >= theme.px(700)
+  readonly property bool wide: !alone && width >= theme.px(700)
   readonly property real sideWidth: theme.px(width < theme.px(1000) ? 236 : 276)
   // Every screen lies under the header; ExtensionsView has the same number.
-  readonly property real headHeight: theme.px(62)
+  readonly property real headHeight: alone ? 0 : theme.px(62)
   readonly property int pad: theme.px(width < theme.px(1000) ? 16 : 24)
   // Its sibling, for the header: the update count, and whether it has the keys.
   readonly property var extensions: {
@@ -118,7 +121,7 @@ Item {
   readonly property var hint: (savedNote ? savedNote + "   " : "") + (webviewNote ? webviewNote + "   " : "") + ({
     sources: "j k move   enter open   / search all   a add to feed   " + (sourceRows[sourceCursor] && sourceRows[sourceCursor].pinned ? "p unpin   " : "p pin   ") + "l languages   " + settingsHint + webviewHint + "r refresh   tab extensions   ",
     extensions: "r refresh   tab sources   ",
-    source: "hjkl move   enter open   p popular   n latest   / search   F filter   s save   b saved   a add to feed   " + settingsHint + webviewHint + "r retry   esc back   ",
+    source: "hjkl move   enter " + (alone ? "choose" : "open") + "   p popular   n latest   / search   F filter   s save   b saved   a add to feed   " + settingsHint + webviewHint + "r retry   esc back   ",
     global: "hjkl move   enter open   / search   " + (globalPinnedOnly ? "p every source   " : "p pinned only   ") + (globalOnlyResults ? "F every result   " : "F only results   ") + "r retry   esc back   ",
     feed: "hjkl move   enter open   r reload   x remove   esc back   ",
     "feed-confirm": "remove " + (global && global.groups[globalCursor.row] ? "\u201c" + global.groups[globalCursor.row].label + "\u201d" : "the row") + " from the feed?   y remove   n keep   ",
@@ -133,6 +136,10 @@ Item {
   signal key(var event)
   signal editEnded()
   signal openManga(int mangaId)
+  // A command of the whole window, from a control here.
+  signal command(string id)
+  // Back from the one source of alone.
+  signal closed()
 
   // What belongs to one screen: the saved searches, a delete that waits, a note.
   function leave() {
@@ -272,6 +279,12 @@ Item {
     var r = Feed.add(prefs, row)
     if (r.set) store.set([r.set])
     savedNote = r.set ? "Added to the feed." : r.note
+  }
+
+  function openSource(source, query) {
+    listing = Browse.listing(source, "search", query)
+    screen = "source"
+    openListing("search", query)
   }
 
   function openListing(mode, query, filters, filterCount) {
@@ -490,12 +503,16 @@ Item {
 
   function run(id) {
     switch (id) {
+      case "migrate.batch":
+        command(id)
+        break
       case "browse.tab":
         screen = screen === "sources" ? "extensions" : "sources"
         if (screen === "sources") loadSources()
         break
       case "browse.back":
-        if (screen === "global" || screen === "feed") {
+        if (alone) closed()
+        else if (screen === "global" || screen === "feed") {
           globalSeq++
           global = null
           screen = "sources"
@@ -815,7 +832,7 @@ Item {
     width: view.width
     height: view.headHeight
     visible: view.active
-    active: view.active || status === Loader.Ready
+    active: !view.alone && (view.active || status === Loader.Ready)
     sourceComponent: Item {
       readonly property alias field: searchAll.field
       // Too narrow for the field beside the sources' controls: an icon opens it.

@@ -776,7 +776,7 @@ Scope {
       return
     }
     if (/^(browse|sources|source|global|panel|feed)\./.test(id)) {
-      browseView.run(id)
+      (migrateView.browser || browseView).run(id)
       return
     }
     if (id === "library.paneFocus" || id === "updates.paneFocus" || id === "history.paneFocus") {
@@ -1223,6 +1223,7 @@ Scope {
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
           onOpenManga: function(mangaId) { mangaDetail.openManga(mangaId, true) }
+          onCommand: function(id) { root.runFromPointer(id) }
         }
 
         HistoryView {
@@ -1556,11 +1557,13 @@ Scope {
           config: root.config
           configPath: root.configPath
           showNsfw: root.settingsState.values.showNsfw
+          library: root.connection.manga
           categories: root.connection.categories
-          pinned: Browse.pinned(browseView.prefs)
+          browsePrefs: browseView.prefs
+          onMenuRequested: function(kind, x, y) { contextMenu.show(kind, {}, x, y) }
           onKey: function(event) { event.accepted = root.handleKey(event) }
           onEditEnded: keyRoot.forceActiveFocus()
-          onLibraryChanged: {
+          onApplied: {
             root.fetchLibrary()
             if (checkView.active) checkView.load()
           }

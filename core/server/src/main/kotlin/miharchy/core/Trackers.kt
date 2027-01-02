@@ -241,6 +241,9 @@ class Trackers(private val db: Database, trackers: List<BaseTracker>, private va
         }
     }
 
+    /** The enhanced trackers' ids: Komga and Kavita. */
+    val enhanced: List<Long> get() = byId.values.filter { it is EnhancedTracker }.map { it.id }
+
     /** The manga's loaded source, or null when it is not installed, and the manga's URL; null with no such manga. */
     private suspend fun mangaSource(mangaId: Long): Pair<Source?, String>? {
         val (sourceId, url) = db.run { c -> c.query("SELECT source_id, remote_url FROM manga WHERE id = ?", mangaId) { it.getLong(1) to it.getString(2) }.firstOrNull() } ?: return null

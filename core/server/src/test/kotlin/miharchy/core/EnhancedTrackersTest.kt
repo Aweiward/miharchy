@@ -135,6 +135,7 @@ class EnhancedTrackersTest {
                 val m = manga(db, komga.id, url, chapters = 5, read = 1)
                 val elsewhere = manga(db, plain.id, url, chapters = 5, read = 0)
 
+                assertEquals(listOf(6L), trackers.enhanced)
                 // Listed as enhanced, with its installed source; while off it binds nothing.
                 val listed = routes.call("tracker.list")["trackers"]!!.jsonArray.single().jsonObject
                 assertTrue(listed["enhanced"]!!.jsonPrimitive.boolean)

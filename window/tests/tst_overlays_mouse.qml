@@ -338,6 +338,8 @@ Item {
       check.blocked = false
       migrate.step = ""
       migrate.editing = false
+      migrate.queries = ({})
+      migrate.inAvailable = false
       migrate.keyScope = Qt.binding(function() { return "migrate-" + migrate.step })
       migrate.blocked = false
       restore.open = false
@@ -498,67 +500,64 @@ Item {
       compare(win.ran, [])
     }
 
-    function test_migrate_match_arrows_confirm_double_click_and_scrim() {
+    // Two matches and a manga with none, as the searches leave them.
+    function review() {
+      const src = [{ id: "2", name: "Src2 (EN)" }]
+      const entry = function(id) { return { id: id, title: "One " + id, sourceId: "1", sourceName: "Src1 (EN)", missing: false, cover: "", coverFile: "", categories: [], total: 9, read: 4, unread: 5, downloads: 0, tracks: 0, latest: 9 } }
+      migrate.manga = [entry(1), entry(2), entry(3)]
+      let rows = Migrate.rows(migrate.manga, src)
+      ;[1, 2].forEach(function(id) {
+        rows = Migrate.change(rows, id, { state: "matched", match: { id: id + 10, title: "Match " + id, thumbnailUrl: "", inLibrary: id === 2, source: src[0], count: 10, latest: 10, more: 0 } })
+      })
+      migrate.rows = Migrate.change(rows, 3, { state: "none" })
+    }
+
+    function test_migrate_review_double_click_confirm_and_scrim() {
       resetAll()
-      const each = [
-        { id: 1, title: "One", sourceId: "1", sourceName: "Src1", targets: [{ id: "2", name: "Src2" }] }
-      ]
-      let b = Migrate.batch(each)
-      b = Migrate.reduceBatch(b, 0, { type: "request", now: 1 })
-      b = Migrate.reduceBatch(b, 0, { type: "reply", attempt: 1, reply: { state: "ok", data: { mangas: [
-        { id: 10, title: "One", thumbnailUrl: "", inLibrary: false },
-        { id: 11, title: "One Two", thumbnailUrl: "", inLibrary: false }
-      ] } }, config: win.config })
-      migrate.batchMode = true
-      migrate.batch = b
-      migrate.cursor = 0
+      review()
       migrate.step = "match"
       wait(60)
 
-      const initialPick = migrate.batch.picks[0]
-      const nextArrow = tip(migrate, "Next match")
-      const prevArrow = tip(migrate, "Previous match")
-      verify(nextArrow && prevArrow, "match arrows show")
+      // x and the row's button grey the row out in place, and take it back.
+      click(control(migrate, "migrate.skip"))
+      verify(migrate.rows[2].skipped, "the unmatched row is skipped")
+      compare(migrate.rows.length, 3)
+      wait(interval())
+      click(button(migrate, "Take back"))
+      verify(!migrate.rows[2].skipped)
 
-      // Rapid clicks on arrows step cleanly.
-      click(nextArrow)
-      compare(migrate.batch.picks[0], initialPick + 1)
-      click(prevArrow)
-      compare(migrate.batch.picks[0], initialPick)
-
-      // Double click on Continue moves to confirm and does NOT also trigger Migrate!
+      // A double click on Migrate 2 asks once, and does not answer.
       wait(interval())
       win.ran = []
-      twice(button(migrate, "Continue"))
+      twice(button(migrate, "Migrate 2"))
       compare(migrate.step, "confirm")
-      compare(count("migrate.open"), 1, "only entered confirm, did not migrate")
+      compare(count("migrate.open"), 1, "only asked, did not migrate")
+      verify(all(migrate, function(i) { return /^Each old manga leaves the library/.test(i.text || "") && /1 manga has no match/.test(i.text) }, []).length === 1, "says what Migrate does")
 
-      // Double click on Migrate runs once.
+      // The confirm's own button runs once.
       wait(interval())
       win.ran = []
-      twice(button(migrate, "Migrate"))
+      const answers = all(migrate, function(i) { return i.command === "migrate.open" && i.text === "Migrate" }, [])
+      twice(answers[answers.length - 1])
       compare(count("migrate.open"), 1, "Migrate ran once")
 
-      // Checkboxes toggle on one click.
-      wait(interval())
-      const beforeDl = migrate.deleteDownloads
-      click(control(migrate, "migrate.downloads"))
-      compare(migrate.deleteDownloads, !beforeDl)
-
-      // Clicks on Migrate overlay never reach under.
+      // The panel takes the clicks, so neither the review nor what Migrate lies over gets them.
+      win.ran = []
       win.underClicks = 0
       win.underRightClicks = 0
       mouseClick(win, 10, 10)
       mouseClick(win, 10, 10, Qt.RightButton)
+      click(control(migrate, "migrate.skip"))
+      compare(win.ran, [])
       compare(win.underClicks, 0)
       compare(win.underRightClicks, 0)
 
       // Guard: blocked under tracker question.
       migrate.keyScope = "track-ask"
-      win.ran = []
-      click(button(migrate, "Copy"))
+      click(answers[answers.length - 1])
       compare(win.ran, [])
     }
+
 
     function test_restore_sync_stats_card_double_click_and_scrim() {
       resetAll()
@@ -759,16 +758,17 @@ Item {
 
       // 6. Migrate source row double click sends Enter.
       resetAll()
-      migrate.froms = [{ id: "1", name: "Source One", manga: [{ id: 1, title: "One" }] }]
+      review()
+      migrate.library = migrate.manga
       migrate.step = "from"
       wait(60)
-      const srcLabel = all(migrate, function(i) { return i.text === "Source One" }, [])[0]
+      const srcLabel = all(migrate, function(i) { return i.text === "Src1" }, [])[0]
       dblClick(srcLabel, 20, srcLabel.height / 2)
       compare(count("migrate.open"), 1, "Migrate source row double click ran migrate.open")
 
       // 7. Migrate search cover double click sends Enter.
       win.ran = []
-      let gs = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en" }], "Berserk")
+      let gs = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en", icon: "" }], "Berserk")
       gs = GlobalSearch.reduce(gs, 0, { type: "request", now: 1 })
       gs = GlobalSearch.reduce(gs, 0, { type: "reply", attempt: 1, reply: { state: "ok", data: { mangas: [{ id: 10, title: "Berserk", thumbnailUrl: "", inLibrary: false }] } }, config: win.config })
       migrate.search = gs
@@ -831,15 +831,298 @@ Item {
       compare(count("settings.activate"), 0, "second press never reached Settings beneath")
     }
 
-    function test_migrate_confirm_explains_migrate_and_copy() {
+    function test_migrate_verify_searches_the_blocked_source_in_the_open() {
       resetAll()
-      migrate.batchMode = true
-      migrate.jobs = [{ old: { id: 1, title: "One" }, target: { id: 10, title: "One" }, result: "" }]
-      migrate.batch = { manga: [{ id: 1 }], picks: [0], held: [] }
-      migrate.step = "confirm"
+      review()
+      const source = { id: "2", name: "Src2 (EN)" }
+      migrate.rows = Migrate.change(migrate.rows, 3, { state: "blocked", problems: [{ source: source, reply: { state: "error", kind: "verification", message: "" } }] })
+      migrate.step = "match"
       wait(60)
-      verify(all(migrate, function(i) { return i.text === "Migrate: the old manga leaves the library." }, []).length === 1, "Migrate line shows")
-      verify(all(migrate, function(i) { return i.text === "Copy: the old manga stays in the library." }, []).length === 1, "Copy line shows")
+      verify(button(migrate, "Verify & retry"), "the button shows on the blocked row")
+      migrate.point(2)
+      migrate.run("migrate.verify")
+      compare([migrate.rows[2].state, migrate.verifyingId, migrate.settled], ["searching", 3, false])
+      // Skipped while it runs, the row is blocked again once taken back.
+      migrate.run("migrate.skip")
+      compare([migrate.rows[2].state, migrate.rows[2].skipped, migrate.verifyingId], ["blocked", true, -1])
+      migrate.run("migrate.skip")
+      wait(interval())
+      win.ran = []
+      twice(button(migrate, "Verify & retry"))
+      compare(count("migrate.verify"), 1)
+    }
+
+    // The review with row 1 matched, 2 to search, and 3 and 4 blocked by Src2.
+    function blockedReview() {
+      resetAll()
+      review()
+      const source = { id: "2", name: "Src2 (EN)" }
+      const blocked = { state: "blocked", problems: [{ source: source, reply: { state: "error", kind: "verification", message: "" } }] }
+      migrate.manga = migrate.manga.concat([Object.assign({}, migrate.manga[0], { id: 4, title: "One 4" })])
+      migrate.rows = Migrate.change(Migrate.change(Migrate.change(migrate.rows, 2, { state: "waiting", match: null }), 3, blocked).concat(Migrate.rows([migrate.manga[3]], [source])), 4, blocked)
+    }
+
+    function states() {
+      return migrate.rows.map(function(r) { return r.state })
+    }
+
+    function test_migrate_verify_while_a_background_search_is_in_flight() {
+      blockedReview()
+      migrate.step = "match"
+      migrate.pump()
+      compare([migrate.searchingId, migrate.rows[1].state], [2, "searching"])
+      const background = migrate.matchTask
+      migrate.point(2)
+      migrate.run("migrate.verify")
+      verify(background.over, "the background search stopped")
+      compare([migrate.verifyingId, migrate.searchingId], [3, -1])
+      compare(states(), ["matched", "waiting", "searching", "blocked"])
+      migrate.pump()
+      compare([migrate.searchingId, states()[1]], [-1, "waiting"], "none starts beside the check")
+      // Skipping the checked row ends the check, and the searches go on.
+      migrate.run("migrate.skip")
+      compare([migrate.verifyingId, migrate.searchingId], [-1, 2])
+      migrate.stopMatching()
+      wait(60)
+    }
+
+    function test_migrate_verify_from_the_outcome_holds_the_rows_its_source_blocked() {
+      blockedReview()
+      migrate.step = "done"
+      migrate.reopen(migrate.rows[2])
+      compare(migrate.step, "match")
+      compare([migrate.verifyingId, migrate.searchingId, migrate.cursor], [3, -1, 2])
+      compare(states(), ["matched", "waiting", "searching", "blocked"], "row 4 waits for the check, and nothing else searches")
+      // The check did not pass (no server here): row 4 stays blocked, and the searches go on.
+      tryVerify(function() { return migrate.verifyingId === -1 }, 3000)
+      compare(states()[3], "blocked")
+      tryVerify(function() { return migrate.settled }, 3000)
+    }
+
+    function test_migrate_deadline_waits_for_the_verification_window() {
+      resetAll()
+      const t = migrate.task()
+      const ended = []
+      const q = { deadline: 1, xhr: null, end: function(reply) { ended.push(reply.state) } }
+      t.waiting.push(q)
+      migrate.presenting = true
+      migrate.expire()
+      compare(ended, [])
+      migrate.presenting = false
+      migrate.expire()
+      compare(ended, [], "a full wait again once the window is gone")
+      q.deadline = 1
+      migrate.expire()
+      compare(ended, ["timeout"])
+      t.stop()
+    }
+
+    function test_migrate_lists_follow_the_cursor() {
+      resetAll()
+      review()
+      migrate.library = Array.from({ length: 40 }, function(_, i) { return Object.assign({}, migrate.manga[0], { id: i + 1, title: "M" + (i + 10) }) })
+      migrate.openSource(migrate.froms[0] || Migrate.librarySources(migrate.library, "", "name-asc")[0])
+      wait(60)
+      const shows = function(title) {
+        const row = all(migrate, function(i) { return i.text === title }, [])[0]
+        const y = row ? row.mapToItem(migrate, 0, 0).y : -1
+        return y > 100 && y + row.height < migrate.height - 60
+      }
+      for (let i = 1; i < 40; i++) {
+        migrate.run("migrate.down")
+        wait(0)
+        if (!shows("M" + (i + 10))) fail("row " + i + " is out of view")
+      }
+      migrate.point(3)
+      wait(20)
+      verify(shows("M13"))
+    }
+
+    // No match, no job yet: the panel says what it waits for, and then why it cannot go on.
+    function test_migrate_with_a_chosen_target_opens_before_it_is_read() {
+      resetAll()
+      migrate.startWith({ id: 1, title: "One", sourceId: "1", sourceName: "Src1 (EN)" }, { id: 11, title: "Match", sourceName: "Src2 (EN)" })
+      compare(migrate.step, "options")
+      verify(all(migrate, function(i) { return i.text === "Reading Match…" }, []).length > 0)
+      tryVerify(function() { return migrate.noteFailed }, 3000)
+      verify(!button(migrate, "Migrate"), "nothing to migrate to")
+      wait(interval())
+      click(button(migrate, "Back"))
+      verify(!migrate.open)
+    }
+
+    function test_migrate_copy_all_says_the_old_manga_stay() {
+      resetAll()
+      review()
+      migrate.step = "match"
+      wait(60)
+      click(button(migrate, "Copy all"))
+      compare(migrate.step, "confirm")
+      verify(all(migrate, function(i) { return /^Each old manga stays in the library/.test(i.text || "") }, []).length === 1)
+      wait(interval())
+      click(button(migrate, "Back"))
+      compare(migrate.step, "match")
+    }
+
+    function test_migrate_targets_by_mouse() {
+      resetAll()
+      review()
+      migrate.browsePrefs = { pinnedSources: '["4"]', enabledLanguages: '["en"]', disabledSources: "[]" }
+      migrate.src = { state: "ok", message: "", sources: ["2", "3", "4"].map(function(id) { return { id: id, name: "Src" + id + " (EN)", lang: "en", icon: "" } }) }
+      migrate.targetIds = ["2"]
+      migrate.step = "targets"
+      wait(60)
+      const label = function(text) { return all(migrate, function(i) { return i.text === text }, [])[0] }
+      click(button(migrate, "All"))
+      compare(migrate.targetIds, ["2", "3", "4"])
+      wait(interval())
+      click(button(migrate, "Pinned"))
+      compare(migrate.targetIds, ["4"])
+      // A click on an available source adds it last.
+      wait(interval())
+      click(label("Src2"))
+      compare(migrate.targetIds, ["4", "2"])
+    }
+
+    // Opens the step's field and types text, as its owner hears it.
+    function typeIn(text) {
+      migrate.run("migrate.search")
+      verify(migrate.editing)
+      const field = migrate.field()
+      field.text = text
+      field.textEdited()
+    }
+
+    function test_migrate_a_click_beside_the_field_keeps_it_and_runs() {
+      resetAll()
+      review()
+      // The last one: a cover with no image draws its title too.
+      const label = function(text) { return all(migrate, function(i) { return i.text === text }, []).pop() }
+      migrate.library = migrate.manga.concat([Object.assign({}, migrate.manga[0], { id: 9, title: "Nine", sourceId: "8", sourceName: "Other8 (EN)" })])
+      migrate.step = "from"
+      wait(60)
+      typeIn("other")
+      win.ran = []
+      click(label("Other8"))
+      compare([migrate.editing, migrate.query, win.ran], [false, "other", ["migrate.open"]])
+      migrate.openSource(migrate.froms[migrate.cursor])
+
+      // Buttons whose keys a field takes for its own: Esc on Clear, Enter on Continue.
+      wait(interval())
+      typeIn("nin")
+      click(button(migrate, "Clear"))
+      compare([migrate.editing, migrate.step, migrate.query, migrate.selected], [false, "select", "nin", []])
+      wait(interval())
+      typeIn("ni")
+      click(label("Nine"))
+      compare([migrate.editing, migrate.query, migrate.selected], [false, "ni", [9]])
+      wait(interval())
+      typeIn("n")
+      click(control(migrate, "migrate.open"))
+      compare([migrate.editing, migrate.step], [false, "targets"])
+
+      migrate.browsePrefs = { pinnedSources: "[]", enabledLanguages: '["en"]', disabledSources: "[]" }
+      migrate.src = { state: "ok", message: "", sources: ["2", "3"].map(function(id) { return { id: id, name: "Src" + id + " (EN)", lang: "en", icon: "" } }) }
+      migrate.targetIds = ["2"]
+      wait(interval())
+      typeIn("src3")
+      click(label("Src3"))
+      compare([migrate.editing, migrate.query, migrate.targetIds], [false, "src3", ["2", "3"]])
+
+      // The bulk options' keywords.
+      migrate.go("bulk")
+      wait(interval())
+      const deep = migrate.prefs.migrationDeepSearch
+      typeIn(" official ")
+      click(label("Advanced search mode"))
+      compare([migrate.editing, migrate.keywords], [false, "official"])
+      verify(migrate.prefs.migrationDeepSearch !== deep, "the switch turned")
+      wait(interval())
+      const notes = Migrate.isOn(migrate.prefs, "notes")
+      typeIn("raw")
+      click(button(migrate, "Notes"))
+      compare([migrate.editing, migrate.keywords, Migrate.isOn(migrate.prefs, "notes")], [false, "raw", !notes])
+      wait(interval())
+      typeIn("color")
+      // The panel's, over the screen's own.
+      click(all(migrate, function(i) { return i.text === "Back" && i.tipText !== undefined }, []).pop())
+      compare([migrate.editing, migrate.keywords, migrate.step], [false, "color", "targets"])
+    }
+
+    // The covers the click is on are the old title's.
+    function test_migrate_a_click_beside_the_search_field_searches_nothing_new() {
+      resetAll()
+      review()
+      migrate.search = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en", icon: "" }], "Berserk")
+      migrate.step = "search"
+      wait(60)
+      typeIn("Vagabond")
+      click(button(migrate, "With results"))
+      compare([migrate.editing, migrate.onlyResults, migrate.search.query], [false, true, "Berserk"])
+      migrate.onlyResults = false
+      wait(60)
+    }
+
+    function test_migrate_review_inspects_and_offers_a_copy_only_with_a_match() {
+      resetAll()
+      review()
+      migrate.step = "match"
+      wait(60)
+      const menus = []
+      const spy = function(kind) { menus.push(kind) }
+      migrate.menuRequested.connect(spy)
+      const inspects = function(item) {
+        click(item)
+        compare(migrate.step, "inspect")
+        migrate.run("migrate.back")
+        compare(migrate.step, "match")
+        wait(interval())
+      }
+      const cover = function(title) { return all(migrate, function(i) { return i.title === title && i.card === true }, [])[0] }
+      inspects(cover("One 1"))
+      compare(migrate.cursor, 0)
+      inspects(cover("Match 2"))
+      compare(migrate.cursor, 1)
+      const eyes = all(migrate, function(i) { return i.command === "migrate.inspect" && i.icon === "eye" }, [])
+      compare(eyes.length, 1, "only the row with no match has the button; the others have their menu")
+      inspects(eyes[0])
+      compare(migrate.cursor, 2)
+
+      mouseClick(all(migrate, function(i) { return i.text === "One 1" }, [])[0], 5, 5, Qt.RightButton)
+      wait(interval())
+      mouseClick(all(migrate, function(i) { return i.text === "One 3" }, [])[0], 5, 5, Qt.RightButton)
+      compare(menus, ["migrateRow", "migrateUnmatched"])
+      migrate.menuRequested.disconnect(spy)
+    }
+
+    // The run's own source is gone, and an installed one has its name.
+    function test_migrate_suggests_the_source_with_the_same_name() {
+      const start = function() {
+        resetAll()
+        review()
+        migrate.manga = migrate.manga.map(function(m) { return Object.assign({}, m, { missing: true, sourceName: "Src4 (EN)" }) })
+        migrate.browsePrefs = { pinnedSources: '["2","3"]', enabledLanguages: '["en"]', disabledSources: "[]" }
+        migrate.src = { state: "ok", message: "", sources: ["2", "3", "4"].map(function(id) { return { id: id, name: "Src" + id + " (EN)", lang: "en", icon: "" } }) }
+        migrate.targetIds = null
+        migrate.prefsReady = true
+        migrate.namesReady = false
+        migrate.settleTargets()
+        compare(migrate.targetIds, null, "the name has not come yet")
+        migrate.namesReady = true
+        migrate.step = "targets"
+        migrate.settleTargets()
+        compare(migrate.targetIds, ["4", "2", "3"])
+        wait(60)
+      }
+      start()
+      migrate.chooseTargets()
+      compare(migrate.targets.map(function(s) { return s.id }), ["4", "2", "3"], "this run searches it first")
+      compare(JSON.parse(migrate.prefs.migrationSources), ["2", "3"])
+      start()
+      migrate.point(1)
+      migrate.run("migrate.lower")
+      migrate.chooseTargets()
+      compare(JSON.parse(migrate.prefs.migrationSources), ["4", "3", "2"], "the user ordered the list")
     }
 
     function test_settings_builds_nothing_hidden_and_one_control_per_row() {
@@ -854,8 +1137,8 @@ Item {
 
     function test_migrate_search_clear_opens_empty_field() {
       resetAll()
-      let gs = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en" }], "Berserk")
-      migrate.search = gs
+      review()
+      migrate.search = GlobalSearch.search([{ id: "2", name: "Src2", lang: "en", icon: "" }], "Berserk")
       migrate.searchCursor = { row: 0, col: 0 }
       migrate.step = "search"
       wait(60)

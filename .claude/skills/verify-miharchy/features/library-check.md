@@ -3,10 +3,10 @@
 `!` on the Library, the palette's "Library check", or Enter on the Settings row "Library check" (its value is the count, "6 problems"): a screen like Setup that lists the problems in the library, grouped by kind, then by source.
 
 ## Sub-features
-- Scope `check`: `j`/`k` move over group headers and rows; `space` selects a row, or on a header the whole group (again deselects it); `x` dismisses the selection, else the group or row under the cursor; `M` migrates the same manga as a batch (`migrate.md`), and the check loads again after; `X` lists the dismissed problems, where `x` brings them back; Enter on an extension update row updates that extension; Enter on a duplicate row opens the merge prompt; `r` loads again; `Esc` and `q` quit, as on Setup.
+- Scope `check`: `j`/`k` move over group headers and rows; `space` selects a row, or on a header the whole group (again deselects it); `x` dismisses the selection, else the group or row under the cursor; `M` migrates the same manga as Migrate does (`migrate.md`), and the check loads again after; `X` lists the dismissed problems, where `x` brings them back; Enter on an extension update row updates that extension; Enter on a duplicate row opens the merge prompt; `r` loads again; `Esc` and `q` quit, as on Setup.
 - Kinds, in screen order: Source missing, Update failed, No chapters, Extension update, Duplicate, Stalled (`LibraryCheck.KINDS`).
 - The Settings row loads the check whenever Settings shows (`settingsView.checkWanted`).
-- Merge (scope `check-merge`, `checkView.merge`): both copies of a duplicate pair with source, chapters read, categories and tracks; `j`/`k` move, Enter keeps the copy under the cursor, Esc cancels. A copy whose source is missing shows "source missing" and the cursor never lands on it; with both missing the prompt says no copy can be kept. The other copy then goes through Migrate's confirm (`migrateView.job.merge` set because the kept copy is in the library, heading "Merge … into …"); Enter there writes, the check reloads and the kept copy's detail opens.
+- Merge (scope `check-merge`, `checkView.merge`): both copies of a duplicate pair with source, chapters read, categories and tracks; `j`/`k` move, Enter keeps the copy under the cursor, Esc cancels. A copy whose source is missing shows "source missing" and the cursor never lands on it; with both missing the prompt says no copy can be kept. The other copy then goes through Migrate's options (`migrateView.job.target.inLibrary`, button "Merge"); Enter there writes, the check reloads and the kept copy's detail opens.
 
 ## How to get to it (user POV)
 Library, `!`. Or `5`, the "Library check" row, Enter.
@@ -42,7 +42,7 @@ Keep both extensions installed. Search both for "Eleceed" and `manga.refresh` bo
   [500, function() { key("Enter") }],
   [3000, function() { log("prompt", checkView.merge.copies.map(function(c) { return JSON.stringify(c) })); grab("prompt") }],
   [500, function() { key("Enter") }],
-  [15000, function() { log("confirm", [migrateView.step, migrateView.job.merge]); grab("confirm") }],
+  [15000, function() { log("options", [migrateView.step, migrateView.job.target.inLibrary]); grab("options") }],
   [800, function() { key("Enter") }],
   [15000, function() { key("Esc") }],
   [4000, function() { log("check after", checkView.rows.map(function(r) { return r.key })); grab("check-after") }],
@@ -58,11 +58,10 @@ Seed MangaDex and Weeb Central on core, put only the Weeb Central Eleceed in the
   [5000, function() { root.run("view.check") }],
   [4000, function() { checkView.cursor = checkView.rows.findIndex(function(r) { return r.key === "missing:<id>" }); key(" ") }],
   [500, function() { key("M") }],
-  [20000, function() { log("match", migrateView.rows); grab("match") }],
-  [500, function() { key("Enter") }],
-  [1000, function() { log("confirm", migrateView.jobs.map(function(j) { return [j.old.id, j.target.id, j.target.source] })); grab("confirm") }],
-  [500, function() { key("Enter") }],
-  [20000, function() { log("done", migrateView.rows); key("Enter") }],
+  [1500, function() { log("targets", migrateView.targetIds); key("Enter") }],
+  [12000, function() { log("search", [migrateView.step, migrateView.search.groups.map(function(g) { return [g.source.name, g.state, g.items.length] })]); key("Enter") }],
+  [10000, function() { log("options", migrateView.step); key("Enter") }],
+  [6000, function() { root.run("view.check") }],
   [4000, function() { log("check after", checkView.rows.map(function(r) { return r.key })); done() }]
 ]
 ```
