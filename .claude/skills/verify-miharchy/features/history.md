@@ -8,7 +8,7 @@ The History view (key `3`): one entry per manga, its last opened chapter, newest
 - `c` opens the reading card (`reading-card.md`).
 - `s` opens Statistics (`stats.md`).
 - Chapter names follow the display mode (`manga.md`): manga meta `miharchy.chapterDisplay`, then global, then the source title.
-- `/` searches: the field filters by manga title as it types, ignoring case (Mihon's `HistoryScreen` search). `Enter` keeps the search and closes the field, `Esc` in the field clears it. Outside the field `Esc` clears a kept search, and with none it quits. The search does not persist. `X X` still clears the whole history, not only what the search shows.
+- `/` searches: the field filters by manga title as it types, ignoring case (Mihon's `HistoryScreen` search). `Enter` keeps the search and closes the field, `Esc` in the field clears it. Outside the field `Esc` clears a kept search, and with none it quits. The search stays when you leave History and come back, and a new window starts without it. `X X` still clears the whole history, not only what the search shows.
 
 ## How to get to it (user POV)
 Press `3`.

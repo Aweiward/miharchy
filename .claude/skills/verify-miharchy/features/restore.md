@@ -3,7 +3,7 @@
 The window restores one `.tachibk` file into core, as Mihon's Restore backup does. Core does the work: `backup.check '{"file":"<path>"}'` lists what the backup needs and core lacks, and `backup.import '{"file":"<path>"}'` restores it, one at a time with syncs and backups, and answers `{"manga": <count>}`.
 
 ## Sub-features
-- The path field takes an absolute path or `~/...` and starts in the sync folder.
+- The path field takes an absolute path or `~/...` and starts in the sync folder; after a check or a restore it reopens on the last path. "Restore a backup" and "Undo last sync" are also buttons in Settings; the undo opens this panel on the confirm step (`sync.md`).
 - Before the restore: "Missing sources" and "Trackers not logged in", from `backup.check`'s `missingSources` and `missingTrackers`.
 - The restore: "Restored <path>." (no manga count), or core's message ("A sync is already running." while a sync runs).
 - No baseline moves. The next sync counts the restored state as desktop changes.
