@@ -2756,10 +2756,28 @@ Rectangle {
     }
   }
 
+  // The first socket is made on the UI thread and slows a chapter open, so
+  // only a load that lasts starts it. Core's topic sends its current state on
+  // subscribe, so a window opened before then still shows.
+  readonly property bool loadingPages: open && reader !== null && reader.state === "loading" && config !== null
+  property bool loadingLong: false
+  onLoadingPagesChanged: {
+    loadingLong = false
+    if (loadingPages) webviewDelay.restart()
+    else webviewDelay.stop()
+  }
+
+  Timer {
+    id: webviewDelay
+    interval: 400
+    onTriggered: view.loadingLong = true
+  }
+
   LiveSocket {
+    objectName: "webviewSocket"
     config: view.config
     topic: "webview"
-    running: view.open && view.reader !== null && view.reader.state === "loading" && view.config !== null
+    running: view.loadingLong
     onRunningChanged: if (!running) view.webviewPresenting = false
     onResult: function(data) { view.webviewPresenting = !!(data && data.presenting) }
   }

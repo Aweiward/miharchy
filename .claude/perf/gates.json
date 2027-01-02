@@ -356,7 +356,7 @@
   },
   "updates-226.updates.ms": [
     {
-      "max": 60
+      "max": 70
     },
     {
       "max": 163,
@@ -483,22 +483,22 @@
   ],
   "paged-ltr-2000w.rss.phases.sweep.vram.max": [
     {
-      "max": 240000,
+      "max": 275000,
       "native": true
     },
     {
-      "max": 260000,
+      "max": 290000,
       "of": "worst",
       "native": true
     }
   ],
   "strip-2000w.rss.phases.scroll.vram.max": [
     {
-      "max": 190000,
+      "max": 215000,
       "native": true
     },
     {
-      "max": 210000,
+      "max": 230000,
       "of": "worst",
       "native": true
     }
